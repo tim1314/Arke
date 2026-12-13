@@ -8,6 +8,7 @@ pub(crate) mod bin_usage;
 pub mod cloud;
 pub mod devnotify;
 pub mod dll;
+pub mod double_ctrl;
 pub mod dragimage;
 pub mod e_hook;
 pub mod eject;

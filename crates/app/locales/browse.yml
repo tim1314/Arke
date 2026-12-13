@@ -1080,6 +1080,61 @@ view.tree_desc:
   ru: "Нажмите стрелку рядом с папкой, чтобы увидеть ее содержимое здесь"
   fr: "Cliquez sur la flèche à côté d'un dossier pour voir son contenu ici"
   ko: "폴더 옆의 화살표를 클릭하면 여기에 내용이 표시됩니다"
+quick_search.title:
+  en: Quick search
+  zh-TW: 快速搜尋
+  zh-CN: 快速搜索
+  de: Schnellsuche
+  es: Búsqueda rápida
+  pt-BR: Pesquisa rápida
+  ja: クイック検索
+  ru: "Быстрый поиск"
+  fr: "Recherche rapide"
+  ko: "빠른 검색"
+quick_search.placeholder:
+  en: Search this folder and its subfolders
+  zh-TW: 搜尋這個資料夾和它的子資料夾
+  zh-CN: 搜索这个文件夹和它的子文件夹
+  de: Diesen Ordner und seine Unterordner durchsuchen
+  es: Buscar en esta carpeta y sus subcarpetas
+  pt-BR: Pesquisar nesta pasta e nas subpastas
+  ja: このフォルダーとサブフォルダーを検索
+  ru: "Искать в этой папке и подпапках"
+  fr: "Rechercher dans ce dossier et ses sous-dossiers"
+  ko: "이 폴더와 하위 폴더에서 검색"
+view.flat_desc:
+  en: "Click once: every folder below opens in place. Again: all folders above all files"
+  zh-TW: "點一次：展開下面所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
+  zh-CN: "点一次：展开下面所有文件夹；再点一次：所有文件夹在上、全部文件在下"
+  de: "Einmal klicken: alle Unterordner öffnen sich. Noch einmal: alle Ordner oben, alle Dateien darunter"
+  es: "Un clic: se abren todas las subcarpetas. Otro clic: todas las carpetas arriba y todos los archivos abajo"
+  pt-BR: "Um clique: todas as subpastas se abrem. Outro clique: todas as pastas em cima, todos os arquivos embaixo"
+  ja: "1 回クリック：下のフォルダーをすべて開きます。もう一度：すべてのフォルダーを上に、すべてのファイルを下に"
+  ru: "Один клик: все вложенные папки раскрываются. Ещё раз: все папки сверху, все файлы ниже"
+  fr: "Un clic : tous les sous-dossiers s'ouvrent. Encore un : tous les dossiers en haut, tous les fichiers en bas"
+  ko: "한 번 클릭: 아래의 모든 폴더가 펼쳐집니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
+view.flat_expanded_desc:
+  en: "Every folder is open. Click again: all folders above all files"
+  zh-TW: "已展開所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
+  zh-CN: "已展开所有文件夹；再点一次：所有文件夹在上、全部文件在下"
+  de: "Alle Ordner sind geöffnet. Noch einmal klicken: alle Ordner oben, alle Dateien darunter"
+  es: "Todas las carpetas están abiertas. Otro clic: todas las carpetas arriba y todos los archivos abajo"
+  pt-BR: "Todas as pastas estão abertas. Clique de novo: todas as pastas em cima, todos os arquivos embaixo"
+  ja: "すべてのフォルダーを展開済み。もう一度クリック：すべてのフォルダーを上に、すべてのファイルを下に"
+  ru: "Все папки раскрыты. Ещё раз: все папки сверху, все файлы ниже"
+  fr: "Tous les dossiers sont ouverts. Encore un clic : tous les dossiers en haut, tous les fichiers en bas"
+  ko: "모든 폴더가 펼쳐져 있습니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
+view.flat_flat_desc:
+  en: "All folders above, every file below. Click again: back to the normal list"
+  zh-TW: "所有資料夾在上、全部檔案在下；再點一次恢復一般清單"
+  zh-CN: "所有文件夹在上、全部文件在下；再点一次恢复普通列表"
+  de: "Alle Ordner oben, alle Dateien darunter. Noch einmal klicken: zurück zur normalen Liste"
+  es: "Todas las carpetas arriba y todos los archivos abajo. Otro clic: vuelve a la lista normal"
+  pt-BR: "Todas as pastas em cima, todos os arquivos embaixo. Clique de novo: volta à lista normal"
+  ja: "すべてのフォルダーが上、すべてのファイルが下。もう一度クリック：通常の一覧に戻ります"
+  ru: "Все папки сверху, все файлы ниже. Ещё раз: обычный список"
+  fr: "Tous les dossiers en haut, tous les fichiers en bas. Encore un clic : retour à la liste normale"
+  ko: "모든 폴더가 위에, 모든 파일이 아래에. 다시 클릭: 일반 목록으로"
 sel.count:
   en: "%{count} selected"
   zh-TW: 已選取 %{count} 個

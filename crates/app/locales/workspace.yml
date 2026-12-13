@@ -1850,6 +1850,17 @@ cmd.toggle_tree:
   ru: "Раскрывать папки в списке"
   fr: "Développer les dossiers dans la liste"
   ko: "목록에서 폴더 펼치기"
+cmd.toggle_flat:
+  en: Flat view
+  zh-TW: 平面檢視
+  zh-CN: 平面视图
+  de: Flache Ansicht
+  es: Vista plana
+  pt-BR: Visão plana
+  ja: フラット表示
+  ru: "Плоский список"
+  fr: "Vue à plat"
+  ko: "평면 보기"
 cmd.quick_look:
   en: Quick Look
   zh-TW: 快速預覽

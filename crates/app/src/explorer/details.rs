@@ -527,7 +527,7 @@ impl Explorer {
         let mut header = measure(&col.label(), theme::fs_12(), theme::FW_STRONG)
             + (theme::s_4() + theme::icon_sm()) * 2.;
         if col == Col::Name {
-            header += self.name_lead(self.tree_active().then_some(0));
+            header += self.name_lead((self.tree_active() && !self.flat_active()).then_some(0));
         }
         // A little air so subpixel rounding never truncates the widest text.
         let widest = widths.into_iter().fold(header, Ord::max);
@@ -566,7 +566,7 @@ impl Explorer {
         text_w: &dyn Fn(&str, Pixels) -> Pixels,
     ) -> Option<Vec<Pixels>> {
         let view = self.view()?;
-        let tree = self.tree_active();
+        let tree = self.tree_active() && !self.flat_active();
         let mut widths = Vec::new();
         for row in self.rows_on_screen(&self.scroll) {
             let Some(ix) = self.item_at_row(row) else {

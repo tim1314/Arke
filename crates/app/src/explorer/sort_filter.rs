@@ -275,6 +275,8 @@ impl Explorer {
     pub(super) fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
         if !self.is_filtering() {
             self.filter.clear();
+            // The flat list is hidden while filtering; back to it, fill what wasn't yet.
+            self.flat_fill(cx);
             return;
         }
         let Some(model) = &self.model else { return };

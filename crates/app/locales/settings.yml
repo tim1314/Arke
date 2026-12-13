@@ -708,6 +708,28 @@ settings.details_tree_desc:
   ru: "В виде «Таблица» стрелка рядом с папкой показывает ее содержимое сразу под ней. → и ← раскрывают и сворачивают"
   fr: "En affichage Détails, la flèche à côté d'un dossier affiche son contenu juste en dessous. → et ← développent et réduisent"
   ko: "자세히 보기에서 폴더 옆의 화살표를 클릭하면 바로 아래에 내용이 표시됩니다. →는 펼치기, ←는 접기"
+settings.flat_view:
+  en: "Flat view"
+  zh-TW: "平面檢視"
+  zh-CN: "平面视图"
+  de: "Flache Ansicht"
+  es: "Vista plana"
+  pt-BR: "Visão plana"
+  ja: "フラット表示"
+  ru: "Плоский список"
+  fr: "Vue à plat"
+  ko: "평면 보기"
+settings.flat_view_desc:
+  en: "In Details view, click once to open every folder below in place; click again for all folders above all files"
+  zh-TW: "詳細資料檢視中，點一次展開下面所有資料夾；再點一次把所有資料夾排在上面、全部檔案排在下面"
+  zh-CN: "详细信息视图中，点一次展开下面所有文件夹；再点一次把所有文件夹排在上面、全部文件排在下面"
+  de: "In der Detailansicht öffnet ein Klick alle Unterordner; ein weiterer Klick zeigt alle Ordner oben und alle Dateien darunter"
+  es: "En la vista Detalles, un clic abre todas las subcarpetas; otro clic muestra todas las carpetas arriba y todos los archivos abajo"
+  pt-BR: "Na exibição de detalhes, um clique abre todas as subpastas; outro clique mostra todas as pastas em cima e todos os arquivos embaixo"
+  ja: "詳細表示で 1 回クリックすると下のフォルダーがすべて開き、もう一度クリックするとフォルダーが上・ファイルが下になります"
+  ru: "В виде «Таблица» один клик раскрывает все вложенные папки, второй — все папки сверху, все файлы ниже"
+  fr: "En affichage Détails, un clic ouvre tous les sous-dossiers ; un autre place tous les dossiers en haut et tous les fichiers en bas"
+  ko: "자세히 보기에서 한 번 클릭하면 아래의 모든 폴더가 펼쳐지고, 다시 클릭하면 모든 폴더가 위에, 모든 파일이 아래에 표시됩니다"
 settings.context_menu:
   en: Context menu
   zh-TW: 右鍵選單

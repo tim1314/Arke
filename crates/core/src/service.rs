@@ -2,8 +2,10 @@
 //! report through `Sink`.
 //!
 //! Each navigation bumps the generation; threads check it in their loops and quit when
-//! stale, without sending results. Every request gets a fresh thread, so an old request
-//! stuck in network I/O never blocks a new one (the stuck thread exits after the OS timeout).
+//! stale, without sending results. Requests run on a shared pool of threads (see [`crate::pool`])
+//! that grows to a bound, so thousands of folders expanded at once don't start thousands of
+//! threads, and a request stuck in network I/O doesn't hold up the ones after it while the pool
+//! has room.
 //!
 //! Network locations (when a [`NetProbe`] is set):
 //! - The server is probed while listing; if it is definitely unreachable we fail right away
@@ -38,6 +40,19 @@ use crate::sort::SortSpec;
 
 /// Request generation; bumped by every navigation so stale results can be dropped.
 pub type Gen = u64;
+
+/// Threads folder listings share (see [`crate::pool`]): a big tree expands thousands of folders
+/// at once, and a thread each costs stacks, handles and scheduler time.
+fn listing_pool() -> &'static crate::pool::Pool {
+    static POOL: std::sync::OnceLock<crate::pool::Pool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| crate::pool::Pool::new("list", 128))
+}
+
+/// Threads opening watched folders share: opening a watch can block on a network path.
+fn watch_pool() -> &'static crate::pool::Pool {
+    static POOL: std::sync::OnceLock<crate::pool::Pool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| crate::pool::Pool::new("watch", 64))
+}
 
 /// Options for [`DirService::navigate`].
 #[derive(Clone, Copy, Debug)]
@@ -262,28 +277,23 @@ impl DirService {
             outcome: Arc::new(AtomicU8::new(OUTCOME_PENDING)),
         };
         let requested_at = Instant::now();
-        let spawn = std::thread::Builder::new()
-            .name(format!("list-{generation}"))
-            .spawn(move || {
-                // A bug in background work must not take down the app: a panic becomes a listing
-                // failure.
-                let failed = job.clone();
-                let shown = path.clone();
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    job.list_dir(path, opts, requested_at);
-                }));
-                if result.is_err() {
-                    failed.send(IoEvent::ListFailed {
-                        generation,
-                        path: shown,
-                        error: t!("io.internal").into_owned(),
-                        kind: FailKind::Other,
-                    });
-                }
-            });
-        if let Err(err) = spawn {
-            log::error!("failed to spawn listing thread: {err}");
-        }
+        listing_pool().execute(Box::new(move || {
+            // A bug in background work must not take down the app: a panic becomes a listing
+            // failure.
+            let failed = job.clone();
+            let shown = path.clone();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                job.list_dir(path, opts, requested_at);
+            }));
+            if result.is_err() {
+                failed.send(IoEvent::ListFailed {
+                    generation,
+                    path: shown,
+                    error: t!("io.internal").into_owned(),
+                    kind: FailKind::Other,
+                });
+            }
+        }));
         generation
     }
 
@@ -565,9 +575,7 @@ impl Job {
         if opts.watch {
             let job = self.clone();
             let dir = path.clone();
-            let _ = std::thread::Builder::new()
-                .name(format!("watch-{generation}"))
-                .spawn(move || job.watch_dir(&dir, opts.show_hidden));
+            watch_pool().execute(Box::new(move || job.watch_dir(&dir, opts.show_hidden)));
         }
 
         let mut markers = 0u8;

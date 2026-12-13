@@ -229,6 +229,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.size_units",
                 "settings.group_rows",
                 "settings.details_tree",
+                "settings.flat_view",
             ],
         ),
         (

@@ -33,6 +33,11 @@ pub(crate) mod http;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;
+/// Ctrl pressed twice in a row, from any program (Windows: a low-level keyboard hook).
+#[cfg(windows)]
+pub(crate) use arke_platform::windows::double_ctrl::DoubleCtrl;
+#[cfg(not(windows))]
+pub(crate) use unported::DoubleCtrl;
 // The neutral parts, from the arke-platform crate.
 pub(crate) use arke_platform::{disc, error, menu_handler, paths, shell_new, types};
 #[cfg(not(windows))]

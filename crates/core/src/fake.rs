@@ -25,7 +25,7 @@ struct State {
     crashing: HashSet<PathBuf>,
     contents: HashMap<PathBuf, Vec<u8>>,
     links: HashMap<PathBuf, PathBuf>,
-    watchers: Vec<(PathBuf, Weak<WatchCallback>)>,
+    watchers: Vec<(PathBuf, bool, Weak<WatchCallback>)>,
 }
 
 /// In-memory [`Fs`] with configurable delays, hangs and manual watch events.
@@ -170,16 +170,16 @@ impl FakeFs {
         self.emit(dir, &WatchEvent::Changed(paths));
     }
 
-    /// Delivers `event` to every live watcher registered on exactly `dir`.
+    /// Delivers `event` to every live watcher registered on `dir` (or above it, recursively).
     pub fn emit(&self, dir: &Path, event: &WatchEvent) {
         let callbacks: Vec<Arc<WatchCallback>> = {
             let mut state = self.state.lock();
-            state.watchers.retain(|(_, w)| w.strong_count() > 0);
+            state.watchers.retain(|(_, _, w)| w.strong_count() > 0);
             state
                 .watchers
                 .iter()
-                .filter(|(p, _)| p == dir)
-                .filter_map(|(_, w)| w.upgrade())
+                .filter(|(p, recursive, _)| p == dir || (*recursive && dir.starts_with(p)))
+                .filter_map(|(_, _, w)| w.upgrade())
                 .collect()
         };
         for cb in callbacks {
@@ -193,7 +193,7 @@ impl FakeFs {
             .lock()
             .watchers
             .iter()
-            .filter(|(p, w)| p == dir && w.strong_count() > 0)
+            .filter(|(p, _, w)| p == dir && w.strong_count() > 0)
             .count()
     }
 }
@@ -316,7 +316,17 @@ impl Fs for FakeFs {
         self.state
             .lock()
             .watchers
-            .push((path.to_path_buf(), Arc::downgrade(&cb)));
+            .push((path.to_path_buf(), false, Arc::downgrade(&cb)));
+        Ok(Box::new(cb))
+    }
+
+    fn watch_tree(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
+        Self::guard("watch_tree", path);
+        let cb = Arc::new(on_event);
+        self.state
+            .lock()
+            .watchers
+            .push((path.to_path_buf(), true, Arc::downgrade(&cb)));
         Ok(Box::new(cb))
     }
 }

@@ -111,6 +111,15 @@ pub(crate) mod takeover {
         }
     }
 
+    /// The hook on Ctrl pressed twice: there is none here.
+    pub(crate) enum DoubleCtrl {}
+
+    impl DoubleCtrl {
+        pub(crate) fn start(_tx: flume::Sender<()>) -> Option<Self> {
+            None
+        }
+    }
+
     /// Whether the "open the file manager" key skips the registration: no such key here.
     pub(crate) fn key_skips_handler() -> bool {
         false

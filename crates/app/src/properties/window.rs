@@ -47,7 +47,7 @@ pub(crate) fn open(
             .ok()
     });
     let bounds = start_bounds(source.as_ref(), cx);
-    let opened = cx.open_window(
+    let opened = cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             // The bounds are in that monitor's pixels (#466). Without it gpui reads them as the main

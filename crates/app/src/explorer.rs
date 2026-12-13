@@ -216,6 +216,8 @@ actions!(
         ViewPhotos,
         /// Details view: folders expand in the list (setting, also in the view options flyout).
         ToggleTree,
+        /// Details view: every file below the folder shown, as one flat list (flat view).
+        ToggleFlat,
         CopyToPeer,
         MoveToPeer,
         FocusOtherPane,
@@ -501,6 +503,8 @@ pub(crate) enum AppEvent {
         rel: Arc<str>,
         event: IoEvent,
     },
+    /// The recursive watch on flat view's folder reported a change (`explorer/tree.rs`).
+    FlatChanged(arke_core::fs::WatchEvent),
     /// Cloud sync states of a folder's items (`explorer/cloud.rs`).
     CloudScan {
         dir: PathBuf,
@@ -1354,7 +1358,11 @@ impl Explorer {
             photos: photos::PhotoWall::default(),
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
-            tree: tree::Tree::new(settings.read(cx).settings.details_tree),
+            tree: tree::Tree::new(
+                settings.read(cx).settings.details_tree,
+                settings.read(cx).settings.flat_view,
+                settings.read(cx).settings.expand_all,
+            ),
             media,
             owner: Self::owner_from(window),
             renaming: None,
@@ -1444,12 +1452,22 @@ impl Explorer {
         // Background results are handled in order on this foreground task; awaiting doesn't block
         // the UI thread.
         let event_loop = cx.spawn(async move |this, cx| {
+            let mut handled = 0u32;
             while let Ok(event) = events_rx.recv_async().await {
                 if this
                     .update(cx, |this, cx| this.handle_event(event, cx))
                     .is_err()
                 {
                     break;
+                }
+                // A big tree answers with thousands of listings at once, and handling them all
+                // back to back would hold the UI thread for seconds: let the loop breathe while
+                // more are queued (with none left, receiving waits and yields anyway).
+                handled += 1;
+                if handled % 128 == 0 && !events_rx.is_empty() {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(1))
+                        .await;
                 }
             }
         });
@@ -1497,6 +1515,7 @@ impl Explorer {
         self.display.network_thumbnails = settings.network_thumbnails;
         self.display.place_names = settings.place_names.clone();
         self.tree_setting(settings.details_tree);
+        self.tree_flat_setting(settings.flat_view, settings.expand_all, cx);
         if settings.language != self.display.language {
             self.display.language = settings.language;
             // Use the language from settings rather than the global locale; main's observer may not

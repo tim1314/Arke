@@ -289,6 +289,15 @@ pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
     )
 }
 
+pub(super) fn flat_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::ViewList,
+        t!("settings.flat_view"),
+        Some(t!("settings.flat_view_desc")),
+        switch("flat-view", p.s.flat_view_on(), |st| st.cycle_flat_view()),
+    )
+}
+
 /// Visible columns: independently toggled chips (accent colored when on). The header's right-click
 /// menu flips the same settings.
 fn column_toggles(s: &Settings) -> AnyElement {

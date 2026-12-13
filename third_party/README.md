@@ -7,6 +7,40 @@ Copies of crates.io packages with Arke's fixes on top. `[patch.crates-io]` in th
 The lists below describe each change. The changes themselves are also kept as patches against
 the pristine package, so an upgrade re-applies them and a check catches an edit nobody recorded.
 
+## SPIKE: gpui-fast (`spike/gpui-fast`)
+
+This branch builds against `E:\gpui-fast`, a separate repository (a fork of upstream GPUI 0.3.0),
+through path dependencies in the workspace `Cargo.toml`; the `gpui-pre` patches below are
+commented out. The lists below stay as the reference for what Arke needs from its GPUI, but the
+changes live in gpui-fast now, as uncommitted edits there. (`gpui-fast` calls the platform crates
+`gpui_windows`/`gpui_d3d11`, so a few files named below have a different path there.)
+
+What the spike added to gpui-fast, by area:
+
+- Accessibility: `a11y_click_listeners` (a screen reader's Click runs an element's click
+  listeners, as Enter does, even when the element is scrolled out of view), `a11y_key` and
+  `a11y_parent` (put a node under another node, like `aria-owns`, for the sidebar tree),
+  `a11y_focus_override`, `aria_access_key`, `on_focused_bounds`, and `disabled` in the debug
+  tree's JSON. Test support: `simulate_a11y_action`/activation/deactivation on the test window
+  and contexts.
+- Platform: `Platform::drag_threshold` per axis, `PlatformTextSystem::set_locale` (DirectWrite
+  `layout_locale`), `WindowBackgroundAppearance::AcrylicBackdrop`,
+  `App::hide_cursor_until_mouse_moves`, and the right-to-left truncation affix.
+- Windows: `WindowKind::AnchoredPopup` (menu windows owned by their parent, never activated,
+  with `set_popup_mouse_passthrough` and `set_popup_hit_area`), the OLE drag-and-drop port
+  (`drop_effect.rs`, `virtual_drop.rs`, virtual files and key state), `WM_COPYDATA`, and the
+  window classes. Also touch, shared-texture `surface` drawing (`gpui_d3d11`), shader sharing
+  and device prewarm, `WM_PASTE`/`WM_APPCOMMAND`, the idle vsync thread, and the Windows 10 top
+  border.
+- Arke-side adaptations: `App::open_window_sync` for the windows that need their handle during
+  the first draw (popups, workspace windows), `ScrollDelta::Pages` as wheel detents, and the
+  popup group refresh after a synchronous open.
+
+The suite has a pre-existing ordering effect: `finish_first` sets a process-wide
+`OnceLock<TABLESS>` and pauses the process-wide operation queue; when a `finish_first` test
+fails, later tests in the same process time out. Each of those tests passes on its own
+(`cargo test -p arke-app --lib "tests::finish_first::<name>"`).
+
 ## Patch files
 
 `third_party/patches/<crate>/` holds, for each crate:

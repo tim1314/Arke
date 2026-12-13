@@ -1047,6 +1047,12 @@ pub(crate) struct Settings {
     pub(crate) group_rows: bool,
     /// Details view: folders get an expand arrow and list their contents indented below them.
     pub(crate) details_tree: bool,
+    /// Details view: one flat list of every file below the folder shown, subfolders included
+    /// (like Directory Opus's flat view). Needs neither the arrow nor expanding by hand.
+    pub(crate) flat_view: bool,
+    /// The first stage of flat view: every folder below is expanded in place, the tree shown
+    /// fully open. A second click then lists all folders above all files.
+    pub(crate) expand_all: bool,
     /// Full date and time for modified dates instead of the short form ("Today 07:49").
     pub(crate) full_dates: bool,
     /// Visible columns in details view.
@@ -1317,6 +1323,8 @@ impl Default for Settings {
             status_chip: true,
             group_rows: false,
             details_tree: false,
+            flat_view: false,
+            expand_all: false,
             autostart: false,
             start_menu: false,
             start_menu_offered: false,
@@ -1337,6 +1345,27 @@ const NET_PLACES_MAX: usize = 6;
 const NET_PLACES_REMOVED_MAX: usize = 100;
 
 impl Settings {
+    /// Flat view is on in either of its stages.
+    pub(crate) const fn flat_view_on(&self) -> bool {
+        self.flat_view || self.expand_all
+    }
+
+    /// Flat view's next stage: off, every folder expanded in place, all folders above all files,
+    /// and off again.
+    pub(crate) const fn cycle_flat_view(&mut self) {
+        match (self.flat_view, self.expand_all) {
+            (false, false) => self.expand_all = true,
+            (false, true) => {
+                self.expand_all = false;
+                self.flat_view = true;
+            }
+            _ => {
+                self.flat_view = false;
+                self.expand_all = false;
+            }
+        }
+    }
+
     /// Default sort from settings.
     pub(crate) fn default_sort(&self) -> SortSpec {
         SortSpec::by(

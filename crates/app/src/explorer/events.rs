@@ -178,6 +178,7 @@ impl Explorer {
             }
             AppEvent::ShellMenu(event) => self.handle_shell_menu_event(event, cx),
             AppEvent::Tree { node, rel, event } => self.handle_tree_io(node, &rel, event, cx),
+            AppEvent::FlatChanged(event) => self.handle_flat_changed(event, cx),
             AppEvent::PhotoHeaders { job, batch } => self.photo_headers_arrived(job, batch, cx),
             AppEvent::Dimensions { token, found } => self.dimensions_arrived(token, found, cx),
         }
@@ -561,8 +562,13 @@ impl Explorer {
     }
 
     pub(super) fn after_content_change(&mut self, cx: &mut Context<Self>) {
-        self.tree_prune();
+        // In flat view, checking every expansion against its parent's listing costs more than
+        // the change itself; only a removal can have made one stale.
+        if self.prune_due() {
+            self.tree_prune();
+        }
         self.tree_apply_restore(cx);
+        self.flat_fill(cx);
         self.ensure_sorted(cx);
         self.ensure_filtered(cx);
         self.try_reselect_after_delete();

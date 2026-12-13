@@ -59,6 +59,7 @@ icons![
     Grip => "grip",
     Restore => "restore",
     ViewList => "view-list",
+    ViewFlat => "view-flat",
     ViewGrid => "view-grid",
     ViewColumns => "view-columns",
     ViewPhotos => "view-photos",

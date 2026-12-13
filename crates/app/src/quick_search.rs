@@ -1,0 +1,460 @@
+//! The quick search box: Ctrl pressed twice opens a small window of its own, over whatever
+//! program has the foreground (see `platform::double_ctrl`), searching below the folder the main
+//! window shows (or the home folder).
+//!
+//! Typing searches as it goes (`arke_core::SearchService`); the results are listed under the
+//! box. Enter or a click opens the hit, a right click its menu: open it, or open its folder with
+//! it selected. Esc closes the window.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use arke_core::index_query::Query;
+use arke_core::takeover::Target;
+use arke_core::{SearchHit, SearchResults, SearchService};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Point,
+    Subscription, Task, UniformListScrollHandle, Window, WindowBounds, WindowHandle, WindowOptions,
+    actions, div, prelude::*, px, size, uniform_list,
+};
+use rust_i18n::t;
+
+use crate::assets::Icon;
+use crate::explorer::Services;
+use crate::text_input::{InputEvent, TextInput};
+use crate::theme;
+
+actions!(
+    quick_search,
+    [QuickSearchClose, QuickSearchDown, QuickSearchUp]
+);
+
+const CONTEXT: &str = "QuickSearch";
+const WIDTH: f32 = 760.;
+const HEIGHT: f32 = 520.;
+
+pub(crate) fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("escape", QuickSearchClose, Some(CONTEXT)),
+        KeyBinding::new("down", QuickSearchDown, Some(CONTEXT)),
+        KeyBinding::new("up", QuickSearchUp, Some(CONTEXT)),
+    ]);
+}
+
+/// Opens the box (or brings the open one forward) searching below `root`.
+pub(crate) fn open(
+    cx: &mut App,
+    services: Services,
+    root: PathBuf,
+) -> Option<WindowHandle<QuickSearch>> {
+    if let Some(handle) = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<QuickSearch>())
+    {
+        let _ = handle.update(cx, |this, window, cx| {
+            this.reset(root, window, cx);
+            window.activate_window();
+        });
+        return Some(handle);
+    }
+    let bounds = gpui::Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
+    let opened = cx.open_window_sync(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(t!("quick_search.title").into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            focus: true,
+            window_background: if theme::mica() {
+                gpui::WindowBackgroundAppearance::MicaBackdrop
+            } else {
+                gpui::WindowBackgroundAppearance::Opaque
+            },
+            ..Default::default()
+        },
+        move |window, cx| cx.new(|cx| QuickSearch::new(services, root, window, cx)),
+    );
+    match opened {
+        Ok(handle) => Some(handle),
+        Err(err) => {
+            log::error!("cannot open the quick search window: {err:#}");
+            None
+        }
+    }
+}
+
+/// The open box: its input, the walk below `root`, and what it found.
+pub(crate) struct QuickSearch {
+    services: Services,
+    root: PathBuf,
+    input: Entity<TextInput>,
+    service: SearchService,
+    hits: Arc<Vec<Arc<SearchHit>>>,
+    cursor: Option<usize>,
+    scroll: UniformListScrollHandle,
+    /// The hit whose right-click menu is open, and where it was drawn.
+    menu: Option<(usize, Point<gpui::Pixels>)>,
+    /// Whether a walk is running (a new query updates it instead of starting another).
+    walking: bool,
+    focus: FocusHandle,
+    _input: Subscription,
+    _results: Task<()>,
+}
+
+impl Focusable for QuickSearch {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl QuickSearch {
+    fn new(services: Services, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_placeholder(t!("quick_search.placeholder").into_owned(), cx);
+            input
+        });
+        let _input = cx.subscribe_in(&input, window, Self::on_input);
+        window.focus(&input.focus_handle(cx), cx);
+        let (tx, rx) = flume::unbounded::<SearchResults>();
+        let service = SearchService::new(
+            Arc::clone(&services.fs),
+            Arc::new(move |results| {
+                let _ = tx.send(results);
+            }),
+        );
+        let _results = cx.spawn(async move |this, cx| {
+            while let Ok(results) = rx.recv_async().await {
+                let _ = this.update(cx, |this, cx| {
+                    if results.generation != this.service.current_gen() {
+                        return;
+                    }
+                    this.hits = results.hits;
+                    this.cursor = None;
+                    cx.notify();
+                });
+            }
+        });
+        let focus = cx.focus_handle();
+        Self {
+            services,
+            root,
+            input,
+            service,
+            hits: Arc::default(),
+            cursor: None,
+            scroll: UniformListScrollHandle::new(),
+            menu: None,
+            walking: false,
+            focus,
+            _input,
+            _results,
+        }
+    }
+
+    /// The box is opened again (maybe on another folder): empty it and search anew.
+    fn reset(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.root = root;
+        self.service.stop();
+        self.walking = false;
+        self.hits = Arc::default();
+        self.cursor = None;
+        self.menu = None;
+        self.input.update(cx, |input, cx| input.set_text("", cx));
+        window.focus(&self.input.focus_handle(cx), cx);
+        cx.notify();
+    }
+    // ==BODY==
+
+    /// Typing searches; Enter opens the cursor hit; Esc closes.
+    fn on_input(
+        &mut self,
+        _: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Changed => self.restart(cx),
+            InputEvent::Confirm => {
+                if let Some(ix) = self.cursor.or((!self.hits.is_empty()).then_some(0)) {
+                    self.open_hit(ix, cx);
+                }
+            }
+            InputEvent::Cancel => self.close(window, cx),
+        }
+    }
+
+    /// Searches the text again (a new walk when there was none, else the same one with a new
+    /// query).
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text().to_owned();
+        if text.trim().is_empty() {
+            self.service.stop();
+            self.walking = false;
+            self.hits = Arc::default();
+            self.cursor = None;
+            cx.notify();
+            return;
+        }
+        let query = Query::parse(&text, crate::platform::sys::clock());
+        if self.walking {
+            self.service.set_parsed(query);
+        } else {
+            let show_hidden = crate::settings::SettingsStore::try_global(cx)
+                .is_none_or(|s| s.read(cx).settings.show_hidden);
+            self.service
+                .start_parsed(self.root.clone(), show_hidden, query);
+            self.walking = true;
+        }
+        cx.notify();
+    }
+
+    /// Full path of hit `ix`.
+    fn path_of(&self, ix: usize) -> Option<PathBuf> {
+        Some(self.root.join(&*self.hits.get(ix)?.rel))
+    }
+
+    /// Opens hit `ix` with the shell, as the main window would.
+    fn open_hit(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(path) = self.path_of(ix) else {
+            return;
+        };
+        if let Err(err) = self.services.shell.open(&path, None) {
+            log::warn!("quick search: cannot open {}: {err}", path.display());
+        }
+        cx.notify();
+    }
+
+    /// Opens the folder holding hit `ix`, with it selected, in the main window.
+    fn reveal_hit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path_of(ix) else {
+            return;
+        };
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return;
+        };
+        let name = name.to_string_lossy().into_owned();
+        crate::open_request::open_target(
+            cx,
+            &self.services,
+            Target::Folder(parent.to_path_buf()),
+            &[name],
+            None,
+        );
+        self.close(window, cx);
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.service.stop();
+        self.walking = false;
+        window.remove_window();
+        cx.notify();
+    }
+
+    /// Moves the cursor, scrolling the row into view.
+    fn move_cursor(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.hits.is_empty() {
+            return;
+        }
+        let last = self.hits.len() - 1;
+        let to = match (self.cursor, down) {
+            (None, true) => 0,
+            (None, false) => last,
+            (Some(at), true) => (at + 1).min(last),
+            (Some(at), false) => at.saturating_sub(1),
+        };
+        self.cursor = Some(to);
+        self.scroll
+            .scroll_to_item(to, gpui::ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    /// One result row: icon, name, and its folder below the box's root.
+    fn render_row(&self, ix: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(hit) = self.hits.get(ix) else {
+            return div().into_any_element();
+        };
+        let entry = &hit.entry;
+        let icon = crate::explorer::kind_icon(arke_core::filetype::file_kind(entry), theme::icon());
+        let parent = Path::new(&*hit.rel)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let chosen = self.cursor == Some(ix);
+        let menu = self.menu.as_ref().is_some_and(|(m, _)| *m == ix);
+        div()
+            .id(("quick-hit", ix))
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .h(theme::h_row())
+            .px(theme::s_12())
+            .rounded(theme::r_4())
+            .when(chosen || menu, |d| d.bg(theme::wash()))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                if this.menu.take().is_some() {
+                    cx.notify();
+                    return;
+                }
+                this.cursor = Some(ix);
+                this.open_hit(ix, cx);
+                let _ = window;
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.cursor = Some(ix);
+                    this.menu = Some((ix, event.position));
+                    cx.notify();
+                }),
+            )
+            .child(icon)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(hit.entry.name.to_string()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(px(300.))
+                    .truncate()
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(parent),
+            )
+            .into_any_element()
+    }
+
+    /// The right-click menu of the hit: open it, or open its folder with it selected.
+    fn render_menu(
+        &self,
+        ix: usize,
+        at: Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let row = |id: &'static str,
+                   icon: Icon,
+                   label: String,
+                   run: fn(&mut Self, usize, &mut Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(theme::s_8())
+                .h(theme::h_row())
+                .px(theme::s_12())
+                .rounded(theme::r_4())
+                .cursor_pointer()
+                .hover(|d| d.bg(theme::wash()))
+                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                    this.menu = None;
+                    run(this, ix, window, cx);
+                }))
+                .child(icon_element(icon))
+                .child(label)
+        };
+        div()
+            .absolute()
+            .left(at.x)
+            .top(at.y)
+            .w(px(220.))
+            .p(theme::s_4())
+            .flex()
+            .flex_col()
+            .rounded(theme::r_4())
+            .bg(theme::overlay())
+            .shadow(theme::elev_float())
+            .occlude()
+            .child(row(
+                "quick-menu-open",
+                Icon::ViewList,
+                t!("menu.open").into_owned(),
+                |this, ix, _, cx| this.open_hit(ix, cx),
+            ))
+            .child(row(
+                "quick-menu-location",
+                Icon::Subfolders,
+                t!("menu.open_file_location").into_owned(),
+                Self::reveal_hit,
+            ))
+    }
+}
+
+fn icon_element(icon: Icon) -> impl IntoElement {
+    gpui::svg()
+        .path(icon.path())
+        .size(theme::icon_sm())
+        .text_color(theme::text_subtle())
+}
+
+impl gpui::Render for QuickSearch {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu = self.menu;
+        let count = self.hits.len();
+        let list = uniform_list(
+            "quick-hits",
+            count,
+            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                range.map(|ix| this.render_row(ix, cx)).collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .min_h_0();
+        div()
+            .id("quick-search")
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(theme::paper())
+            .text_color(theme::text())
+            .on_action(cx.listener(|this, _: &QuickSearchClose, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &QuickSearchDown, _, cx| this.move_cursor(true, cx)))
+            .on_action(cx.listener(|this, _: &QuickSearchUp, _, cx| this.move_cursor(false, cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_8())
+                    .m(theme::s_12())
+                    .px(theme::s_12())
+                    .h(theme::h_ctl())
+                    .rounded(theme::r_4())
+                    .bg(theme::surface())
+                    .child(icon_element(Icon::Search))
+                    .child(div().flex_1().min_w_0().child(self.input.clone())),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .px(theme::s_12())
+                    .when(count == 0, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .py(theme::s_24())
+                                .text_color(theme::text_subtle())
+                                .child(t!("list.no_match").into_owned()),
+                        )
+                    })
+                    .when(count > 0, |d| d.child(list))
+                    .children(menu.map(|(ix, at)| self.render_menu(ix, at, cx))),
+            )
+    }
+}

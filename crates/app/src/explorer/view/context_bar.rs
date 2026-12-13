@@ -425,6 +425,28 @@ impl Explorer {
                     this.view_details(&ViewDetails, w, cx);
                 }),
             ))
+            // Flat view cycles: every folder expanded in place, all folders above all files, off.
+            .child({
+                let (expand_all, flat) = self.flat_stages();
+                segment(
+                    "view-flat",
+                    Icon::ViewFlat,
+                    (expand_all || flat) && self.view_mode == ViewMode::Details,
+                    if flat {
+                        t!("ctx.flat_off")
+                    } else if expand_all {
+                        t!("ctx.flat_flat")
+                    } else {
+                        t!("ctx.flat_expand")
+                    },
+                    cx.listener(|this, _: &ClickEvent, w, cx| {
+                        if this.view_mode != ViewMode::Details {
+                            this.view_details(&ViewDetails, w, cx);
+                        }
+                        this.flat_cycle(cx);
+                    }),
+                )
+            })
             .child(segment(
                 "view-icons",
                 Icon::ViewGrid,

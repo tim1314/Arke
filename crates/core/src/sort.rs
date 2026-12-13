@@ -196,6 +196,19 @@ impl SortSpec {
         })
     }
 
+    /// Whether the order is the plain name order, shortest first: a nested row's key extends its
+    /// folder's, so walking the sorted listings depth first is already in this order.
+    #[must_use]
+    pub const fn is_name_ascending(&self) -> bool {
+        matches!(self.column, SortColumn::Name) && self.ascending
+    }
+
+    /// Whether the order is the plain name order, longest first: the name order reversed.
+    #[must_use]
+    pub const fn is_name_descending(&self) -> bool {
+        matches!(self.column, SortColumn::Name) && !self.ascending
+    }
+
     /// All keys in order, the primary first.
     pub fn keys(&self) -> impl Iterator<Item = SortKey> + '_ {
         std::iter::once(SortKey {
@@ -580,6 +593,13 @@ fn type_cmp(a: &Entry, b: &Entry, types: &TypeKeys) -> Ordering {
 
 /// File Explorer's name order (`collate.rs`), or the natural, case-insensitive order where Windows
 /// can't give it; then the exact name so the order is total.
+/// Name order of two entries, as the name sort key compares them: a listing sorted by name is
+/// in this order.
+#[must_use]
+pub fn compare_names(a: &Entry, b: &Entry) -> Ordering {
+    name_cmp(a, b)
+}
+
 fn name_cmp(a: &Entry, b: &Entry) -> Ordering {
     let ord = if crate::collate::available() {
         a.collation().cmp(b.collation())

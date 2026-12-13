@@ -33,13 +33,14 @@ arke-platform = { path = "crates/platform" }
 arke-remote = { path = "crates/remote" }
 arke-ui = { path = "crates/ui" }
 
-# The official `gpui` on crates.io stopped at 0.2.2; `gpui-pre` is a weekly snapshot of Zed
-# (0.3.14 = zed@f126950). The API changes between snapshots, so the version is pinned.
-# Equivalent git source: `git = "https://github.com/zed-industries/zed", rev = "f126950"`.
-gpui = { package = "gpui-pre", version = "=0.3.14" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14" }
-# Its Windows platform (patched, see `[patch.crates-io]`): Arke takes dropped virtual files from it
-gpui_windows = { package = "gpui-pre-windows", version = "=0.3.14" }
+# SPIKE (spike/gpui-fast): gpui-fast instead of the gpui-pre snapshot. gpui-fast is a fork of
+# official GPUI 0.3.0 (zed-industries/gpui@f17d76b891), Apache-2.0, same D3D11 Windows backend.
+# Its crates are named `gpui`, `gpui_platform` and `gpui_windows` like upstream GPUI, so the
+# path dependency needs no package rename. The fork lives outside this repository; see
+# `third_party/README.md` for what Arke adds to it.
+gpui = { path = "../gpui-fast/crates/gpui" }
+gpui_platform = { path = "../gpui-fast/crates/gpui_platform" }
+gpui_windows = { path = "../gpui-fast/crates/gpui_windows" }
 
 windows = "0.62"
 # `#[implement]` expands to ::windows_core; keep in step with `windows`
@@ -225,9 +226,10 @@ incremental = false
 # GPUI and its Windows renderer with Arke's changes on top (third_party/README.md lists them).
 # Re-apply when gpui-pre is upgraded.
 [patch.crates-io]
-# Test windows build the accessibility tree, so tests can read it (#322).
-gpui-pre = { path = "third_party/gpui-pre" }
-gpui-pre-windows = { path = "third_party/gpui-pre-windows" }
+# SPIKE: the gpui-pre patches belong to the backend being replaced; gpui-fast-windows pulls its
+# own gpui-pre-* platform crates, which this patch would otherwise pin to Arke's 0.3.14 tree.
+# gpui-pre = { path = "third_party/gpui-pre" }
+# gpui-pre-windows = { path = "third_party/gpui-pre-windows" }
 # AccessKit's Windows adapter, which GPUI's uses: a menu item's key and access key reach UI
 # Automation (#795). Re-apply when GPUI moves to another accesskit_windows.
 accesskit_windows = { path = "third_party/accesskit_windows" }

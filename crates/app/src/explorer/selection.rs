@@ -173,6 +173,9 @@ impl Explorer {
         self.icons.recenter |= mode == ViewMode::Icons;
         if mode != ViewMode::Details {
             self.tree_clear();
+        } else {
+            // Flat view lists nothing while another view shows; fill what it missed.
+            self.flat_fill(cx);
         }
         if mode != ViewMode::Columns {
             // Stops the parent column's watch, also in a tab not drawn right now.

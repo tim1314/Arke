@@ -926,6 +926,21 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["expand", "tree"])
     .holds(on_off!(details_tree)),
+    Row::new(
+        (P::Browsing, G::Details, 60),
+        "flat-view",
+        "settings.flat_view",
+        sorting::flat_view,
+    )
+    .words(&["subfolders", "recursive"])
+    .holds(Holds::Value(Value {
+        differs: |s, d| s.flat_view_on() != d.flat_view_on(),
+        copy: |to, from| {
+            to.flat_view = from.flat_view;
+            to.expand_all = from.expand_all;
+        },
+        words: |s| on_off(s.flat_view_on()),
+    })),
     // Tabs and windows.
     Row::new(
         (P::TabsWindows, G::Tabs, 10),

@@ -364,6 +364,8 @@ impl Explorer {
     fn on_zoom_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
         let notches = match event.delta {
             ScrollDelta::Lines(p) => p.y,
+            // A page wheel arrives in detents (see gpui-fast's page scrolling), one per notch.
+            ScrollDelta::Pages(p) => p.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
         };
         self.zoom_by_notches(notches, cx)
@@ -453,6 +455,7 @@ impl Explorer {
             .on_action(cx.listener(Self::view_icons_medium))
             .on_action(cx.listener(Self::view_icons_small))
             .on_action(cx.listener(Self::toggle_tree))
+            .on_action(cx.listener(Self::toggle_flat))
             .on_action(cx.listener(Self::view_columns))
             .on_action(cx.listener(Self::view_photos))
     }

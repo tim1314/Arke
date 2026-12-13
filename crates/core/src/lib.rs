@@ -129,6 +129,7 @@ pub mod path;
 pub mod pdf_text;
 pub mod photo_meta;
 mod pinyin;
+mod pool;
 pub mod rank;
 pub mod remote;
 pub mod scrub;

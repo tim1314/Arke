@@ -365,7 +365,7 @@ fn open_workspace_window(
     let window_bounds = start.bounds.unwrap_or_else(|| {
         WindowBounds::Windowed(Bounds::centered(None, default_window_size(cx), cx))
     });
-    let opened = cx.open_window(
+    let opened = cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(window_bounds),
             // The title bar is drawn by us (the frame's top bar); the system keeps only the border

@@ -621,24 +621,32 @@ pub fn open(
         ..Default::default()
     };
     let view_state = Rc::clone(&state);
-    let handle = cx
-        .open_window(options, move |_, cx| {
-            cx.new(|_| PopupView {
-                state: view_state,
-                content,
-                dismiss,
-                main: owner,
-                owner: reads_owner.then_some(owner),
-            })
+    let opened = cx.open_window_sync(options, move |_, cx| {
+        cx.new(|_| PopupView {
+            state: view_state,
+            content,
+            dismiss,
+            main: owner,
+            owner: reads_owner.then_some(owner),
         })
-        .inspect_err(|err| log::warn!("could not open a menu window: {err:#}"))
-        .ok()?;
-    let handle: AnyWindowHandle = handle.into();
-    state.window.set(Some(handle));
-    group.0.borrow_mut().push(handle);
-    // It drew before its handle was known: place it again now that the group can refresh it.
-    group.refresh(cx);
-    Some(state)
+    });
+    // The synchronous open draws its first frame before the handle is known (it fits the panel and
+    // shows the window), so the owner learns its window here, and the group draws it once more to
+    // place it beside the menu it belongs to.
+    match opened {
+        Ok(window) => {
+            let handle: AnyWindowHandle = window.into();
+            state.window.set(Some(handle));
+            group.0.borrow_mut().push(handle);
+            // It drew before its handle was known: place it again now that the group can refresh it.
+            group.refresh(cx);
+            Some(state)
+        }
+        Err(err) => {
+            log::error!("opening a popup: {err:?}");
+            None
+        }
+    }
 }
 
 /// The window of a menu with a single level (tab, sidebar and history menus, a text box's edit

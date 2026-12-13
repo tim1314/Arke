@@ -202,6 +202,17 @@ fn view_options_flyout(cx: &mut TestAppContext) {
     // The tree switch is there in Details, and it is the setting.
     click(cx, "vo-details-tree");
     assert!(cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.details_tree));
+    // Flat view cycles: every folder open in place, then all folders above all files, then off.
+    let flat = |cx: &mut VisualTestContext| {
+        let s = cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.clone());
+        (s.expand_all, s.flat_view)
+    };
+    click(cx, "vo-flat-view");
+    assert_eq!(flat(cx), (true, false));
+    click(cx, "vo-flat-view");
+    assert_eq!(flat(cx), (false, true));
+    click(cx, "vo-flat-view");
+    assert_eq!(flat(cx), (false, false));
     // Icons from the flyout, then a slider position between two of Explorer's sizes.
     click(cx, "vo-icons");
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGE));
@@ -299,6 +310,39 @@ fn click_chevron(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
 }
 
+/// → with several items selected opens every selected folder, not only the cursor's.
+#[gpui::test]
+fn tree_right_expands_every_selected_folder(cx: &mut TestAppContext) {
+    let (view, cx) = setup_tree(cx, tree_fs(), Arc::default());
+    cx.simulate_keystrokes("home shift-down");
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        ["alpha", "beta"],
+        "both folders selected"
+    );
+    cx.simulate_keystrokes("right");
+    wait_until(cx, &view, "both folders listed", |v| {
+        v.tree_expanded().len() == 2
+    });
+    assert_eq!(view.update(cx, |v, _| v.tree_expanded()), ["alpha", "beta"]);
+}
+
+/// ← with several items selected folds every selected folder again; → with several opens them.
+#[gpui::test]
+fn tree_left_collapses_every_selected_folder(cx: &mut TestAppContext) {
+    let (view, cx) = setup_tree(cx, tree_fs(), Arc::default());
+    cx.simulate_keystrokes("home shift-down right");
+    wait_until(cx, &view, "both folders listed", |v| {
+        v.tree_expanded().len() == 2
+    });
+    cx.simulate_keystrokes("left");
+    assert!(view.update(cx, |v, _| v.tree_expanded().is_empty()));
+    assert_eq!(
+        view.update(cx, |v, _| view_names(v)),
+        ["alpha", "beta", "top.txt"]
+    );
+}
+
 /// → expands the cursor folder (listed off the UI thread), → again steps into it, ← goes back to
 /// the folder and collapses it. Nested rows carry their path relative to the folder shown.
 #[gpui::test]
@@ -355,6 +399,243 @@ fn tree_expands_and_collapses_with_arrows(cx: &mut TestAppContext) {
         ["alpha", "beta", "top.txt"]
     );
     assert!(view.update(cx, |v, _| v.tree_expanded().is_empty()));
+}
+
+/// Turns flat view's second stage on in `C:\t` (the tree setting itself stays off: flat view
+/// brings its own).
+fn setup_flat(
+    cx: &mut TestAppContext,
+    fs: Arc<FakeFs>,
+) -> (Entity<Explorer>, Arc<FakeFs>, &mut VisualTestContext) {
+    let kept = Arc::clone(&fs);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\t");
+    wait_until(cx, &view, "load", loaded(r"C:\t"));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.flat_view = true, cx));
+    });
+    cx.run_until_parked();
+    (view, kept, cx)
+}
+
+/// Flat view lists every folder below the folder shown first, then every file, as one flat
+/// list, without expanding anything by hand. Off again, it is the plain list with nothing
+/// expanded.
+#[gpui::test]
+fn flat_view_lists_every_folder_and_file_below(cx: &mut TestAppContext) {
+    let (view, _fs, cx) = setup_flat(cx, tree_fs());
+    wait_until(cx, &view, "all folders and files listed", |v| {
+        view_names(v).len() == 7
+    });
+    assert_eq!(
+        view.update(cx, |v, _| view_names(v)),
+        [
+            "alpha".to_string(),
+            sep(&["alpha", "inner"]),
+            "beta".to_string(),
+            sep(&["alpha", "a1.txt"]),
+            sep(&["alpha", "inner", "deep.md"]),
+            sep(&["beta", "b1.txt"]),
+            "top.txt".to_string(),
+        ],
+        "all folders above, all files below, each named by its path under the folder shown"
+    );
+    // Every folder below was listed.
+    assert_eq!(
+        view.update(cx, |v, _| v.tree_expanded()),
+        [
+            "alpha".to_string(),
+            sep(&["alpha", "inner"]),
+            "beta".to_string(),
+        ]
+    );
+    // A nested row is still the full path joined from the folder shown (3 rows above it are
+    // folders).
+    cx.simulate_keystrokes("home down down down");
+    let path = view.update(cx, |v, _| Some(v.current_path()?.join(selected_name(v)?)));
+    assert_eq!(path, Some(PathBuf::from(r"C:\t\alpha\a1.txt")));
+    // None of it is saved as the user's own expansions.
+    assert!(view.update(cx, |v, _| v.expanded_folders().is_empty()));
+    // Off again: the plain listing, nothing expanded.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.flat_view = false, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        view.update(cx, |v, _| view_names(v)),
+        ["alpha", "beta", "top.txt"]
+    );
+    assert!(view.update(cx, |v, _| v.tree_expanded().is_empty()));
+}
+
+/// Flat view cycles: the first stage opens every folder in place (folders and files nested as in
+/// the tree), the second lists all folders above all files, the third goes back to the plain list.
+#[gpui::test]
+fn flat_view_expands_everything_then_goes_flat(cx: &mut TestAppContext) {
+    fn cycle(cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.cycle_flat_view(), cx));
+        });
+        cx.run_until_parked();
+    }
+    let (view, cx) = setup_tree(cx, tree_fs(), Arc::default());
+    // First stage: the whole tree open, folders still rows.
+    cycle(cx);
+    wait_until(cx, &view, "every folder open", |v| {
+        v.tree_expanded().len() == 3
+    });
+    let names = view.update(cx, |v, _| view_names(v));
+    for row in [
+        "alpha".to_string(),
+        "beta".to_string(),
+        "top.txt".to_string(),
+        sep(&["alpha", "inner"]),
+        sep(&["alpha", "a1.txt"]),
+        sep(&["alpha", "inner", "deep.md"]),
+        sep(&["beta", "b1.txt"]),
+    ] {
+        assert!(names.contains(&row), "{row} is a row: {names:?}");
+    }
+    assert_eq!(names.len(), 7, "each folder and file once: {names:?}");
+    // None of it is saved as the user's own expansions.
+    assert!(view.update(cx, |v, _| v.expanded_folders().is_empty()));
+    // Second stage: all folders above, all files below, each block in order.
+    cycle(cx);
+    wait_until(cx, &view, "flat list", |v| view_names(v).len() == 7);
+    assert_eq!(
+        view.update(cx, |v, _| view_names(v)),
+        [
+            "alpha".to_string(),
+            sep(&["alpha", "inner"]),
+            "beta".to_string(),
+            sep(&["alpha", "a1.txt"]),
+            sep(&["alpha", "inner", "deep.md"]),
+            sep(&["beta", "b1.txt"]),
+            "top.txt".to_string(),
+        ]
+    );
+    // Third stage: off again, the plain listing.
+    cycle(cx);
+    assert_eq!(
+        view.update(cx, |v, _| view_names(v)),
+        ["alpha", "beta", "top.txt"]
+    );
+    assert!(view.update(cx, |v, _| v.tree_expanded().is_empty()));
+}
+
+/// Flat view puts its list together once per wave of listings, not once per folder: with many
+/// subfolders it settles a handful of times, not hundreds.
+#[gpui::test]
+fn flat_view_settles_once_per_wave(cx: &mut TestAppContext) {
+    const FOLDERS: usize = 200;
+    let fs = FakeFs::new();
+    let subs: Vec<_> = (0..FOLDERS).map(|i| dir(&format!("d{i:03}"))).collect();
+    fs.insert_dir(r"C:\w", subs);
+    for i in 0..FOLDERS {
+        fs.insert_dir(&format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
+    }
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.flat_view = true, cx));
+    });
+    cx.run_until_parked();
+    wait_until(cx, &view, "every folder listed", |v| {
+        v.tree_expanded().len() == FOLDERS
+    });
+    let (settles, expanded) = view.update(cx, |v, _| {
+        (v.flat_settles_for_test(), v.tree_expanded().len())
+    });
+    assert_eq!(expanded, FOLDERS);
+    assert!(
+        settles <= 10,
+        "a wave per batch, not per folder: {settles} settles for {expanded} folders"
+    );
+}
+
+/// One recursive watch covers the whole flat tree: a change in a folder past the per-folder
+/// watch bound still updates it.
+#[gpui::test]
+fn flat_view_updates_folders_past_the_watch_bound(cx: &mut TestAppContext) {
+    const FOLDERS: usize = 520;
+    let fs = FakeFs::new();
+    let subs: Vec<_> = (0..FOLDERS).map(|i| dir(&format!("d{i:03}"))).collect();
+    fs.insert_dir(r"C:\w", subs);
+    for i in 0..FOLDERS {
+        fs.insert_dir(&format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
+    }
+    let kept = Arc::clone(&fs);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.flat_view = true, cx));
+    });
+    cx.run_until_parked();
+    wait_until(cx, &view, "every folder listed", |v| {
+        v.tree_expanded().len() == FOLDERS
+    });
+    wait_until(cx, &view, "one watch on the folder", |_| {
+        kept.watcher_count(Path::new(r"C:\w")) >= 1
+    });
+    // Which folders got a watch of their own by the watch bound is up to the expansion order;
+    // some past it have none.
+    let unwatched = (0..FOLDERS)
+        .map(|i| format!(r"C:\w\d{i:03}"))
+        .find(|p| kept.watcher_count(Path::new(p)) == 0)
+        .expect("some folders past the watch bound have no watch of their own");
+    kept.add_file(Path::new(&unwatched), "late.txt", 1);
+    kept.emit_changed(Path::new(&unwatched), &["late.txt"]);
+    // The recursive watch asks for the folder to be listed again after a pause.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    let folder = unwatched
+        .rsplit('\\')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    wait_until(cx, &view, "the late file", |v| {
+        view_names(v).contains(&sep(&[&folder, "late.txt"]))
+    });
+}
+
+/// Flat view keeps up with the folders it opened: a folder made inside one appears, and its
+/// files with it.
+#[gpui::test]
+fn flat_view_lists_a_folder_made_later(cx: &mut TestAppContext) {
+    let (view, fs, cx) = setup_flat(cx, tree_fs());
+    wait_until(cx, &view, "all folders and files listed", |v| {
+        view_names(v).len() == 7
+    });
+    fs.insert_dir(r"C:\t\alpha\new", vec![file("n.txt", 1)]);
+    fs.emit_changed(Path::new(r"C:\t\alpha"), &["new"]);
+    // The watch hub batches changes in real time; the list is then put together once they pause.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    wait_until(cx, &view, "the new folder's file", |v| {
+        view_names(v).contains(&sep(&["alpha", "new", "n.txt"]))
+    });
+}
+
+/// While a filter is typed the plain filtered list shows (as with the tree); clearing it brings
+/// the flat list back, without expanding anything by hand again.
+#[gpui::test]
+fn flat_view_comes_back_after_a_filter(cx: &mut TestAppContext) {
+    let (view, _fs, cx) = setup_flat(cx, tree_fs());
+    wait_until(cx, &view, "all folders and files listed", |v| {
+        view_names(v).len() == 7
+    });
+    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_input("top");
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| view_names(v)), ["top.txt"]);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    wait_until(cx, &view, "the flat list is back", |v| {
+        view_names(v).len() == 7
+    });
 }
 
 /// #1193: folders inside an expanded folder show their own size, not a blank or the size of the

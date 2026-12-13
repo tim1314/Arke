@@ -408,6 +408,7 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::explorer::ViewPhotos
     ),
     command!("toggle_tree", EXPLORER, [], crate::explorer::ToggleTree),
+    command!("toggle_flat", EXPLORER, [], crate::explorer::ToggleFlat),
     command!("select_all", LIST, ["ctrl-a"], crate::explorer::SelectAll),
     command!(
         "quick_look",

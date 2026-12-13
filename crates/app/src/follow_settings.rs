@@ -309,6 +309,46 @@ pub(crate) fn follow_win_e_hook(
     .detach();
 }
 
+/// Ctrl pressed twice in a row opens the quick search box from any program
+/// (`platform/src/windows/double_ctrl.rs`): a keyboard hook sends each double press here, and the
+/// box opens (or comes forward) searching below the folder the main window shows, or the home
+/// folder when no window is open.
+pub(crate) fn follow_quick_search(services: &Services, cx: &mut App) {
+    let (tx, rx) = flume::bounded::<()>(4);
+    let services = services.clone();
+    cx.spawn(async move |cx| {
+        while rx.recv_async().await.is_ok() {
+            cx.update(|cx| {
+                let root = crate::app_windows::last_window(cx)
+                    .and_then(|window| {
+                        window
+                            .update(cx, |ws, _, cx| {
+                                ws.active_view()
+                                    .read(cx)
+                                    .current_path()
+                                    .map(std::path::Path::to_path_buf)
+                            })
+                            .ok()
+                            .flatten()
+                    })
+                    .unwrap_or_else(crate::app_windows::home_folder);
+                log::info!("quick search: opening below {}", root.display());
+                crate::quick_search::open(cx, services.clone(), root);
+            });
+        }
+    })
+    .detach();
+    let Some(hook) = platform::DoubleCtrl::start(tx) else {
+        return;
+    };
+    // The hook runs until the app ends: a task that never finishes holds it.
+    cx.spawn(async move |_| {
+        let _hook = hook;
+        std::future::pending::<()>().await;
+    })
+    .detach();
+}
+
 /// Keep the taskbar jump list in sync with pinned and recent folders. One background thread handles
 /// only the latest request, so quick folder changes don't queue.
 pub(crate) fn follow_jump_list(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App) {

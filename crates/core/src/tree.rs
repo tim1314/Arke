@@ -101,6 +101,108 @@ pub fn flatten<'a>(top: &[Entry], expansion: impl Fn(&str) -> Expansion<'a>) -> 
     flat
 }
 
+/// Like [`flatten`], for flat view: every folder below comes first (each parent before what it
+/// holds), then every file, all rows at depth 0 and nested ones named by their path relative to
+/// the folder shown. Folders are rows even when they are not expanded (their children, then, are
+/// not).
+pub fn flatten_flat<'a>(top: &[Entry], expansion: impl Fn(&str) -> Expansion<'a>) -> Flat {
+    let mut folders = Flat::default();
+    let mut files = Flat::default();
+    for entry in top {
+        push_flat(&mut folders, &mut files, entry.clone(), &expansion);
+    }
+    folders.entries.extend(files.entries);
+    folders.rows.extend(files.rows);
+    folders
+}
+
+fn push_flat<'a>(
+    folders: &mut Flat,
+    files: &mut Flat,
+    entry: Entry,
+    expansion: &impl Fn(&str) -> Expansion<'a>,
+) {
+    if !entry.is_dir_like() {
+        files.rows.push(TreeRow::default());
+        files.entries.push(entry);
+        return;
+    }
+    folders.rows.push(TreeRow::default());
+    folders.entries.push(entry.clone());
+    let Expansion::Open(children) = expansion(&entry.name) else {
+        return;
+    };
+    for child in children {
+        push_flat(folders, files, nested(&entry, child), expansion);
+    }
+}
+
+/// Like [`flatten_flat`], but in name order: each folder's children are visited by name, a
+/// folder's contents at the place its name has among its siblings (a listing is sorted already,
+/// folders apart, so its folder run and file run are merged). Folders and files each come out in
+/// the order a sort of the whole list by name would give, without sorting it.
+pub fn flatten_flat_by_name<'a>(top: &[Entry], expansion: impl Fn(&str) -> Expansion<'a>) -> Flat {
+    let mut folders = Flat::default();
+    let mut files = Flat::default();
+    for entry in in_name_order(top) {
+        push_flat_by_name(&mut folders, &mut files, entry.clone(), &expansion);
+    }
+    folders.entries.extend(files.entries);
+    folders.rows.extend(files.rows);
+    folders
+}
+
+fn push_flat_by_name<'a>(
+    folders: &mut Flat,
+    files: &mut Flat,
+    entry: Entry,
+    expansion: &impl Fn(&str) -> Expansion<'a>,
+) {
+    if !entry.is_dir_like() {
+        files.rows.push(TreeRow::default());
+        files.entries.push(entry);
+        return;
+    }
+    folders.rows.push(TreeRow::default());
+    folders.entries.push(entry.clone());
+    let Expansion::Open(children) = expansion(&entry.name) else {
+        return;
+    };
+    for child in in_name_order(children) {
+        push_flat_by_name(folders, files, nested(&entry, child), expansion);
+    }
+}
+
+/// A sorted listing's entries by name: its folder run and file run merged (a listing with
+/// folders among files is already in that order).
+fn in_name_order(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
+    let split = entries.partition_point(|e| e.is_dir_like());
+    let mixed = entries[split..].iter().any(|e| e.is_dir_like());
+    let (dirs, file_run) = entries.split_at(split);
+    let (mut i, mut j, mut plain) = (0, 0, 0);
+    std::iter::from_fn(move || {
+        if mixed {
+            let entry = entries.get(plain)?;
+            plain += 1;
+            return Some(entry);
+        }
+        if i >= dirs.len() && j >= file_run.len() {
+            return None;
+        }
+        let take_dir = j == file_run.len()
+            || (i < dirs.len()
+                && crate::sort::compare_names(&dirs[i], &file_run[j])
+                    != std::cmp::Ordering::Greater);
+        if take_dir {
+            i += 1;
+            Some(&dirs[i - 1])
+        } else {
+            j += 1;
+            Some(&file_run[j - 1])
+        }
+    })
+}
+
 fn push<'a>(flat: &mut Flat, entry: Entry, depth: u16, expansion: &impl Fn(&str) -> Expansion<'a>) {
     let state = if entry.is_dir_like() {
         expansion(&entry.name)
@@ -184,6 +286,80 @@ mod tests {
         let flat = flat_of(&top, &Children::new());
         assert_eq!(names(&flat), ["a", "b", "c.txt"]);
         assert!(flat.rows.iter().all(|r| *r == TreeRow::default()));
+    }
+
+    #[test]
+    fn flat_view_lists_every_folder_then_every_file_flat() {
+        let top = vec![dir("a"), dir("b"), file("c.txt")];
+        let mut children = Children::new();
+        children.insert("a".into(), Some(vec![dir("inner"), file("x.rs")]));
+        children.insert(rel(&["a", "inner"]), Some(vec![file("deep.md")]));
+        let flat = flatten_flat(&top, |name| match children.get(name) {
+            None => Expansion::Collapsed,
+            Some(None) => Expansion::Loading,
+            Some(Some(list)) => Expansion::Open(list),
+        });
+        assert_eq!(
+            names(&flat),
+            [
+                "a".to_string(),
+                rel(&["a", "inner"]),
+                "b".to_string(),
+                rel(&["a", "inner", "deep.md"]),
+                rel(&["a", "x.rs"]),
+                "c.txt".to_string(),
+            ],
+            "folders in tree order first, then files in tree order"
+        );
+        assert!(
+            flat.rows.iter().all(|r| *r == TreeRow::default()),
+            "every row is plain"
+        );
+    }
+
+    #[test]
+    fn flat_view_by_name_puts_a_folder_at_its_name_among_files() {
+        let top = vec![dir("a"), dir("b"), file("c.txt")];
+        let mut children = Children::new();
+        // Inside "a", the folder sorts after the file by name ("inner" > "a1.txt").
+        children.insert("a".into(), Some(vec![dir("inner"), file("a1.txt")]));
+        children.insert(rel(&["a", "inner"]), Some(vec![file("deep.md")]));
+        let flat = flatten_flat_by_name(&top, |name| match children.get(name) {
+            None => Expansion::Collapsed,
+            Some(None) => Expansion::Loading,
+            Some(Some(list)) => Expansion::Open(list),
+        });
+        assert_eq!(
+            names(&flat),
+            [
+                "a".to_string(),
+                rel(&["a", "inner"]),
+                "b".to_string(),
+                rel(&["a", "a1.txt"]),
+                rel(&["a", "inner", "deep.md"]),
+                "c.txt".to_string(),
+            ],
+            "the file comes before the folder's contents, as its name does"
+        );
+    }
+
+    #[test]
+    fn flat_view_keeps_a_collapsed_folder_but_not_what_is_under_it() {
+        let top = vec![dir("a")];
+        let mut children = Children::new();
+        // "a" itself is not expanded (e.g. still loading or failed), "a\inner" would be.
+        children.insert("a".into(), None);
+        children.insert(rel(&["a", "inner"]), Some(vec![file("deep.md")]));
+        let flat = flatten_flat(&top, |name| match children.get(name) {
+            None => Expansion::Collapsed,
+            Some(None) => Expansion::Loading,
+            Some(Some(list)) => Expansion::Open(list),
+        });
+        assert_eq!(
+            names(&flat),
+            ["a"],
+            "the folder is a row, its children are not"
+        );
     }
 
     #[test]
