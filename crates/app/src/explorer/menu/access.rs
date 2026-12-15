@@ -8,8 +8,10 @@ use super::{MenuCommand, MenuEntry};
 use crate::shell::Access;
 
 /// Whether `locale` writes the key after the text, as `(C)`, not under a letter of it.
-fn writes_key_after(locale: &str) -> bool {
-    locale.starts_with("zh") || locale.starts_with("ja") || locale.starts_with("ko")
+pub(super) fn writes_key_after(locale: &str) -> bool {
+    ["zh", "ja", "ko", "th"]
+        .iter()
+        .any(|prefix| locale.starts_with(prefix))
 }
 
 /// The access key for `letter` in `label`: its first occurrence there, compared without case and
@@ -35,7 +37,7 @@ fn derive_access(letter: char, label: &str, skip: Option<&str>, after: bool) -> 
 /// The access key of row `name` with `label`, under `locale`'s `access.*` letter; `None` where it
 /// has none.
 fn access_in(locale: &str, name: &str, label: &str, skip: Option<&str>) -> Option<Access> {
-    let key = format!("access.{name}");
+    let key = access_key(name);
     let letter = t!(key.as_str(), locale = locale).chars().next()?;
     letter
         .is_alphanumeric()
@@ -44,6 +46,18 @@ fn access_in(locale: &str, name: &str, label: &str, skip: Option<&str>) -> Optio
 
 pub(super) fn own_access(name: &str, label: &str, skip: Option<&str>) -> Option<Access> {
     access_in(&rust_i18n::locale(), name, label, skip)
+}
+
+/// The `access.*` key that holds row `name`'s letter. The rows naming the system's file manager
+/// take File Explorer's X on Windows, a letter of "Explorer"; on Linux their words name the
+/// desktop's file manager, where an X would trail the text as a stray `(X)`, so their letters
+/// come from those words (`access.reveal_linux`, `access.open_explorer_linux`).
+fn access_key(name: &str) -> String {
+    if cfg!(target_os = "linux") && matches!(name, "reveal" | "open_explorer") {
+        format!("access.{name}_linux")
+    } else {
+        format!("access.{name}")
+    }
 }
 
 /// The access keys of the rows of a menu built outside the file list's (the sidebar's, the tab
@@ -220,13 +234,14 @@ mod access_tests {
     use super::super::{MenuItem, action, decorate, item};
     use super::*;
 
-    const LOCALES: [&str; 10] = [
-        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko",
+    const LOCALES: [&str; 11] = [
+        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko", "th",
     ];
 
     /// No key for these: every letter of their words was taken by something they share a menu
     /// with.
-    const NO_KEY: [(&str, &str); 6] = [
+    const NO_KEY: [(&str, &str); 7] = [
+        ("fr", "fav_file_remove"),
         ("es", "copy_rel"),
         ("es", "link"),
         ("es", "keep"),
@@ -255,8 +270,13 @@ mod access_tests {
         ),
         (
             "file_archive",
-            "open compress move_new choose_app shelf copy_path reveal props more cut copy rename \
-         delete extract_to extract_here copy_rel link keep free",
+            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+         copy rename delete extract_to extract_here copy_rel link keep free",
+        ),
+        (
+            "file_archive_rm",
+            "open compress move_new choose_app fav_file_remove shelf copy_path reveal props more \
+         cut copy rename delete extract_to extract_here copy_rel link keep free",
         ),
         (
             "files_archives",
@@ -265,18 +285,23 @@ mod access_tests {
         ),
         (
             "file_image",
-            "open compress move_new choose_app shelf copy_path reveal props more cut copy rename \
-         delete set_bg copy_rel link keep free",
+            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+         copy rename delete set_bg copy_rel link keep free",
+        ),
+        (
+            "file_image_rm",
+            "open compress move_new choose_app fav_file_remove shelf copy_path reveal props more \
+         cut copy rename delete set_bg copy_rel link keep free",
         ),
         (
             "file_json",
-            "open compress move_new choose_app shelf copy_path reveal props more cut copy rename \
-         delete import copy_rel link keep free",
+            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+         copy rename delete import copy_rel link keep free",
         ),
         (
             "file_lnk",
-            "open compress move_new choose_app shelf copy_path reveal props more cut copy rename \
-         delete file_location copy_rel link keep free",
+            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+         copy rename delete file_location copy_rel link keep free",
         ),
         (
             "background",
@@ -290,7 +315,7 @@ mod access_tests {
         ),
         (
             "view_sub",
-            "view_details view_icons view_columns view_photos",
+            "view_details view_list view_icons view_columns view_photos",
         ),
         // A file's "Open with" (#821): the apps come with their own names, without a key.
         ("open_with_sub", "choose_other"),
@@ -304,7 +329,7 @@ mod access_tests {
             "copy_address copy_as_path edit_address clear_history",
         ),
         ("drop", "drop_move drop_copy drop_shortcut drop_cancel"),
-        ("header", "reset_cols"),
+        ("header", "fit_col fit_cols reset_cols"),
         (
             "background_op",
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_add \
@@ -315,7 +340,8 @@ mod access_tests {
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_remove \
          props more undo_op",
         ),
-        // The sidebar's, Home's and the tab strip's menus (#795).
+        // The sidebar's, Home's and the tab strip's menus (#795). A drive or network place has its
+        // own rows; a folder in it has "Copy" instead (D#774).
         (
             "side_folder",
             "open_tab fav_add move_list move_tiles rename disconnect eject format cleanup \
@@ -325,6 +351,16 @@ mod access_tests {
             "side_folder_rm",
             "open_tab fav_remove move_list move_tiles rename disconnect eject format cleanup \
          search_net forget secure terminal open_explorer copy_path props",
+        ),
+        (
+            "side_subfolder",
+            "open_tab fav_add move_list move_tiles rename terminal open_explorer copy_item \
+         copy_path props",
+        ),
+        (
+            "side_subfolder_rm",
+            "open_tab fav_remove move_list move_tiles rename terminal open_explorer copy_item \
+         copy_path props",
         ),
         ("side_file", "open file_location copy_path props"),
         (
@@ -352,6 +388,7 @@ mod access_tests {
          new_text=menu.new_text_file new_file_in=menu.new_file_in \
          new_folder_in=menu.new_folder_in search_folder=menu.search_in_folder \
          fav_add=sidebar.add_favorite fav_remove=sidebar.remove_favorite \
+         fav_file_add=sidebar.add_favorite fav_file_remove=sidebar.remove_favorite \
          terminal=menu.open_terminal extract_to=menu.extract_to extract_each=menu.extract_each \
          extract_here=menu.extract_here set_bg=menu.set_background \
          import=menu.import_settings compress=menu.compress move_new=menu.move_to_new_folder \
@@ -361,14 +398,17 @@ mod access_tests {
          shelf=menu.add_to_shelf copy_path=menu.copy_path copy_rel=menu.copy_relative_path \
          reveal=menu.reveal_in_explorer props=menu.properties more=menu.more_options \
          keep=menu.keep_on_device free=menu.free_up_space cut=menu.cut copy=menu.copy \
+         copy_item=menu.copy \
          rename=menu.rename delete=menu.delete paste=menu.paste undo=menu.undo \
          undo_op=menu.undo_op redo_op=menu.redo_op refresh=menu.refresh \
          open_explorer=menu.open_in_explorer view=menu.view view_details=menu.view_details \
-         view_icons=view.icons view_columns=settings.view_columns view_photos=view.photos \
+         view_list=view.list view_icons=view.icons view_columns=settings.view_columns \
+         view_photos=view.photos \
          sort_by=settings.sort_by \
          asc=settings.ascending desc=settings.descending copy_address=menu.copy_address \
          copy_as_path=menu.copy_as_path edit_address=menu.edit_address \
          clear_history=menu.clear_history reset_cols=menu.reset_column_order \
+         fit_col=menu.fit_column fit_cols=menu.fit_columns \
          drop_move=dnd.menu_move drop_copy=dnd.menu_copy drop_shortcut=dnd.menu_shortcut \
          drop_cancel=dnd.menu_cancel sync=compare.sync_tip compare=compare.compare_tip \
          move_list=sidebar.move_to_list move_tiles=sidebar.move_to_tiles \
@@ -415,11 +455,26 @@ mod access_tests {
     }
 
     fn letter(locale: &str, name: &str) -> Option<char> {
-        let key = format!("access.{name}");
+        let key = access_key(name);
         let text = t!(key.as_str(), locale = locale);
         assert!(text != key.as_str(), "{locale}: {key} is not translated");
         text.chars().next().filter(|c| c.is_alphanumeric())
     }
+
+    /// Row `name`'s label key from [`LABELS`] (`label_key`), or on Linux the file manager rows'
+    /// own words ([`access_key`]).
+    fn label_of(name: &str, label_key: &'static str) -> &'static str {
+        match name {
+            "reveal" if cfg!(target_os = "linux") => "menu.reveal_in_file_manager",
+            "open_explorer" if cfg!(target_os = "linux") => "menu.open_in_file_manager",
+            _ => label_key,
+        }
+    }
+
+    /// On Linux, "Show in File Manager" in the languages where a row of the file menus has every
+    /// letter of it: File Explorer's X, after the text (`access.reveal_linux`).
+    const LINUX_AFTER_THE_TEXT: [(&str, &str); 3] =
+        [("en", "reveal"), ("de", "reveal"), ("fr", "reveal")];
 
     #[test]
     fn no_two_items_of_a_menu_share_an_access_key() {
@@ -459,23 +514,31 @@ mod access_tests {
 
     /// Letters taken from File Explorer that its own words have and ours don't: "Pin to Quick
     /// access" is Q there, and so is our "Add to favorites" (#702), shown as `(Q)` after the text.
-    const AFTER_THE_TEXT: [(&str, &str); 2] = [("en", "fav_add"), ("en", "fav_remove")];
+    const AFTER_THE_TEXT: [(&str, &str); 4] = [
+        ("en", "fav_add"),
+        ("en", "fav_remove"),
+        ("en", "fav_file_add"),
+        ("en", "fav_file_remove"),
+    ];
 
     /// A letter that is not in its label would fall back to `(K)` after the text, which is right
     /// but not what our own languages are meant to do: every Western letter is in its word.
     #[test]
     fn every_letter_of_a_western_language_is_in_its_label() {
         // Russian is one too: its keys are Cyrillic letters of its words, not Latin ones after
-        // the text. Korean is written after the text, as Japanese is.
+        // the text. Korean and Thai are written after the text, as Japanese is.
         for locale in ["en", "de", "es", "pt-BR", "ru", "fr"] {
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
                 let Some(letter) = letter(locale, name) else {
                     continue;
                 };
-                if AFTER_THE_TEXT.contains(&(locale, name)) {
+                if AFTER_THE_TEXT.contains(&(locale, name))
+                    || cfg!(target_os = "linux") && LINUX_AFTER_THE_TEXT.contains(&(locale, name))
+                {
                     continue;
                 }
+                let label_key = label_of(name, label_key);
                 let label = t!(label_key, locale = locale, name = "", dest = "", op = "");
                 let access = access_in(locale, name, &label, None).expect("a letter");
                 assert!(
@@ -509,6 +572,11 @@ mod access_tests {
         ];
         for locale in ["en", "zh-TW", "zh-CN"] {
             for (name, letter_wanted) in want {
+                // On Linux the row naming the desktop's file manager takes a letter of that
+                // (`access_key`).
+                if cfg!(target_os = "linux") && locale == "en" && name == "open_explorer" {
+                    continue;
+                }
                 assert_eq!(
                     letter(locale, name),
                     Some(letter_wanted),
@@ -519,10 +587,11 @@ mod access_tests {
     }
 
     #[test]
-    fn chinese_japanese_and_korean_write_the_key_after_the_text() {
-        for locale in ["zh-TW", "zh-CN", "ja", "ko"] {
+    fn chinese_japanese_korean_and_thai_write_the_key_after_the_text() {
+        for locale in ["zh-TW", "zh-CN", "ja", "ko", "th"] {
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
+                let label_key = label_of(name, label_key);
                 let label = t!(label_key, locale = locale, name = "", dest = "", op = "");
                 let access = access_in(locale, name, &label, None).expect("a letter");
                 assert_eq!(access.at, None, "{locale}: {name}");

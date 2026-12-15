@@ -15,7 +15,7 @@ fn sandbox_with_secret(tag: &str) -> (PathBuf, tempfile::TempDir) {
         .unwrap();
     let sandbox = guard.path().to_path_buf();
     let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\core\src\archive\tests\fixtures\aes.zip");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/src/archive/tests/fixtures/aes.zip");
     std::fs::copy(fixture, sandbox.join("secret.zip")).unwrap();
     (sandbox, guard)
 }

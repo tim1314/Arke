@@ -290,12 +290,17 @@ async fn agent_sign_in(handle: &mut Handle<Client>, user: &str) -> bool {
     false
 }
 
+/// Tries the keys of the SSH agent `SSH_AUTH_SOCK` names (ssh-agent, GNOME Keyring, KeePassXC...).
 #[cfg(not(windows))]
-async fn agent_sign_in(_: &mut Handle<Client>, _: &str) -> bool {
-    false
+async fn agent_sign_in(handle: &mut Handle<Client>, user: &str) -> bool {
+    use russh::keys::agent::client::AgentClient;
+    let connect = tokio::time::timeout(Duration::from_secs(3), AgentClient::connect_env());
+    match connect.await {
+        Ok(Ok(mut agent)) => try_agent(handle, user, &mut agent).await,
+        _ => false,
+    }
 }
 
-#[cfg(windows)]
 async fn try_agent<S>(
     handle: &mut Handle<Client>,
     user: &str,

@@ -78,6 +78,7 @@ fn the_table_stays_small_and_keeps_the_busiest() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_service_counts_what_it_records_but_not_excluded_folders() {
     let me = Path::new(r"C:\Users\me");
     let (busy, quiet, skipped) = (me.join("busy"), me.join("quiet"), me.join("skipped"));
@@ -130,6 +131,7 @@ fn the_service_counts_what_it_records_but_not_excluded_folders() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn each_root_has_its_item_count_and_time_of_the_last_change() {
     let me = Path::new(r"C:\Users\me");
     let fs = FakeFs::new();

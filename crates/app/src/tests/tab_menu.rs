@@ -139,6 +139,7 @@ fn closing_to_the_right_spares_pinned_tabs(cx: &mut TestAppContext) {
 /// "Close duplicate tabs" closes the tabs on a folder an earlier tab shows, whatever the spelling
 /// of its path, keeping the first of each (#440). It is only offered where it would close one.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
 fn close_duplicate_tabs_keeps_the_first_of_each_folder(cx: &mut TestAppContext) {
     let (ws, cx) = window(
         cx,
@@ -157,6 +158,7 @@ fn close_duplicate_tabs_keeps_the_first_of_each_folder(cx: &mut TestAppContext) 
 
 /// The active tab stays even when an earlier tab shows the same folder; that one closes instead.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
 fn close_duplicate_tabs_keeps_the_active_one(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx, &[r"C:\Work", r"C:\Other", r"c:\work"]);
     // The last tab (c:\work) is the active one.
@@ -169,6 +171,7 @@ fn close_duplicate_tabs_keeps_the_active_one(cx: &mut TestAppContext) {
 
 /// A pinned tab is never closed as a duplicate, and an unpinned tab on its folder is.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
 fn close_duplicate_tabs_spares_pinned_tabs(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx, &[r"C:\Work", r"C:\Other", r"c:\work", r"C:\Work"]);
     // The third tab pinned: it goes first.
@@ -187,6 +190,7 @@ fn close_duplicate_tabs_spares_pinned_tabs(cx: &mut TestAppContext) {
 /// Only a pinned tab has "Rename"; the name replaces the folder's, is saved with the pin, and goes
 /// when it is cleared (#roadmap: rename pinned tabs).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_pinned_tab_is_renamed_from_its_menu(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx, &[r"C:\a", r"C:\b"]);
     layout(cx, TabLayout::Horizontal);
@@ -224,6 +228,7 @@ fn a_pinned_tab_is_renamed_from_its_menu(cx: &mut TestAppContext) {
 
 /// A name goes with the pin: unpinning drops it, and a closed named tab comes back named.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_name_goes_with_the_pin(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx, &[r"C:\a", r"C:\b"]);
     let rename = t!("menu.rename").into_owned();
@@ -253,6 +258,7 @@ fn a_name_goes_with_the_pin(cx: &mut TestAppContext) {
 /// A named pinned tab in a saved session comes back named, and a session saved before names
 /// existed still loads.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_name_is_saved_and_loaded(cx: &mut TestAppContext) {
     let tab = |path: &str, pinned: bool, name: Option<&str>| SessionTab {
         panes: vec![p(path)],

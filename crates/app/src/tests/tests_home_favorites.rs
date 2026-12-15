@@ -85,6 +85,51 @@ fn home_lists_the_sidebar_favorites(cx: &mut TestAppContext) {
     assert!(listed(&ws, cx).is_empty(), "no favorites, no cards");
 }
 
+/// "Show all as list" in the sidebar leaves Home's cards as they were (#1602), files of the list
+/// left out; moving a card moves the folder in the list, and the list stays one.
+#[gpui::test]
+fn home_keeps_its_cards_when_the_sidebar_lists_the_favorites(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let names = ["a", "b", "c"];
+    fs.insert_dir(r"C:\w", names.iter().map(|n| dir(n)).collect());
+    for name in names {
+        fs.insert_dir(p(name), Vec::new());
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a"), p("b")]);
+        st.pin_file(&p("notes.txt"));
+    });
+    open_home(cx, false);
+    refresh(cx);
+    let tiles = listed(&ws, cx);
+    assert_eq!(tiles.len(), 2);
+    change(cx, |st| {
+        st.set_favorites_in_list(true, &[]);
+        st.pinned.push(p("c"));
+    });
+    refresh(cx);
+    let shown = |cx: &mut VisualTestContext| -> Vec<PathBuf> {
+        listed(&ws, cx).into_iter().map(|(p, _)| p).collect()
+    };
+    assert_eq!(shown(cx), [p("a"), p("b"), p("c")]);
+
+    // a takes c's place: past the file between them, which keeps its own.
+    change(cx, |st| {
+        let slot = st.home_slot(2);
+        st.place_pin(&p("a"), slot, &[]);
+    });
+    refresh(cx);
+    assert_eq!(shown(cx), [p("b"), p("c"), p("a")]);
+    cx.update(|_, cx| {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        assert_eq!(settings.pinned, [p("b"), p("notes.txt"), p("c"), p("a")]);
+        assert!(settings.favorites_in_list());
+    });
+}
+
 /// A favorite card dragged over another on Home takes its place, saved as the sidebar's order.
 #[gpui::test]
 fn home_favorites_reorder_by_drag(cx: &mut TestAppContext) {
@@ -133,6 +178,7 @@ fn home_favorites_reorder_by_drag(cx: &mut TestAppContext) {
 /// A click on a Home card follows "Single click to open" like the recent files: with it off, one
 /// click only picks the card and a double click opens it; with it on, one click opens (#426).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn home_cards_follow_the_single_click_setting(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
     let fs = FakeFs::new();
@@ -297,6 +343,7 @@ fn home_cards_reorder_like_the_tiles(cx: &mut TestAppContext) {
 /// A favorite that has a custom folder icon (#274) shows it on its Home card, as its sidebar tile
 /// does: the icon is asked for at the size the card draws it, not left to the plain folder glyph.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini folder icons")]
 fn home_cards_show_a_favorites_custom_icon(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -351,6 +398,7 @@ fn home_cards_show_a_favorites_custom_icon(cx: &mut TestAppContext) {
 /// #808: with the sidebar collapsed, a favorite with a custom folder icon (#274) shows it in the
 /// column of icons too, asked for at the size drawn there, as on its tile.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini folder icons")]
 fn the_collapsed_sidebar_shows_a_favorites_custom_icon(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -464,4 +512,49 @@ fn a_failed_eject_from_home_is_said_on_home(cx: &mut TestAppContext) {
     wait_for(cx, &|_| !shell.windows_ejects.lock().is_empty());
     assert_eq!(*shell.windows_ejects.lock(), [PathBuf::from(r"E:\")]);
     assert_eq!(shell.ejects.lock().len(), 2, "Arke didn't try again itself");
+}
+
+/// Where the shell has no eject of its own to hand a drive in use over to (Linux: udisks only
+/// says it is busy), the notice offers Retry alone, never "Eject with Windows".
+#[gpui::test]
+fn a_drive_in_use_offers_only_retry_without_a_system_eject(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![dir("a")]);
+    fs.insert_dir(r"E:\", Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .no_windows_eject
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    shell.extra_places.lock().push(Place {
+        label: "USB Drive (E:)".into(),
+        path: PathBuf::from(r"E:\"),
+        kind: PlaceKind::Drive {
+            remote: false,
+            space: Some((1, 2)),
+        },
+    });
+    shell.ejectable.lock().push(PathBuf::from(r"E:\"));
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", |v| {
+        loaded(r"C:\w")(v) && v.places.len() > 1
+    });
+    open_home(cx, false);
+    refresh(cx);
+    side_menus::right_click(cx, "home-card USB Drive (E:)");
+    side_menus::pick(cx, &t!("sidebar.eject"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.debug_bounds("toast-notice-action-0").is_none() {
+        assert!(Instant::now() < deadline, "the notice offers Retry");
+        refresh(cx);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let labels = view.read_with(cx, |v, _| {
+        v.notice
+            .actions
+            .iter()
+            .map(|a| a.label.to_string())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(labels, [t!("toast.retry").into_owned()]);
 }

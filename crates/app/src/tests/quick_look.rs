@@ -21,7 +21,8 @@ fn long_text_folder() -> Arc<FakeFs> {
         .map(|i| format!("line {i}"))
         .collect::<Vec<_>>()
         .join("\n");
-    fs.set_content(Path::new(r"C:\q\a.txt"), text.into_bytes());
+    // Joined as the list joins it: on Linux `C:\q` is a folder name of its own.
+    fs.set_content(Path::new(r"C:\q").join("a.txt"), text.into_bytes());
     fs
 }
 
@@ -242,7 +243,8 @@ fn wheel_turns_pdf_pages_after_scrolling_them(cx: &mut TestAppContext) {
 fn clicking_an_item_of_a_folder_in_quick_look_enters_it(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![dir("sub"), file("a.txt", 5)]);
-    fs.insert_dir(r"C:\q\sub", vec![file("one.txt", 1), file("two.txt", 1)]);
+    let sub = Path::new(r"C:\q").join("sub");
+    fs.insert_dir(&sub, vec![file("one.txt", 1), file("two.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\q");
     wait_until(cx, &view, "load", loaded(r"C:\q"));
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
@@ -257,7 +259,12 @@ fn clicking_an_item_of_a_folder_in_quick_look_enters_it(cx: &mut TestAppContext)
         .debug_bounds("preview-row-1")
         .expect("the second item is drawn in Quick Look");
     cx.simulate_click(row.center(), Modifiers::none());
-    wait_until(cx, &view, "entered", loaded(r"C:\q\sub"));
+    wait_until(
+        cx,
+        &view,
+        "entered",
+        loaded(sub.to_str().expect("a UTF-8 path")),
+    );
     assert!(
         !view.update(cx, |v, _| v.quick_look.open),
         "Quick Look closed"
@@ -281,8 +288,9 @@ fn the_picture_stays_while_the_next_one_loads(cx: &mut TestAppContext) {
             file("b.png", png.len() as u64),
         ],
     );
+    // Joined, not written out: the items' paths as the folder's listing makes them everywhere.
     for name in ["a", "b"] {
-        fs.set_content(Path::new(&format!(r"C:\q\{name}.png")), png.clone());
+        fs.set_content(Path::new(r"C:\q").join(format!("{name}.png")), png.clone());
     }
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), r"C:\q");
     wait_until(cx, &view, "load", loaded(r"C:\q"));
@@ -291,7 +299,8 @@ fn the_picture_stays_while_the_next_one_loads(cx: &mut TestAppContext) {
     wait_until_app(cx, &view, "a.png previewed", previewed);
     cx.run_until_parked();
     assert!(cx.debug_bounds("ql-image").is_some(), "a.png on the stage");
-    let b = Path::new(r"C:\q\b.png");
+    let b = Path::new(r"C:\q").join("b.png");
+    let b = b.as_path();
     fs.hang(b);
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
@@ -358,6 +367,45 @@ fn left_and_right_step_through_the_items_in_quick_look(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("left");
     assert_eq!(cursor(cx).as_deref(), Some("b.txt"));
     assert!(view.update(cx, |v, _| v.quick_look.open));
+}
+
+/// With the preview pane open, Up and Down in Quick Look over icons step by the columns the grid
+/// has beside the pane: the pane keeps its room, so the list behind doesn't reflow wider (#1483).
+#[gpui::test]
+fn up_and_down_in_quick_look_keep_the_columns_the_pane_leaves(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\many", 300);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\many");
+    wait_until(cx, &view, "load", loaded(r"C:\many"));
+    cx.simulate_resize(gpui::size(px(1400.), px(800.)));
+    cx.simulate_keystrokes("ctrl-shift-3");
+    // The columns are measured as the grid is drawn: a frame first, so neither count is the one
+    // from before the change.
+    let cols = |cx: &mut VisualTestContext| {
+        for _ in 0..2 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        view.update(cx, |v, _| v.measured.grid_cols)
+    };
+    let without = cols(cx);
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    let cols = cols(cx);
+    assert!(1 < cols && cols < without, "the pane takes room: {cols}");
+    view.update(cx, |v, cx| v.select_index(0, cx));
+    cx.simulate_keystrokes("space");
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down down");
+    cx.run_until_parked();
+    assert_eq!(
+        view.update(cx, |v, _| v.cursor),
+        Some(2 * cols),
+        "two rows down"
+    );
 }
 
 fn saved_look(cx: &mut VisualTestContext) -> (Option<u16>, Option<u16>) {

@@ -237,6 +237,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn keys_ignore_case_and_trailing_separators() {
         // A drive root is saved as older versions read it.
         assert_eq!(key(Path::new(r"Z:\")), "z:");
@@ -249,6 +250,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn only_drive_roots_have_a_letter() {
         assert_eq!(drive_letter(Path::new(r"z:\")), Some('Z'));
         assert_eq!(drive_letter(Path::new(r"Z:")), Some('Z'));
@@ -267,6 +269,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn a_custom_name_replaces_the_default_and_empty_restores_it() {
         let mut s = Settings::default();
         let drive = PathBuf::from(r"Z:\");
@@ -287,6 +290,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn a_favorite_name_is_kept_apart_from_place_names() {
         let mut s = Settings::default();
         let folder = PathBuf::from(r"C:\Work\Reports");
@@ -304,6 +308,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn a_drive_keeps_its_letter_out_of_the_editable_name() {
         let place = Place {
             label: "docs (\\\\nas) (Z:)".into(),

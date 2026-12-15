@@ -260,6 +260,7 @@ fn ctrl_f_elsewhere_is_unchanged(cx: &mut TestAppContext) {
 /// ("Search results in …", as File Explorer does), and the folder's name comes back once the
 /// search ends. A filter of the folder itself is still the folder.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn search_results_name_the_search_in_the_tab_and_path_bar(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(

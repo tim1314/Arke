@@ -39,12 +39,12 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::super::kind_icon;
 use super::Preview;
 use super::pane::PreviewPane;
 use super::quick_look::{floating, open_button};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::settings::SettingsStore;
 use crate::theme;
 use crate::video_host::{Command, PlayState, Report, VideoSession};
 
@@ -52,6 +52,8 @@ use crate::video_host::{Command, PlayState, Report, VideoSession};
 pub(crate) const SEEK_STEP: f64 = 5.;
 /// The controls hide after this long without activity while the video plays.
 const HIDE_AFTER: Duration = Duration::from_secs(2);
+/// A changed volume goes to the settings once it has stayed put for this long.
+const SOUND_SAVE_AFTER: Duration = Duration::from_millis(300);
 /// A playing video that makes no progress for this long (no frame, no position) is given up: its
 /// host is ended and the poster frame comes back. Longer than any seek or buffering on local files.
 const STALL: Duration = Duration::from_secs(5);
@@ -161,12 +163,23 @@ pub(crate) enum VideoShown {
     Failed,
 }
 
-/// The volume and mute the next video starts with: what the last one was left at, in this
-/// window.
-#[derive(Clone, Copy, Debug)]
+/// The volume and mute of the video shown: what the last one was left at, kept in the settings
+/// (#1482), so the next one starts with them in any window, also after a restart.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Sound {
     pub(super) volume: f64,
     pub(super) muted: bool,
+}
+
+impl Sound {
+    /// What the settings hold.
+    fn saved(cx: &mut App) -> Self {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        Self {
+            volume: f64::from(settings.video_volume.min(100)) / 100.,
+            muted: settings.video_muted,
+        }
+    }
 }
 
 impl Default for Sound {
@@ -194,14 +207,52 @@ fn clock(seconds: f64) -> String {
     arke_core::media_info::format_duration((seconds.max(0.) * 1000.) as u64)
 }
 
-/// A new ring of textures from a host's handles; its first frame is texture 0.
+/// A new ring of textures from a host's handles; its first frame is texture 0. On Linux the one
+/// handle is the ring's shared memory, mapped here.
 fn ring(handles: Vec<u64>, width: u32, height: u32) -> crate::platform::SharedTexture {
+    let id = NEXT_RING.fetch_add(1, Ordering::Relaxed);
+    let handles: Arc<[u64]> = Arc::from(handles);
+    let current = Arc::new(AtomicUsize::new(0));
+    #[cfg(target_os = "linux")]
+    return crate::platform::SharedTexture::new(id, handles, current, width, height);
+    #[cfg(not(target_os = "linux"))]
     crate::platform::SharedTexture {
-        id: NEXT_RING.fetch_add(1, Ordering::Relaxed),
-        handles: Arc::from(handles),
-        current: Arc::new(AtomicUsize::new(0)),
+        id,
+        handles,
+        current,
         width,
         height,
+    }
+}
+
+/// The frame `texture` holds, as GPUI draws it, over the whole stage.
+fn picture(texture: &crate::platform::SharedTexture) -> AnyElement {
+    #[cfg(windows)]
+    return gpui::surface(texture.clone())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .into_any_element();
+    #[cfg(target_os = "linux")]
+    if let Some(frames) = texture.frames() {
+        return gpui::surface(frames)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element();
+    }
+    // Nothing to draw: the ring couldn't be mapped (Linux), or no system draws one (elsewhere).
+    #[cfg(not(windows))]
+    {
+        let _ = texture;
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element()
     }
 }
 
@@ -288,6 +339,9 @@ impl PreviewPane {
             return;
         };
         // File Explorer's and Photos' way: it plays at once, with sound.
+        if self.previewer.sound_save.is_none() {
+            self.previewer.sound = Sound::saved(cx);
+        }
         let sound = self.previewer.sound;
         if sound.volume < 1. {
             session.send(Command::Volume {
@@ -348,7 +402,7 @@ impl PreviewPane {
             return false;
         };
         let visible = view.controls.shown;
-        let (mut notify, mut present, mut failed) = (false, false, false);
+        let (mut notify, mut present, mut failed, mut unavailable) = (false, false, false, false);
         for report in reports {
             match (report, &mut view.status) {
                 (
@@ -450,13 +504,23 @@ impl PreviewPane {
                     notify |= play.state != state;
                     play.state = state;
                 }
-                (Report::Error { text, .. }, _) => {
-                    log::info!("video {}: {text}", view.path.display());
+                // Already logged by the session's thread (`video_host.rs`).
+                (Report::Error { .. }, _) => {
                     failed = true;
+                    break;
+                }
+                // Nothing plays here (no GStreamer): shown as without a player, with no note.
+                (Report::Unavailable { .. }, _) => {
+                    unavailable = true;
                     break;
                 }
                 _ => {}
             }
+        }
+        if unavailable {
+            view.status = Status::Unavailable;
+            view.session = None;
+            notify = true;
         }
         if let Status::Ready(play) = &mut view.status
             && visible
@@ -727,7 +791,29 @@ impl PreviewPane {
         if unmute {
             self.previewer.sound.muted = false;
         }
+        self.save_sound(cx);
         cx.notify();
+    }
+
+    /// Keeps the sound in the settings, once it has stayed put for [`SOUND_SAVE_AFTER`]: every
+    /// window takes in a settings change, too much for each step of the slider.
+    fn save_sound(&mut self, cx: &mut Context<Self>) {
+        self.previewer.sound_save = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SOUND_SAVE_AFTER).await;
+            let _ = this.update(cx, |this, cx| {
+                this.previewer.sound_save = None;
+                let sound = this.previewer.sound;
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.update(
+                        |st| {
+                            st.video_volume = (sound.volume * 100.).round() as u8;
+                            st.video_muted = sound.muted;
+                        },
+                        cx,
+                    );
+                });
+            });
+        }));
     }
 
     fn video_toggle_mute(&mut self, cx: &mut Context<Self>) {
@@ -737,6 +823,7 @@ impl PreviewPane {
         };
         session.send(Command::Mute { muted });
         self.previewer.sound.muted = muted;
+        self.save_sound(cx);
         cx.notify();
     }
 
@@ -787,23 +874,10 @@ impl PreviewPane {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(kind_icon(
-                    known_kind(&preview.path, &preview.entry),
-                    theme::icon_hero(),
-                ))
+                .child(super::pane::preview_icon(preview, theme::icon_hero()))
                 .into_any_element()
         } else {
-            #[cfg(windows)]
-            let picture = gpui::surface(play.texture.clone());
-            // Only Windows draws another process's textures: no video plays elsewhere yet.
-            #[cfg(not(windows))]
-            let picture = div();
-            picture
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .into_any_element()
+            picture(&play.texture)
         };
         let controls = (view.controls.shown || view.controls.fading)
             .then(|| self.video_controls(view, play, cx))

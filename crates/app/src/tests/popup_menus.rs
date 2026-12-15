@@ -494,6 +494,7 @@ fn the_font_list_has_a_scrollbar(cx: &mut TestAppContext) {
 /// is no room below, not over it. Opened with the mouse, it lights no row (the current folder is
 /// in bold); an arrow key lights the next one.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_path_bar_folder_menu_opens_under_the_bar_or_above_it(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\a", vec![dir("b"), dir("c"), dir("d")]);
@@ -640,6 +641,7 @@ fn a_dropdown_across_two_monitors_takes_the_monitor_of_its_aligned_edge(cx: &mut
 /// Pressing the › that opened the path bar's folder menu again closes it, as a menu's button does,
 /// rather than closing it on the press and opening it again on the release.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_path_bar_folder_menu_closes_when_its_chevron_is_pressed_again(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\a", vec![dir("b"), dir("c")]);
@@ -666,6 +668,7 @@ fn the_path_bar_folder_menu_closes_when_its_chevron_is_pressed_again(cx: &mut Te
 /// sidebar has it, nothing is read) and the network shares opened before. The drive the path is
 /// on is in bold and the keys start there; Enter opens the row, Home opens the Home page.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_path_bar_lists_the_drives_before_the_first_segment(cx: &mut TestAppContext) {
     use arke_core::format::format_size;
     let fs = FakeFs::new();
@@ -841,6 +844,7 @@ fn click_menu_delete(view: &Entity<Explorer>, cx: &mut VisualTestContext, modifi
 /// Shift+click on the menu's Delete button deletes permanently after asking, as in File Explorer:
 /// nothing is recycled. Space then confirms and the file is purged.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shift_click_on_the_menus_delete_button_asks_to_delete_permanently(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);
@@ -940,6 +944,7 @@ fn a_long_path_bar_folder_menu_has_a_scrollbar(cx: &mut TestAppContext) {
 
 /// A plain click on the menu's Delete button still recycles, without asking.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_plain_click_on_the_menus_delete_button_recycles(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);

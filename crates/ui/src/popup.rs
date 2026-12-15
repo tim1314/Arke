@@ -21,6 +21,9 @@
 //! filled in later show up in the popup, which then fits itself to them. A popup closes itself
 //! once its content is gone.
 
+#[cfg(target_os = "linux")]
+mod wayland;
+
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -284,6 +287,9 @@ pub struct PopupState {
     /// The button of a press beside the panel that was handed to the window below (see
     /// `PopupView`), whose release goes there too.
     passing: Cell<Option<MouseButton>>,
+    /// Under Wayland, where the compositor places it (`popup/wayland.rs`); `None` elsewhere.
+    #[cfg(target_os = "linux")]
+    wayland: Option<wayland::Placement>,
 }
 
 /// Where a moved popup goes (physical screen pixels): its top-left corner at `at`, or, where it
@@ -321,6 +327,12 @@ impl PopupState {
             return;
         }
         self.moved_to.set(Some(to));
+        // Wayland: drawn again, it asks the compositor to put it there.
+        #[cfg(target_os = "linux")]
+        if self.wayland.is_some() {
+            self.group.refresh(cx);
+            return;
+        }
         // Onto a monitor with another scale: drawn again, it gets that monitor's size.
         let monitor = monitor_at(&monitors(), to.at.0, to.at.1);
         if monitor != self.monitor.get() {
@@ -449,6 +461,11 @@ impl PopupState {
     /// After the panel was laid out at `bounds` in its window: moves the window where it goes.
     fn drawn(&self, bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
         self.panel.set(Some(bounds));
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = &self.wayland {
+            wayland.drawn(self, bounds, window, cx);
+            return;
+        }
         let Some((panel, left)) = self.target(bounds.size) else {
             return;
         };
@@ -481,6 +498,9 @@ impl PopupState {
                 bottom: panel.bottom - frame.top,
             };
             crate::os_popup::set_hit_area(hwnd, area);
+            // An opaque X11 popup, whose room around the panel would show black.
+            #[cfg(target_os = "linux")]
+            crate::os_popup::cut_to_panel(hwnd, area, phys(f32::from(crate::theme::r_12()), scale));
             // Not now: the window answers the move at once, and GPUI is drawing it.
             cx.foreground_executor()
                 .spawn(async move { crate::os_popup::move_popup(hwnd, frame) })
@@ -538,6 +558,83 @@ fn phys(logical: f32, scale: f32) -> i32 {
     (logical * scale).round() as i32
 }
 
+/// What a popup needs of window `owner`: its origin and scale, and under Wayland the size of the
+/// output it is on (logical pixels), all a popup learns of the screen there.
+fn read_owner(
+    owner: AnyWindowHandle,
+    cx: &mut App,
+) -> Option<(Point<Pixels>, f32, Option<Size<Pixels>>)> {
+    owner
+        .update(cx, |_, window, cx| {
+            // An X11 owner (its window has an id) has X11 popups, which X11 gives no monitor's
+            // scale: GPUI draws every window at the owner's.
+            #[cfg(target_os = "linux")]
+            if hwnd_of(window).is_some() {
+                crate::os_popup::owner_on_x11(window.scale_factor());
+            }
+            #[cfg(target_os = "linux")]
+            let wayland_display = wayland::is_wayland(window).then(|| {
+                window
+                    .display(cx)
+                    .map_or_else(|| size(px(1920.), px(1080.)), |d| d.bounds().size)
+            });
+            #[cfg(not(target_os = "linux"))]
+            let wayland_display = {
+                let _ = cx;
+                None
+            };
+            (
+                window.bounds().origin,
+                window.scale_factor(),
+                wayland_display,
+            )
+        })
+        .ok()
+}
+
+/// The monitor a popup at `anchor` opens on. Under Wayland (`wayland_display`, the owner's
+/// output) the "screen" is the owner's own pixels, and the output only bounds how tall a panel may
+/// be.
+fn monitor_for(
+    anchor: &Anchor,
+    wayland_display: Option<Size<Pixels>>,
+    owner_scale: f32,
+) -> Option<Monitor> {
+    Some(match (wayland_display, anchor) {
+        (Some(display), Anchor::At(..) | Anchor::Below { .. }) => {
+            let whole = ScreenRect::new(
+                0,
+                0,
+                phys(f32::from(display.width), owner_scale),
+                phys(f32::from(display.height), owner_scale),
+            );
+            Monitor {
+                bounds: whole,
+                work: whole,
+                scale: owner_scale,
+            }
+        }
+        (_, Anchor::At(x, y)) => monitor_at(&monitors(), *x, *y),
+        // A control across two monitors: the one with the edge the list lines up with, where
+        // it can stay lined up, not the one its left edge happens to be on.
+        (
+            _,
+            Anchor::Below {
+                control,
+                align_right,
+            },
+        ) => {
+            let x = if *align_right {
+                control.right - 1
+            } else {
+                control.left
+            };
+            monitor_at(&monitors(), x, i32::midpoint(control.top, control.bottom))
+        }
+        (_, Anchor::Beside { parent, .. }) => parent.upgrade()?.monitor.get(),
+    })
+}
+
 /// Opens a popup owned by window `owner`. Call it outside entity updates (from `App::defer`): the
 /// popup draws its content at once, and the content reads its owner's state. `reads_owner`: the
 /// content reads the state of views in `owner` (`Single::ensure`, the context menu), rather than
@@ -551,23 +648,16 @@ pub fn open(
     reads_owner: bool,
     cx: &mut App,
 ) -> Option<Rc<PopupState>> {
-    let monitor = match &anchor {
-        Anchor::At(x, y) => monitor_at(&monitors(), *x, *y),
-        // A control across two monitors: the one with the edge the list lines up with, where
-        // it can stay lined up, not the one its left edge happens to be on.
-        Anchor::Below {
-            control,
-            align_right,
-        } => {
-            let x = if *align_right {
-                control.right - 1
-            } else {
-                control.left
-            };
-            monitor_at(&monitors(), x, i32::midpoint(control.top, control.bottom))
-        }
-        Anchor::Beside { parent, .. } => parent.upgrade()?.monitor.get(),
+    let (origin, owner_scale, wayland_display) = read_owner(owner, cx)?;
+    // Under Wayland a submenu's popup is a child of its parent level's.
+    let wayland_parent = match (wayland_display, &anchor) {
+        (Some(_), Anchor::Beside { parent, .. }) => Some(parent.upgrade()?.window.get()?),
+        (Some(_), Anchor::At(..) | Anchor::Below { .. }) => Some(owner),
+        (None, _) => None,
     };
+    #[cfg(target_os = "linux")]
+    let wayland = wayland_parent.map(|parent| wayland::Placement::new(parent, origin, owner_scale));
+    let monitor = monitor_for(&anchor, wayland_display, owner_scale)?;
     let state = Rc::new(PopupState {
         anchor,
         monitor: Cell::new(monitor),
@@ -580,15 +670,12 @@ pub fn open(
         group: group.clone(),
         moved_to: Cell::new(None),
         passing: Cell::new(None),
+        #[cfg(target_os = "linux")]
+        wayland,
     });
     // Made hidden over the monitor's work area, where it gets that monitor's scale, and large
     // enough for the panel's natural size; its first frame fits and places it, and shows it.
     let work = monitor.work;
-    let (origin, owner_scale) = owner
-        .update(cx, |_, window, _| {
-            (window.bounds().origin, window.scale_factor())
-        })
-        .ok()?;
     let anchor_rect = Bounds::new(
         point(
             px(work.left as f32 / owner_scale) - origin.x,
@@ -605,8 +692,10 @@ pub fn open(
         titlebar: None,
         focus: false,
         show: false,
+        // Under Wayland these are replaced before it shows (`popup/wayland.rs`), but not its
+        // parent: a submenu's is its parent level.
         kind: WindowKind::AnchoredPopup(PopupOptions {
-            parent: owner,
+            parent: wayland_parent.unwrap_or(owner),
             anchor_rect,
             anchor: PopupAnchor::TopLeft,
             gravity: PopupGravity::BottomRight,
@@ -685,6 +774,11 @@ impl Single {
     /// The popup's window, once open.
     pub fn window(&self) -> Option<AnyWindowHandle> {
         self.state.as_ref()?.window()
+    }
+
+    /// The popup, once open, for a submenu beside one of its rows ([`Anchor::Beside`]).
+    pub fn state(&self) -> Option<Rc<PopupState>> {
+        self.state.clone()
     }
 
     /// Tests: where the popup's panel was placed on the screen (physical pixels), once placed.
@@ -851,6 +945,11 @@ impl Render for PopupView {
                 let _ = owner.update(cx, |_, window, _| window.refresh());
             });
         }
+        // Wayland: where the compositor put it, before the content asks which way it opened.
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = &self.state.wayland {
+            wayland.learn(&self.state, window, cx);
+        }
         let Some(content) = (self.content)(self.state.max_height(), window, cx) else {
             window.remove_window();
             return div().into_any_element();
@@ -859,8 +958,8 @@ impl Render for PopupView {
         // A press on the shadow around the panel is outside the menu, on what is below it: the
         // menu closes and the window the popup belongs to takes the press and its release, so a
         // right press there opens the menu of what is under it, as beside File Explorer's menus
-        // (#600). Windows lets such presses through the popup (`win_popup::set_hit_area`); these
-        // are for the ones that still come here.
+        // (#600). The system lets such presses through the popup (`os_popup::set_hit_area`);
+        // these are for the ones that still come here.
         let main = self.main;
         let state = Rc::clone(&self.state);
         let dismiss = Rc::clone(&self.dismiss);
@@ -944,6 +1043,10 @@ pub fn pass_mouse_through(window: &Window) {
     if let Some(hwnd) = hwnd_of(window) {
         crate::os_popup::pass_mouse_through(hwnd);
     }
+    #[cfg(target_os = "linux")]
+    if wayland::is_wayland(window) {
+        wayland::pass_mouse_through(window);
+    }
 }
 
 /// Like `cx.listener`, but `f` runs in window `main`, the one the popup belongs to, not in the
@@ -969,6 +1072,8 @@ fn hwnd_of(window: &Window) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        RawWindowHandle::Xcb(handle) => isize::try_from(handle.window.get()).ok(),
+        RawWindowHandle::Xlib(handle) => isize::try_from(handle.window).ok(),
         _ => None,
     }
 }

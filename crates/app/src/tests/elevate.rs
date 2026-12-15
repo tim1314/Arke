@@ -68,6 +68,7 @@ fn locked() -> FileOp {
 /// the top bar's button shows a dot. Continue runs it as administrator: the card shows its
 /// progress like any operation's, Cancel stops it, and it adds nothing to undo.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_refused_item_turns_the_card_into_a_request(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &["free.txt"]);
     cx.simulate_keystrokes("ctrl-a delete");
@@ -165,6 +166,7 @@ fn a_refused_item_turns_the_card_into_a_request(cx: &mut TestAppContext) {
 /// A "no" at the system's prompt changes nothing: the card asks again, saying so, with no error.
 /// Asked again and approved, the item goes, with nothing more to undo.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_no_at_the_prompt_asks_again(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &["free.txt"]);
     cx.simulate_keystrokes("ctrl-a delete");
@@ -209,6 +211,7 @@ fn a_no_at_the_prompt_asks_again(cx: &mut TestAppContext) {
 /// refused item as it is: the job is the failure it was, and nothing runs as administrator. A
 /// card about one item offers no Skip.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn skip_and_cancel_leave_the_refused_item(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &["free.txt"]);
     cx.simulate_keystrokes("ctrl-a delete");
@@ -249,6 +252,7 @@ fn skip_and_cancel_leave_the_refused_item(cx: &mut TestAppContext) {
 /// toast with Retry for them, while the card asks about the refused one; its count of items done
 /// leaves out the ones that failed.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn other_failures_beside_a_refused_item_are_still_reported(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &["busy.txt", "free.txt"]);
     let busy = PathBuf::from(r"C:\pf\busy.txt");
@@ -285,6 +289,7 @@ fn other_failures_beside_a_refused_item_are_still_reported(cx: &mut TestAppConte
 /// offered before, and so does "access denied" where asking for permission can't help (Arke runs
 /// as administrator already, or the place is on the network): no card asks.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn other_failures_offer_no_administrator(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\pf");
@@ -332,6 +337,7 @@ fn other_failures_offer_no_administrator(cx: &mut TestAppContext) {
 /// back to the dialog with no error, and a yes renames it as administrator and closes it. Nothing
 /// is listed in the operation center.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_refused_rename_asks_in_a_dialog(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &[]);
     let jobs_before = cx.update(|_, cx| OpCenter::jobs(cx).len());
@@ -386,6 +392,7 @@ fn a_refused_rename_asks_in_a_dialog(cx: &mut TestAppContext) {
 
 /// The dialog asking about a rename closes only by its buttons or Esc: a click outside leaves it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_rename_dialog_ignores_a_click_outside(cx: &mut TestAppContext) {
     let (view, cx, shell) = refusing_folder(cx, &[]);
     cx.simulate_keystrokes("home f2");
@@ -411,6 +418,7 @@ fn the_rename_dialog_ignores_a_click_outside(cx: &mut TestAppContext) {
 /// engine for the item in conflict (Keep both under a free name, Replace, Skip), while the free
 /// item goes as it is.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn name_conflicts_are_settled_before_running_as_administrator(cx: &mut TestAppContext) {
     let at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000));
     let fs = FakeFs::new();
@@ -519,6 +527,7 @@ fn name_conflicts_are_settled_before_running_as_administrator(cx: &mut TestAppCo
 /// #575: a failure on several items shows a summary, and the toast and the operation center offer
 /// the full list of every failed item behind it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_failure_summary_offers_the_full_list(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton};
     let fs = FakeFs::new();
@@ -585,6 +594,7 @@ fn a_failure_summary_offers_the_full_list(cx: &mut TestAppContext) {
 /// the name again once Continue runs it as administrator: the Replace the user chose reaches the
 /// engine as it was. The question comes back only for a name that changed in between.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn names_settled_before_continue_are_not_asked_again(cx: &mut TestAppContext) {
     let at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000));
     let fs = FakeFs::new();

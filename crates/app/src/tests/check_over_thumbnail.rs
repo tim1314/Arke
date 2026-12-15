@@ -74,6 +74,7 @@ fn box_and_under_orders(cx: &mut VisualTestContext, check: Bounds<Pixels>) -> (u
 /// GPUI draws quads before pictures; so a box painted before the picture shares that order too and
 /// is hidden under it, while one painted after it gets a later order than the tile's.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn check_box_draws_over_the_thumbnail(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(DIR, vec![file("photo.png", 100)]);

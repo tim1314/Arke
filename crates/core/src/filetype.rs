@@ -1,5 +1,6 @@
 //! Classifies files by extension: which theme icon to use, whether to ask the system
-//! for an icon, whether a thumbnail is possible.
+//! for an icon, whether a thumbnail is possible. A `.ts` file and a file without an extension are
+//! told by their first bytes when they are previewed ([`sniffed_kind`]).
 //!
 //! Third-party shell extensions are never loaded. Icons come from the built-in theme
 //! (extension only); only `.exe`, `.lnk` and `.ico`, whose icon is their content, ask the system
@@ -13,6 +14,7 @@ use std::time::SystemTime;
 use parking_lot::Mutex;
 
 use crate::entry::{Entry, EntryKind};
+use crate::file_look::Look;
 use crate::fs::Fs;
 
 /// Coarse file category for icons, thumbnails and the type column.
@@ -63,11 +65,33 @@ pub fn file_kind(entry: &Entry) -> FileKind {
     kind_for_extension(entry.extension())
 }
 
+/// Whether a folder holding `entries` is mostly pictures and videos (#916), as File Explorer
+/// decides a folder is a Pictures or Videos folder: more than half of its items, and at least
+/// five (in a folder of a few items one way or the other says little, and a view that changes
+/// for them surprises more than it helps). Decided from a listing already in hand, never by
+/// reading the folder again; a big one is judged by an even sample of a few thousand items.
+pub fn mostly_media(entries: &[Entry]) -> bool {
+    const SAMPLE: usize = 4096;
+    const MIN: usize = 5;
+    if entries.len() < MIN {
+        return false;
+    }
+    let step = entries.len().div_ceil(SAMPLE).max(1);
+    let (mut seen, mut media) = (0usize, 0usize);
+    for entry in entries.iter().step_by(step) {
+        seen += 1;
+        if matches!(file_kind(entry), FileKind::Image | FileKind::Video) {
+            media += 1;
+        }
+    }
+    media >= MIN && media * 2 > seen
+}
+
 /// Category for a lowercase extension without the dot.
 pub fn kind_for_extension(ext: &str) -> FileKind {
     match ext {
         "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico"
-        | "svg" | "heic" | "heif" | "avif" | "psd" => FileKind::Image,
+        | "cur" | "svg" | "heic" | "heif" | "avif" | "psd" => FileKind::Image,
         // Camera raw files (#333), shown by the preview they carry.
         ext if crate::raw::is_raw_extension(ext) => FileKind::Image,
         "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "flv" | "m4v" | "mpg" | "mpeg" => {
@@ -120,15 +144,34 @@ pub fn wants_system_icon(entry: &Entry) -> bool {
         && matches!(entry.extension(), "exe" | "lnk" | "ico")
 }
 
-/// Files of a type the theme has no icon for (CAD drawings, project files, anything not in
-/// [`kind_for_extension`]) get the icon Windows has for the type, from the program registered
-/// for it, as in File Explorer. Looked up by extension only, so it reads nothing (cloud
-/// placeholders and network files included).
+/// Internet shortcuts (`.url`), which may name an icon of their own (`IconFile` in the file,
+/// [`crate::url_shortcut`]). Their icon is read from the file, so not for a cloud placeholder.
+pub fn wants_url_icon(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File && !entry.is_cloud_placeholder() && entry.extension() == "url"
+}
+
+/// Files of a type the icon set has no picture for ([`Look::of_extension`]), and professional
+/// formats people tell by their program's icon (CAD, 3D), get the icon Windows has for the type,
+/// from the program registered for it, as in File Explorer. Looked up by extension only, so it
+/// reads nothing (cloud placeholders and network files included). Where no program is
+/// registered, Arke's own picture shows, with the extension on it.
 pub fn wants_type_icon(entry: &Entry) -> bool {
+    is_other_type(entry) && Look::of_extension(entry.extension()).is_none_or(|l| l.system_first)
+}
+
+/// A file of a type in none of the known kinds.
+fn is_other_type(entry: &Entry) -> bool {
     entry.kind == EntryKind::File
         && !entry.extension().is_empty()
         && !wants_system_icon(entry)
         && kind_for_extension(entry.extension()) == FileKind::Other
+}
+
+/// Whether the list never shows this file's extension, whatever "Show file extensions" says:
+/// shortcuts (`.lnk`, `.url`), which Windows marks `NeverShowExt`, so File Explorer shows them
+/// by name alone (#889). Their rename box holds the name alone too.
+pub fn never_shows_extension(entry: &Entry) -> bool {
+    !entry.is_dir_like() && kind_for_extension(entry.extension()) == FileKind::Shortcut
 }
 
 /// Whether a type's registered `DefaultIcon` is the file itself (`%1`, possibly quoted): every
@@ -174,7 +217,7 @@ pub fn can_office_thumbnail(entry: &Entry) -> bool {
 pub fn can_handler_thumbnail(entry: &Entry) -> bool {
     let font =
         entry.kind == EntryKind::File && kind_for_extension(entry.extension()) == FileKind::Font;
-    (wants_type_icon(entry) || font) && !entry.is_cloud_placeholder() && entry.size > 0
+    (is_other_type(entry) || font) && !entry.is_cloud_placeholder() && entry.size > 0
 }
 
 /// MPEG transport stream packets are this long; each starts with [`TS_SYNC`].
@@ -201,52 +244,129 @@ pub fn is_transport_stream(head: &[u8]) -> bool {
     head.len() >= TS_SNIFF as usize && (0..3).all(|packet| head[packet * TS_PACKET] == TS_SYNC)
 }
 
-/// A `.ts` file as listed: path, modified time, size. A file saved again is looked at again.
-type TsKey = (PathBuf, Option<SystemTime>, u64);
-/// `.ts` files already looked at ([`sniffed_kind`]): whether each is a transport stream.
-static TS_SEEN: LazyLock<Mutex<HashMap<TsKey, bool>>> = LazyLock::new(Mutex::default);
-/// Forgotten past this many.
-const TS_SEEN_MAX: usize = 4096;
+/// A file without an extension (`README`, `Makefile`, `.bashrc`, a script, a download saved
+/// without one, common on Linux) has no kind by its name: only its first bytes tell
+/// ([`kind_of_content`]). Like [`maybe_transport_stream`], never an online-only file.
+pub fn maybe_untyped(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && entry.extension().is_empty()
+}
 
-fn ts_key(path: &Path, entry: &Entry) -> TsKey {
+/// Bytes read to tell a file's kind by its content: enough for [`is_transport_stream`], and for
+/// [`kind_of_content`] to see that text goes on as text.
+pub const CONTENT_SNIFF: u64 = 512;
+
+/// The kind a file's first bytes show, for one without an extension: the signatures of the
+/// pictures, documents, videos and sounds the preview shows, a program, a script (`#!`), else text
+/// when nothing in them is a control character, else [`FileKind::Other`].
+pub fn kind_of_content(head: &[u8]) -> FileKind {
+    let at = |offset: usize, magic: &[u8]| head.get(offset..offset + magic.len()) == Some(magic);
+    let riff = |form: &[u8]| at(0, b"RIFF") && at(8, form);
+    if at(0, b"\x89PNG\r\n\x1a\n")
+        || at(0, b"\xff\xd8\xff")
+        || at(0, b"GIF87a")
+        || at(0, b"GIF89a")
+        || riff(b"WEBP")
+        || at(0, b"II*\0")
+        || at(0, b"MM\0*")
+        || (at(0, b"BM") && at(6, b"\0\0\0\0"))
+    {
+        return FileKind::Image;
+    }
+    if at(0, b"%PDF-") {
+        return FileKind::Pdf;
+    }
+    // ISO media (MP4, QuickTime, HEIF/AVIF, M4A): the brand after `ftyp` tells which.
+    if at(4, b"ftyp") {
+        return match head.get(8..12) {
+            Some(b"heic" | b"heix" | b"mif1" | b"msf1" | b"avif" | b"avis") => FileKind::Image,
+            Some(b"M4A " | b"M4B ") => FileKind::Audio,
+            _ => FileKind::Video,
+        };
+    }
+    if at(0, b"\x1a\x45\xdf\xa3")
+        || riff(b"AVI ")
+        || at(0, b"\0\0\x01\xba")
+        || is_transport_stream(head)
+    {
+        return FileKind::Video;
+    }
+    if at(0, b"OggS") {
+        let theora = head.windows(7).any(|w| w == b"\x80theora");
+        return if theora {
+            FileKind::Video
+        } else {
+            FileKind::Audio
+        };
+    }
+    if at(0, b"ID3") || at(0, b"fLaC") || riff(b"WAVE") || (at(0, b"FORM") && at(8, b"AIFF")) {
+        return FileKind::Audio;
+    }
+    if at(0, b"\x7fELF") {
+        return FileKind::Executable;
+    }
+    if at(0, b"#!") {
+        return FileKind::Code;
+    }
+    let text = |b: &u8| *b >= 0x20 || matches!(b, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b);
+    if !head.is_empty() && head.iter().all(text) {
+        FileKind::Text
+    } else {
+        FileKind::Other
+    }
+}
+
+/// A file as listed: path, modified time, size. A file saved again is looked at again.
+type SeenKey = (PathBuf, Option<SystemTime>, u64);
+/// Files whose kind their content told ([`sniffed_kind`]): `.ts` files and files without an
+/// extension.
+static SEEN: LazyLock<Mutex<HashMap<SeenKey, FileKind>>> = LazyLock::new(Mutex::default);
+/// Forgotten past this many.
+const SEEN_MAX: usize = 4096;
+
+fn seen_key(path: &Path, entry: &Entry) -> SeenKey {
     (path.to_path_buf(), entry.modified, entry.size)
 }
 
-/// The file's kind, reading the first bytes of a `.ts` file to tell a recording (D703); other
-/// files by extension, as [`file_kind`]. Remembered for [`known_kind`]. Background threads only.
+/// The file's kind, reading the first bytes of a `.ts` file to tell a recording (D703) and of a
+/// file without an extension ([`maybe_untyped`]); other files by extension, as [`file_kind`].
+/// Remembered for [`known_kind`]. Background threads only.
 pub fn sniffed_kind(fs: &dyn Fs, path: &Path, entry: &Entry) -> FileKind {
-    if !maybe_transport_stream(entry) {
+    let stream = maybe_transport_stream(entry);
+    if !stream && !maybe_untyped(entry) {
         return file_kind(entry);
     }
-    let key = ts_key(path, entry);
-    let seen = TS_SEEN.lock().get(&key).copied();
-    let stream = seen.unwrap_or_else(|| {
-        let stream = fs
-            .read_head(path, TS_SNIFF)
-            .is_ok_and(|head| is_transport_stream(&head));
-        let mut seen = TS_SEEN.lock();
-        if seen.len() >= TS_SEEN_MAX {
+    let key = seen_key(path, entry);
+    let seen = SEEN.lock().get(&key).copied();
+    seen.unwrap_or_else(|| {
+        let head = fs.read_head(path, CONTENT_SNIFF).unwrap_or_default();
+        let kind = if !stream {
+            kind_of_content(&head)
+        } else if is_transport_stream(&head) {
+            FileKind::Video
+        } else {
+            file_kind(entry)
+        };
+        let mut seen = SEEN.lock();
+        if seen.len() >= SEEN_MAX {
             seen.clear();
         }
-        seen.insert(key, stream);
-        stream
-    });
-    if stream {
-        FileKind::Video
-    } else {
-        file_kind(entry)
-    }
+        seen.insert(key, kind);
+        kind
+    })
 }
 
-/// The file's kind as far as it is known without reading it: a `.ts` file is a video once
-/// [`sniffed_kind`] found it to be one (its thumbnail or preview was loaded), else code. Safe on
-/// the UI thread.
+/// The file's kind as far as it is known without reading it: what [`sniffed_kind`] found once it
+/// has looked (the file's thumbnail or preview was loaded): a `.ts` file is a video or code, a
+/// file without an extension a picture, text...; else by extension. Safe on the UI thread.
 pub fn known_kind(path: &Path, entry: &Entry) -> FileKind {
-    if maybe_transport_stream(entry) && TS_SEEN.lock().get(&ts_key(path, entry)) == Some(&true) {
-        FileKind::Video
-    } else {
-        file_kind(entry)
+    if !maybe_transport_stream(entry) && !maybe_untyped(entry) {
+        return file_kind(entry);
     }
+    let seen = SEEN.lock().get(&seen_key(path, entry)).copied();
+    seen.unwrap_or_else(|| file_kind(entry))
 }
 
 /// Audio files get the cover art they hold as their thumbnail, from Windows like a video's frame
@@ -342,6 +462,36 @@ fn is_decodable_image_extension(ext: &str) -> bool {
     )
 }
 
+/// Whether `ext` (lowercase, no dot) is a picture format Arke has no decoder for, so only Windows
+/// can make its thumbnail and preview: through the provider registered for it (the Store's image
+/// extensions, or a program that installs one), as File Explorer does (#1392).
+pub fn is_shell_image_extension(ext: &str) -> bool {
+    matches!(ext, "heic" | "heif" | "avif")
+}
+
+/// A picture Arke can't decode (see [`is_shell_image_extension`]) gets Windows' thumbnail, made in
+/// the thumbnail host like a video's; with no provider registered it keeps its icon. Not cloud
+/// placeholders: making one reads the file. The limit is the one for oversized pictures.
+pub fn can_shell_image_thumbnail(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && entry.size <= MAX_OVERSIZED_SOURCE
+        && is_shell_image_extension(entry.extension())
+}
+
+/// An archive may have a thumbnail too (the cover of a comic or the first picture in it), from a
+/// program's provider (#1339). Whether one is registered for its type is looked up in the
+/// background (`media::has_thumbnail_handler`); this is the part that needs no lookup. Not cloud
+/// placeholders: making one reads the file. Not empty or beyond [`MAX_OVERSIZED_SOURCE`].
+pub fn can_shell_archive_thumbnail(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && entry.size <= MAX_OVERSIZED_SOURCE
+        && kind_for_extension(entry.extension()) == FileKind::Archive
+}
+
 /// A camera's raw file (#333): its thumbnail and preview are the JPEG it carries
 /// ([`crate::raw`]), read without a raw decoder. Only the parts holding it are read, so there is
 /// no size limit; never a cloud placeholder, which reading would download.
@@ -363,14 +513,30 @@ pub fn can_read_photo_header(entry: &Entry) -> bool {
             || crate::raw::is_raw_extension(entry.extension()))
 }
 
-/// Formats we can decode in Rust for thumbnails (`.ico` uses the system icon).
+/// An SVG is text; one bigger than this is mostly an embedded picture or a hostile file, so it
+/// gets the type icon.
+pub const MAX_SVG_SOURCE: u64 = 8 * 1024 * 1024;
+
+/// Whether `ext` (lowercase, no dot) is SVG, which the app draws as vectors instead of decoding.
+pub fn is_svg_extension(ext: &str) -> bool {
+    ext == "svg"
+}
+
+/// Formats we can draw for thumbnails in Rust. `.ico` is decoded too, as the picture it holds
+/// (#1377), where thumbnails are shown; `wants_system_icon` still gives it its icon in views
+/// without them. `.cur` has the layout of `.ico` apart from its type field, and SVG is drawn by
+/// the app.
 pub fn can_thumbnail(entry: &Entry) -> bool {
+    let ext = entry.extension();
     entry.kind == EntryKind::File
         // Thumbnailing cloud placeholders would download every photo in the folder.
         && !entry.is_cloud_placeholder()
         && entry.size > 0
         && entry.size <= MAX_THUMBNAIL_SOURCE
-        && is_decodable_image_extension(entry.extension())
+        && (is_decodable_image_extension(ext)
+            || ext == "cur"
+            || ext == "ico"
+            || (is_svg_extension(ext) && entry.size <= MAX_SVG_SOURCE))
 }
 
 #[cfg(test)]
@@ -408,6 +574,23 @@ mod tests {
 
     fn file(name: &str, size: u64) -> Entry {
         Entry::new(name, EntryKind::File, size, None, 0)
+    }
+
+    /// Shortcuts are shown by name alone, in any case; other files and folders named like one
+    /// aren't (#889).
+    #[test]
+    fn shortcuts_never_show_their_extension() {
+        assert!(never_shows_extension(&file("Steam.lnk", 1)));
+        assert!(never_shows_extension(&file("Docs.URL", 1)));
+        assert!(!never_shows_extension(&file("notes.txt", 1)));
+        assert!(!never_shows_extension(&file("lnk", 1)));
+        assert!(!never_shows_extension(&Entry::new(
+            "links.lnk",
+            EntryKind::Dir,
+            0,
+            None,
+            0x10
+        )));
     }
 
     /// Camera raw files are pictures, thumbnailed from the preview they carry (#333); the photo
@@ -507,6 +690,82 @@ mod tests {
         assert!(!is_transport_stream(source.as_bytes()));
     }
 
+    /// A file without an extension is told by its first bytes (on Linux most scripts, READMEs and
+    /// many downloads have none); one with an extension never is, whatever it holds.
+    #[test]
+    fn files_without_an_extension_are_told_by_their_content() {
+        assert!(maybe_untyped(&file("x", 10)));
+        assert!(maybe_untyped(&file(".bashrc", 10)));
+        assert!(!maybe_untyped(&file("x", 0)));
+        assert!(!maybe_untyped(&file("a.txt", 10)));
+        assert!(!maybe_untyped(&Entry::new("x", EntryKind::Dir, 0, None, 0)));
+        assert!(!maybe_untyped(&Entry::new(
+            "x",
+            EntryKind::File,
+            10,
+            None,
+            0x40_0000
+        )));
+
+        let kinds = [
+            (&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], FileKind::Image),
+            (b"\xff\xd8\xff\xe0\0\x10JFIF", FileKind::Image),
+            (b"GIF89a\x01\0", FileKind::Image),
+            (b"RIFF\0\0\0\0WEBPVP8 ", FileKind::Image),
+            (b"\0\0\0\x1cftypavif\0\0\0\0", FileKind::Image),
+            (b"%PDF-1.7\n%\xe2\xe3", FileKind::Pdf),
+            (b"\0\0\0\x20ftypisom\0\0\x02\0", FileKind::Video),
+            (b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81", FileKind::Video),
+            (b"\0\0\0\x20ftypM4A \0\0\0\0", FileKind::Audio),
+            (b"ID3\x04\0\0\0\0\0\0", FileKind::Audio),
+            (
+                b"OggS\0\x02\0\0\0\0\0\0\0\0\x01\x1eOpusHead",
+                FileKind::Audio,
+            ),
+            (
+                b"OggS\0\x02\0\0\0\0\0\0\0\0\x01\x2a\x80theora",
+                FileKind::Video,
+            ),
+            (b"\x7fELF\x02\x01\x01\0", FileKind::Executable),
+            (b"#!/bin/sh\necho hi\n", FileKind::Code),
+            (
+                "Read me first.\n\t\u{4f60}\u{597d}\r\n".as_bytes(),
+                FileKind::Text,
+            ),
+            (b"BM text that only starts like a bitmap", FileKind::Text),
+            (b"\x1f\x8b\x08\0\0\0\0\0", FileKind::Other),
+            (b"text\0with a NUL", FileKind::Other),
+            (b"", FileKind::Other),
+        ];
+        for (head, kind) in kinds {
+            assert_eq!(kind_of_content(head), kind, "{head:?}");
+        }
+    }
+
+    /// What the content told is remembered per file as listed, for the UI thread: a file saved
+    /// again is looked at again, and a file with an extension is never read.
+    #[test]
+    fn the_kind_content_told_is_remembered() {
+        let fs = crate::fake::FakeFs::new();
+        let dir = Path::new("/sniff");
+        let png = dir.join("picture");
+        let named = dir.join("named.txt");
+        fs.set_content(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec());
+        fs.set_content(&named, b"%PDF-1.7\n".to_vec());
+        let entry = file("picture", 16);
+        assert_eq!(known_kind(&png, &entry), FileKind::Other, "not read yet");
+        assert_eq!(sniffed_kind(fs.as_ref(), &png, &entry), FileKind::Image);
+        assert_eq!(known_kind(&png, &entry), FileKind::Image);
+
+        fs.set_content(&png, b"plain words".to_vec());
+        let saved = file("picture", 11);
+        assert_eq!(known_kind(&png, &saved), FileKind::Other);
+        assert_eq!(sniffed_kind(fs.as_ref(), &png, &saved), FileKind::Text);
+
+        let entry = file("named.txt", 9);
+        assert_eq!(sniffed_kind(fs.as_ref(), &named, &entry), FileKind::Text);
+    }
+
     /// OneDrive online-only files: no thumbnail and no system icon (both read the content,
     /// which triggers a download).
     #[test]
@@ -581,6 +840,49 @@ mod tests {
         assert!(!can_pdf_thumbnail(&dir));
     }
 
+    /// #916: more than half pictures and videos, and at least five of them; folders count as
+    /// items that aren't.
+    #[test]
+    fn mostly_media_folders() {
+        let named = |names: &[&str]| -> Vec<Entry> {
+            names
+                .iter()
+                .map(|n| {
+                    if n.ends_with('/') {
+                        Entry::new(n.trim_end_matches('/'), EntryKind::Dir, 0, None, 0)
+                    } else {
+                        file(n, 1)
+                    }
+                })
+                .collect()
+        };
+        assert!(mostly_media(&named(&[
+            "a.JPG",
+            "b.heic",
+            "c.mp4",
+            "d.png",
+            "e.MOV",
+            "notes.txt"
+        ])));
+        assert!(
+            !mostly_media(&named(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"])),
+            "too few"
+        );
+        assert!(!mostly_media(&named(&[
+            "a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg", "u.txt", "w.txt", "x.txt", "y.txt", "z/"
+        ])));
+        assert!(!mostly_media(&named(&[
+            "a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3", "f.pdf"
+        ])));
+        assert!(!mostly_media(&[]));
+        // A big folder is sampled evenly, not by its first items.
+        let mut big: Vec<Entry> = (0..20_000).map(|i| file(&format!("{i}.png"), 1)).collect();
+        big.extend((0..5_000).map(|i| file(&format!("{i}.txt"), 1)));
+        assert!(mostly_media(&big));
+        big.extend((0..30_000).map(|i| file(&format!("{i}.doc"), 1)));
+        assert!(!mostly_media(&big));
+    }
+
     #[test]
     fn classifies_by_extension_case_insensitively() {
         assert_eq!(file_kind(&file("Photo.JPG", 1)), FileKind::Image);
@@ -627,7 +929,75 @@ mod tests {
         assert!(can_thumbnail(&file("a.png", 10)));
         assert!(!can_thumbnail(&file("a.png", 0)));
         assert!(!can_thumbnail(&file("a.png", MAX_THUMBNAIL_SOURCE + 1)));
-        assert!(!can_thumbnail(&file("a.svg", 10)));
-        assert!(!can_thumbnail(&file("a.ico", 10)));
+        assert!(
+            can_thumbnail(&file("a.ico", 10)),
+            "icons show their picture"
+        );
+        assert!(
+            wants_system_icon(&file("a.ico", 10)),
+            "and keep the icon without thumbnails"
+        );
+    }
+
+    /// Archives ask for a provider's thumbnail (#1339), never the empty, huge or online-only ones.
+    #[test]
+    fn archives_may_ask_windows() {
+        assert!(can_shell_archive_thumbnail(&file("comic.zip", 1000)));
+        assert!(can_shell_archive_thumbnail(&file("Book.RAR", 1000)));
+        assert!(!can_shell_archive_thumbnail(&file("a.zip", 0)));
+        assert!(!can_shell_archive_thumbnail(&file(
+            "a.zip",
+            MAX_OVERSIZED_SOURCE + 1
+        )));
+        assert!(!can_shell_archive_thumbnail(&file("a.png", 1000)));
+        let online_only = Entry::new("a.zip", EntryKind::File, 1000, None, 0x40_0000);
+        assert!(!can_shell_archive_thumbnail(&online_only));
+        let offline = Entry::new("a.zip", EntryKind::File, 1000, None, 0x1000);
+        assert!(!can_shell_archive_thumbnail(&offline));
+        let heic_offline = Entry::new("a.heic", EntryKind::File, 1000, None, 0x40_0000);
+        assert!(!can_shell_image_thumbnail(&heic_offline));
+    }
+
+    /// HEIC, HEIF and AVIF are pictures Arke can't decode: Windows is asked for them (#1392), and
+    /// never for the formats Arke draws itself, so those aren't slowed by a second attempt.
+    #[test]
+    fn undecodable_pictures_ask_windows() {
+        for name in ["a.heic", "B.HEIF", "c.avif"] {
+            let entry = file(name, 1000);
+            assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
+            assert!(can_shell_image_thumbnail(&entry), "{name}");
+            assert!(!can_thumbnail(&entry), "{name}: Arke has no decoder");
+            assert!(!can_oversized_thumbnail(&entry), "{name}: not asked twice");
+        }
+        for name in [
+            "a.png", "a.jpg", "a.webp", "a.svg", "a.cr2", "a.psd", "a.ico",
+        ] {
+            assert!(!can_shell_image_thumbnail(&file(name, 1000)), "{name}");
+        }
+        assert!(!can_shell_image_thumbnail(&file("empty.heic", 0)));
+        assert!(!can_shell_image_thumbnail(&file(
+            "huge.heic",
+            MAX_OVERSIZED_SOURCE + 1
+        )));
+        let online_only = Entry::new("a.heic", EntryKind::File, 1000, None, 0x40_0000);
+        assert!(!can_shell_image_thumbnail(&online_only));
+        let dir = Entry::new("a.heic", EntryKind::Dir, 0, None, 0);
+        assert!(!can_shell_image_thumbnail(&dir));
+    }
+
+    #[test]
+    fn svg_and_cur_get_thumbnails() {
+        assert!(can_thumbnail(&file("a.svg", 10)));
+        assert!(can_thumbnail(&file("A.SVG", MAX_SVG_SOURCE)));
+        assert!(!can_thumbnail(&file("a.svg", MAX_SVG_SOURCE + 1)));
+        assert!(can_thumbnail(&file("arrow.cur", 4000)));
+        assert_eq!(file_kind(&file("arrow.cur", 1)), FileKind::Image);
+        assert!(!wants_system_icon(&file("arrow.cur", 1)));
+        assert!(!wants_type_icon(&file("arrow.cur", 1)));
+        // Not one Windows is asked for when too big: the picture is the file's own.
+        assert!(!can_oversized_thumbnail(&file(
+            "arrow.cur",
+            MAX_THUMBNAIL_SOURCE + 1
+        )));
     }
 }

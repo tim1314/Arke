@@ -12,6 +12,11 @@ fn p(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// `name` in `C:\f`, as the list there joins it.
+fn in_f(name: &str) -> PathBuf {
+    Path::new(r"C:\f").join(name)
+}
+
 fn workspaces(cx: &VisualTestContext) -> Vec<gpui::WindowHandle<Workspace>> {
     cx.windows()
         .into_iter()
@@ -271,9 +276,14 @@ fn dropping_a_tab_on_another_windows_tabs_moves_it_there(cx: &mut TestAppContext
         .expect("the other window's tab should be drawn");
     assert!(origin.x > px(800.), "beside the first window: {origin:?}");
 
-    // b dropped on the upper half of c over there: before it.
+    // b dropped on the left half of c over there: before it. A quarter in, not the middle, where
+    // the side is decided and a fraction of a pixel between the windows' coordinates tips it.
     start_tab_drag(cx, "tab-1");
-    let over = origin + point(slot.center().x, slot.top() + px(3.));
+    // The release is in this window's coordinates, read from its place on the screen now.
+    let here = source
+        .update(cx, |_, window, _| window.bounds().origin)
+        .unwrap();
+    let over = origin - here + point(slot.left() + slot.size.width / 4., slot.top() + px(3.));
     release_at(cx, over, Modifiers::none());
     assert_eq!(workspaces(cx).len(), 2);
     assert_eq!(tabs_in(source, cx), [Some(p(r"C:\a"))]);
@@ -352,11 +362,13 @@ fn drop_files_on_a_tab(cx: &mut TestAppContext, layout: TabLayout) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn files_dropped_on_a_vertical_tab_go_into_its_folder(cx: &mut TestAppContext) {
     drop_files_on_a_tab(cx, TabLayout::Vertical);
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn files_dropped_on_a_horizontal_tab_go_into_its_folder(cx: &mut TestAppContext) {
     drop_files_on_a_tab(cx, TabLayout::Horizontal);
 }
@@ -432,6 +444,7 @@ fn left_edge(cx: &mut VisualTestContext, tile: &'static str) -> Point<gpui::Pixe
 /// a mark showing where; its middle still drops into the tile's folder. A tab dropped on a tile
 /// adds its folder. Files are not added.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn folders_and_tabs_dragged_onto_the_favorites_are_added_where_the_mark_shows(
     cx: &mut TestAppContext,
 ) {
@@ -629,7 +642,7 @@ fn folders_dragged_onto_the_pinned_list_are_pinned_there(cx: &mut TestAppContext
     move_to(cx, head + point(px(1.), px(0.)));
     assert!(cx.debug_bounds("pin-insertion-mark").is_some());
     release_at(cx, head + point(px(1.), px(0.)), Modifiers::none());
-    assert_eq!(pinned(cx), [p(r"C:\f\one"), p(r"C:\p")]);
+    assert_eq!(pinned(cx), [in_f("one"), p(r"C:\p")]);
 
     start_row_drag(cx, &view, 1);
     let row = cx.debug_bounds("pin-row-1").expect("the second pinned row");
@@ -637,7 +650,7 @@ fn folders_dragged_onto_the_pinned_list_are_pinned_there(cx: &mut TestAppContext
     move_to(cx, low);
     move_to(cx, low + point(px(1.), px(0.)));
     release_at(cx, low + point(px(1.), px(0.)), Modifiers::none());
-    assert_eq!(pinned(cx), [p(r"C:\f\one"), p(r"C:\p"), p(r"C:\f\two")]);
+    assert_eq!(pinned(cx), [in_f("one"), p(r"C:\p"), in_f("two")]);
     assert!(
         shell.ops().is_empty(),
         "nothing moved into the pinned folders"
@@ -686,6 +699,7 @@ fn wait_for_no_mark(cx: &mut VisualTestContext) {
 /// into its folder as on its middle, during the drop: before the hover check has answered, or once
 /// it has shown there is no folder among them.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn files_from_explorer_dropped_on_a_tile_edge_go_into_it(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\f", vec![file("x.txt", 1), file("y.txt", 1)]);
@@ -744,6 +758,7 @@ fn files_from_explorer_dropped_on_a_tile_edge_go_into_it(cx: &mut TestAppContext
 
 /// The same on the pinned list: the top edge of a row takes files into its folder.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn files_from_explorer_dropped_on_a_pinned_row_edge_go_into_it(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\f", vec![file("x.txt", 1)]);
@@ -782,6 +797,7 @@ fn files_from_explorer_dropped_on_a_pinned_row_edge_go_into_it(cx: &mut TestAppC
 /// Among files they aren't added: the drop at the edge goes into the tile's folder, as on its
 /// middle (the drop policy adds only when every item is a folder).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn folders_from_explorer_dropped_on_a_tile_edge_are_still_added(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\f", vec![dir("one"), dir("two"), file("x.txt", 1)]);
@@ -846,7 +862,7 @@ fn folders_from_explorer_dropped_on_a_tile_edge_are_still_added(cx: &mut TestApp
 }
 
 /// Files let go on the Recycle Bin's row are recycled, with Shift deleted permanently after the
-/// usual confirm; folders at its edges join the favorites above it.
+/// usual confirm. A section of its own since 0.13 (#1026), it adds nothing to the favorites.
 #[gpui::test]
 fn files_dropped_on_the_recycle_bin_are_recycled(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -874,22 +890,10 @@ fn files_dropped_on_the_recycle_bin_are_recycled(cx: &mut TestAppContext) {
     assert_eq!(
         shell.ops()[0],
         FileOp::Delete {
-            paths: vec![p(r"C:\f\x.txt")],
+            paths: vec![in_f("x.txt")],
             recycle: true,
         }
     );
-
-    // The folder at its top edge: pinned above it, nothing deleted.
-    start_row_drag(cx, &view, 0);
-    let bin = cx.debug_bounds("recycle-drop").unwrap();
-    let top = point(bin.center().x, bin.top() + px(2.));
-    move_to(cx, top);
-    move_to(cx, top + point(px(1.), px(0.)));
-    assert!(cx.debug_bounds("pin-insertion-mark").is_some());
-    release_at(cx, top + point(px(1.), px(0.)), Modifiers::none());
-    let pinned = cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.pinned.clone());
-    assert_eq!(pinned, [p(r"C:\f\one")]);
-    assert_eq!(shell.ops().len(), 1, "nothing else deleted");
 }
 
 /// Esc while a tab is dragged puts the tabs back in the order they had when it started.

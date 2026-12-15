@@ -50,7 +50,33 @@ asking the registration (a change Windows has been rolling out since late 2026),
 a keyboard hook while it runs in the background: it only reacts to E while a Windows key is held and
 never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
 saying how long ago a key and a Windows key reached the hook, and whether Shift, Ctrl or Alt was held
-with a Win+E.
+with a Win+E; when the program in front ran as administrator (Windows passes none of its keys to
+the hook then), also that program's file name. Where no hook runs, the line says instead what Arke
+read to decide that Windows doesn't send Win+E straight to File Explorer. The same Windows change sends the taskbar's File Explorer icon straight to File Explorer,
+which Arke does not work around: Settings › Integration says so under the setting, and the way to
+have the icon open Arke is to unpin File Explorer from the taskbar and pin Arke instead.
+
+## Folders you have no permission to open
+
+A folder whose permissions refuse your account says so, with **Get access permanently…**, as File
+Explorer's "Click Continue to permanently get access to this folder" does. After administrator
+approval it adds your account to the folder's permissions with Full control, passed on to its
+subfolders and files: the same change File Explorer makes. It stays after Arke is removed; take it
+back in the folder's Properties › Security. Windows' own folders (System Volume Information,
+WindowsApps, the Windows folder, and other folders that are both hidden and system) get no button.
+
+**On Linux**, the setting makes Arke the app that opens folders (`inode/directory`) in your
+`mimeapps.list` under `~/.config` (the desktop's own, such as `kde-mimeapps.list`, where it has
+one), and lets Arke answer for the desktop's file manager on the session bus
+(`org.freedesktop.FileManager1`), which browsers' "Show in folder" and the desktops' own tools call.
+With no Arke running, the bus starts one for the call, through an activation file under
+`~/.local/share/dbus-1/services`. Turning the setting off puts back what was there before. Nothing
+outside your home folder changes.
+
+GNOME's Home folder key (Super+E) opens whatever app opens folders, so it opens Arke with the
+setting on. KDE Plasma's Meta+E is a shortcut of Dolphin itself and keeps opening it. To have it
+open Arke: System Settings › Keyboard › Shortcuts, find Dolphin and remove Meta+E from it, then
+Add New › Application, choose Arke, and give it Meta+E.
 
 ## Network access
 

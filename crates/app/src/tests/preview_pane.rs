@@ -41,6 +41,7 @@ fn preview_pane_empties_when_the_selection_is_cleared(cx: &mut TestAppContext) {
 /// Quick Look's buttons: next moves the cursor like ↓ and the card follows; an item without a
 /// preview offers Open; Open on a folder enters it and closes Quick Look.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn quick_look_buttons_move_and_open(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -97,6 +98,7 @@ fn quick_look_buttons_move_and_open(cx: &mut TestAppContext) {
 /// Ctrl+Shift+Enter in Quick Look is its Open with button: the app chooser for the file. On a
 /// folder, or with Quick Look closed, it does nothing (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn ctrl_shift_enter_opens_with_in_quick_look(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![dir("sub"), file("a.txt", 5)]);
@@ -133,6 +135,7 @@ fn ctrl_shift_enter_opens_with_in_quick_look(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn space_opens_quick_look_with_text_preview(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -184,6 +187,7 @@ fn space_opens_quick_look_with_text_preview(cx: &mut TestAppContext) {
 /// other (#554): not `..`, not an absolute or network path, not a web address, not a file that
 /// isn't there. Those keep showing their description.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn markdown_preview_draws_pictures_from_its_own_folder_only(cx: &mut TestAppContext) {
     let png = |width: u32, height: u32| {
         let mut bytes = Vec::new();
@@ -310,6 +314,7 @@ fn quick_look_owns_the_wheel_and_closes_for_good(cx: &mut TestAppContext) {
 /// A read of the preview lands in the preview alone: it redraws, and the pane around it (its
 /// list, toolbar and status row) isn't asked to.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_landing_preview_redraws_only_the_preview(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![file("a.txt", 5), file("b.txt", 5)]);
@@ -343,6 +348,9 @@ fn a_landing_preview_redraws_only_the_preview(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| {
         v.preview_landed_for_test(PreviewData::Unreadable("gone".into()), cx);
     });
+    // Counted as the update returns, its effects flushed: the folder's own background work (icons,
+    // sizes) can still land later on a busy machine and redraw the pane, which isn't the landing.
+    assert_eq!(pane_notified.get(), 0, "the pane was asked to redraw");
     cx.run_until_parked();
 
     assert!(
@@ -352,5 +360,4 @@ fn a_landing_preview_redraws_only_the_preview(cx: &mut TestAppContext) {
         "the read landed"
     );
     assert!(preview_notified.get() >= 1, "the preview redrew");
-    assert_eq!(pane_notified.get(), 0, "the pane was asked to redraw");
 }

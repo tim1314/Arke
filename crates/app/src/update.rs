@@ -9,6 +9,9 @@
 //!   becomes `arke.exe`, rolled back on failure. Then start the new one
 //!   (`--after-update <old pid>`, which waits for this process to exit before taking over
 //!   residency) and exit; `.old` is deleted on next start.
+//! - Linux: the release has a tarball per architecture (`packaging/linux/bundle.sh`); the program
+//!   is taken out of it and swapped in the same way. A copy a distribution package installed
+//!   ([`package_manager`]) leaves updates to that package manager.
 //! - Network and file work run on background threads; the UI only reads [`UpdateState`].
 //! - With automatic updates on, a found version downloads in the background and goes in at the
 //!   next restart (`update_quiet.rs`); this file is the manual flow and the pieces both share.
@@ -159,9 +162,25 @@ pub(crate) const ARCH_SUFFIX: &str = if cfg!(target_arch = "aarch64") {
     ""
 };
 
-/// Whether `name` is the exe for `version` built for the architecture with `suffix`.
+/// Whether `name` is the release asset for `version` that ends in `suffix` (what follows
+/// `arke-<version>`: `.exe`, `-arm64-setup.exe`, `-linux-x86_64.tar.gz`, see [`asset_suffix`]).
 fn is_exe_for(name: &str, version: &str, suffix: &str) -> bool {
-    name.eq_ignore_ascii_case(&format!("arke-{version}{suffix}.exe"))
+    name.eq_ignore_ascii_case(&format!("arke-{version}{suffix}"))
+}
+
+/// The end of a Linux release tarball's name; the program in it is [`TARBALL_PROGRAM`].
+const TARBALL_EXTENSION: &str = ".tar.gz";
+
+/// The program inside a release tarball (`packaging/linux/bundle.sh` lays it out).
+const TARBALL_PROGRAM: &str = "arke.app/bin/arke";
+
+/// The video host inside a release tarball, which goes beside the program (`video_host.rs`).
+const TARBALL_VIDEO_HOST: &str = "arke.app/bin/arke-video-host";
+
+/// Whether a downloaded update is a release tarball rather than the program itself.
+pub(crate) fn is_tarball(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().ends_with(TARBALL_EXTENSION))
 }
 
 /// Added to the asset name for the installer (`installer/arke.iss`): `arke-<version>-setup.exe`,
@@ -372,12 +391,17 @@ fn pick_from_feed_for(
             continue;
         }
         let number = tag.strip_prefix('v').unwrap_or(tag);
-        let exe_name = format!("arke-{number}{suffix}.exe");
+        let exe_name = format!("arke-{number}{suffix}");
         let exe_url = format!("https://github.com/{repo}/releases/download/{tag}/{exe_name}");
         let content = entry
             .split_once("<content type=\"html\">")
             .and_then(|(_, rest)| rest.split_once("</content>"))
             .map_or("", |(content, _)| content);
+        // A release can ship for Windows alone (Linux is in RCs only until it leaves preview):
+        // a tarball is there only when the page's download table links it.
+        if suffix.ends_with(TARBALL_EXTENSION) && !content.contains(&exe_name) {
+            continue;
+        }
         let release = Release {
             version: number.to_owned(),
             sha_url: Some(format!("{exe_url}.sha256")),
@@ -452,6 +476,26 @@ pub(crate) fn updates_dir() -> Option<PathBuf> {
     crate::paths::updates_dir()
 }
 
+/// The extension of the release asset `name` (or of the assets ending in `name`): what `.part`
+/// stands in for while it downloads.
+fn asset_extension(name: &str) -> &'static str {
+    if name.ends_with(TARBALL_EXTENSION) {
+        TARBALL_EXTENSION
+    } else {
+        ".exe"
+    }
+}
+
+/// Where `target` downloads to until it is complete: `arke-0.5.0.part` for `arke-0.5.0.exe`,
+/// `arke-0.5.0-linux-x86_64.part` for `arke-0.5.0-linux-x86_64.tar.gz`.
+fn part_path(target: &Path) -> PathBuf {
+    let name = target
+        .file_name()
+        .map_or_default(|n| n.to_string_lossy().into_owned());
+    let stem = name.strip_suffix(asset_extension(&name)).unwrap_or(&name);
+    target.with_file_name(format!("{stem}.part"))
+}
+
 /// Download the new version (background thread) and verify SHA-256. `progress(downloaded, total)`.
 pub(crate) fn download(
     release: &Release,
@@ -473,7 +517,7 @@ pub(crate) fn download_to(
 ) -> Result<PathBuf, UpdateError> {
     std::fs::create_dir_all(dir)?;
     let target = dir.join(&release.exe_name);
-    let part = target.with_extension("part");
+    let part = part_path(&target);
     for entry in std::fs::read_dir(dir)?.flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "part") && path != part {
@@ -636,12 +680,22 @@ pub(crate) fn install(new_exe: &Path) -> Result<PathBuf, UpdateError> {
 
 /// Puts `new_exe` where `exe` is, keeping the old one as `.old`. The slow copy goes to a file next
 /// to it first, so what's left between the two renames is a moment, not the copy: this also runs
-/// while Windows shuts down, which may end Arke at any point.
+/// while Windows shuts down, which may end Arke at any point. A release tarball gives its program
+/// ([`TARBALL_PROGRAM`]) and the video host beside it ([`TARBALL_VIDEO_HOST`]); the rest of it
+/// (icons, menu entry, license texts) is install.sh's.
 fn swap_in(new_exe: &Path, exe: &Path) -> Result<(), UpdateError> {
     let mut staged = exe.as_os_str().to_owned();
     staged.push(".new");
     let staged = PathBuf::from(staged);
-    std::fs::copy(new_exe, &staged).map_err(UpdateError::Replace)?;
+    let copied = if is_tarball(new_exe) {
+        extract_program(new_exe, TARBALL_PROGRAM, &staged)
+    } else {
+        std::fs::copy(new_exe, &staged).map(|_| ())
+    };
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&staged);
+        return Err(UpdateError::Replace(e));
+    }
     let old = old_path(exe);
     let _ = std::fs::remove_file(&old);
     if let Err(e) = std::fs::rename(exe, &old) {
@@ -654,7 +708,57 @@ fn swap_in(new_exe: &Path, exe: &Path) -> Result<(), UpdateError> {
         let _ = std::fs::remove_file(&staged);
         return Err(UpdateError::Replace(e));
     }
+    if is_tarball(new_exe) {
+        swap_in_video_host(new_exe, exe);
+    }
     Ok(())
+}
+
+/// Puts the tarball's video host beside the program `exe` just put in place, so the two speak
+/// the same protocol. A host running meanwhile keeps the file it started from. A tarball without
+/// one leaves things as they are, and a failure costs only videos (logged).
+fn swap_in_video_host(tarball: &Path, exe: &Path) {
+    let host = exe.with_file_name("arke-video-host");
+    let staged = exe.with_file_name("arke-video-host.new");
+    let placed = extract_program(tarball, TARBALL_VIDEO_HOST, &staged)
+        .and_then(|()| std::fs::rename(&staged, &host));
+    match placed {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log::warn!("update: can't put the new video host in place: {e}"),
+    }
+    let _ = std::fs::remove_file(&staged);
+}
+
+/// Writes the program `member` of the release tarball `tarball` to `to`, executable.
+fn extract_program(tarball: &Path, member: &str, to: &Path) -> std::io::Result<()> {
+    let file = std::fs::File::open(tarball)?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        // `tar` run as `tar -C dir -czf x .` names it `./arke.app/bin/arke`.
+        let is_program = entry.header().entry_type().is_file()
+            && entry
+                .path()?
+                .components()
+                .filter(|c| *c != std::path::Component::CurDir)
+                .eq(Path::new(member).components());
+        if !is_program {
+            continue;
+        }
+        let mut out = std::fs::File::create(to)?;
+        std::io::copy(&mut entry, &mut out)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            out.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+        }
+        return out.sync_all();
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!("{member} is not in the download"),
+    ))
 }
 
 fn old_path(exe: &Path) -> PathBuf {
@@ -676,27 +780,29 @@ pub(crate) fn clean_up_old() -> Option<PathBuf> {
     check_download(&pending).ok().map(|_| pending)
 }
 
-/// The asset name suffix this copy updates from: the installer's when the installer put it here.
+/// What follows `arke-<version>` in the name of the asset this copy updates from: on Windows the
+/// exe (`.exe`, `-arm64.exe`), or the installer's (`-setup.exe`) when the installer put it here;
+/// elsewhere the tarball for this system and processor (`-linux-x86_64.tar.gz`).
 pub(crate) fn asset_suffix() -> String {
-    if installed_by_setup() {
-        format!("{ARCH_SUFFIX}{SETUP_SUFFIX}")
+    if !cfg!(windows) {
+        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+        format!("-{os}-{arch}{TARBALL_EXTENSION}")
+    } else if installed_by_setup() {
+        format!("{ARCH_SUFFIX}{SETUP_SUFFIX}.exe")
     } else {
-        ARCH_SUFFIX.to_owned()
+        format!("{ARCH_SUFFIX}.exe")
     }
 }
 
 /// The version a finished download in the updates folder is for, if it is one for this copy
-/// (`arke-<version><suffix>.exe`).
+/// (`arke-<version><suffix>`).
 pub(crate) fn downloaded_version(name: &str, suffix: &str) -> Option<Version> {
     downloaded_number(name, suffix).and_then(Version::parse)
 }
 
 /// [`downloaded_version`] as written in the name (`0.4.0-rc.2`).
 pub(crate) fn downloaded_number<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
-    let version = name
-        .strip_prefix("arke-")?
-        .strip_suffix(".exe")?
-        .strip_suffix(suffix)?;
+    let version = name.strip_prefix("arke-")?.strip_suffix(suffix)?;
     // `arke-0.4.0-setup.exe` is no single exe of a version `0.4.0-setup`.
     if version.ends_with(SETUP_SUFFIX) || version.ends_with("-arm64") {
         return None;
@@ -728,7 +834,9 @@ fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> 
             && path
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .and_then(|s| downloaded_version(&format!("{s}.exe"), suffix))
+                .and_then(|s| {
+                    downloaded_version(&format!("{s}{}", asset_extension(suffix)), suffix)
+                })
                 .is_some_and(|v| v > *current);
         let kept_signature = newest.as_ref().is_some_and(|n| *path == signature_path(n));
         if newest.as_ref() != Some(path) && !partial_newer && !kept_signature {
@@ -783,6 +891,21 @@ pub(crate) fn wait_for_previous(args: &[String]) {
 pub(crate) enum PackageManager {
     Scoop,
     Winget,
+    /// A `.deb` (Debian, Ubuntu)
+    Apt,
+    /// An `.rpm` on Fedora, AlmaLinux and their kin
+    Dnf,
+    /// An `.rpm` on openSUSE
+    Zypper,
+    /// An Arch Linux package (`.pkg.tar.zst`, or the AUR's `arke-bin`)
+    Pacman,
+    /// A Nix package in a user's profile (`nix profile`, NixOS or Nix elsewhere): its program is
+    /// in the read-only Nix store
+    Nix,
+    /// A Nix package of NixOS's system configuration
+    NixOs,
+    /// The AUR's `arke-bin`, which an AUR helper updates
+    Aur,
 }
 
 impl PackageManager {
@@ -790,6 +913,13 @@ impl PackageManager {
         match self {
             Self::Scoop => "Scoop",
             Self::Winget => "winget",
+            Self::Apt => "APT",
+            Self::Dnf => "DNF",
+            Self::Zypper => "zypper",
+            Self::Pacman => "pacman",
+            Self::Nix => "Nix",
+            Self::NixOs => "NixOS",
+            Self::Aur => "AUR",
         }
     }
 
@@ -798,29 +928,171 @@ impl PackageManager {
         match self {
             Self::Scoop => "scoop update arke",
             Self::Winget => "winget upgrade Koimsurai.Arke",
+            Self::Apt => "sudo apt install --only-upgrade arke",
+            Self::Dnf => "sudo dnf upgrade arke",
+            Self::Zypper => "sudo zypper update arke",
+            Self::Pacman => "sudo pacman -Syu",
+            Self::Nix => "nix profile upgrade arke",
+            Self::NixOs => "sudo nixos-rebuild switch --upgrade",
+            // The usual AUR helpers (yay, paru) take pacman's options.
+            Self::Aur => "yay -Syu",
         }
     }
 
     /// Command that removes Arke through this package manager.
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "only Windows' uninstall page shows it")
+    )]
     pub(crate) const fn uninstall_command(self) -> &'static str {
         match self {
             Self::Scoop => "scoop uninstall arke",
             Self::Winget => "winget uninstall Koimsurai.Arke",
+            Self::Apt => "sudo apt remove arke",
+            Self::Dnf => "sudo dnf remove arke",
+            Self::Zypper => "sudo zypper remove arke",
+            Self::Pacman => "sudo pacman -R arke",
+            Self::Nix => "nix profile remove arke",
+            Self::NixOs => "sudo nixos-rebuild switch",
+            Self::Aur => "sudo pacman -R arke-bin",
         }
     }
 }
 
-/// Whether Scoop or winget manages the running exe, judged by where it lives.
+/// Whether a package manager owns the running exe: on Windows Scoop or winget, judged by where it
+/// lives; elsewhere a distribution package ([`packaged_by`]). Cached; the first call reads a file,
+/// so `app_main` makes it before the UI thread needs the answer.
 pub(crate) fn package_manager() -> Option<PackageManager> {
     static FOUND: std::sync::OnceLock<Option<PackageManager>> = std::sync::OnceLock::new();
     *FOUND.get_or_init(|| {
         let exe = std::env::current_exe().ok()?;
+        if !cfg!(windows) {
+            let found = packaged_by(&exe, PACKAGED_BY, Path::new("/usr/bin/zypper").exists());
+            if found == Some(PackageManager::Nix) {
+                let home = std::env::var_os("HOME").map(PathBuf::from);
+                return Some(nix_install(
+                    &exe,
+                    Path::new("/etc/NIXOS").exists(),
+                    &nix_profiles(home.as_deref()),
+                ));
+            }
+            return found;
+        }
         let scoop_roots = ["SCOOP", "SCOOP_GLOBAL"]
             .iter()
             .filter_map(|var| std::env::var_os(var).map(PathBuf::from))
             .collect::<Vec<_>>();
         package_manager_for(&exe, &scoop_roots)
     })
+}
+
+/// Arke's own package repositories (github.com/Koimsurai/arke-packages): how to add them.
+pub(crate) const REPOSITORY_URL: &str = "https://github.com/Koimsurai/arke-packages#readme";
+
+/// Whether this Arke is one of its releases' own packages, installed with no Arke package
+/// repository set up: its package manager then never sees a new version. A distribution's own
+/// package (built with `ARKE_PACKAGED_BY`) comes from that distribution's repository. Cached.
+pub(crate) fn repository_missing() -> bool {
+    static MISSING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MISSING.get_or_init(|| {
+        PACKAGED_BY.is_none()
+            && package_manager().is_some_and(|manager| !has_repository(manager, Path::new("/")))
+    })
+}
+
+/// Whether `manager`'s configuration under `root` names Arke's package repositories, as their
+/// instructions add them. `true` for a manager they don't serve.
+fn has_repository(manager: PackageManager, root: &Path) -> bool {
+    let names = |file: &Path| {
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains("arke-packages"))
+    };
+    let any_in = |dir: &str| {
+        std::fs::read_dir(root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| names(&entry.path()))
+    };
+    match manager {
+        PackageManager::Apt => {
+            any_in("etc/apt/sources.list.d") || names(&root.join("etc/apt/sources.list"))
+        }
+        PackageManager::Dnf => any_in("etc/yum.repos.d"),
+        PackageManager::Zypper => any_in("etc/zypp/repos.d"),
+        PackageManager::Pacman => names(&root.join("etc/pacman.conf")),
+        PackageManager::Scoop
+        | PackageManager::Winget
+        | PackageManager::Nix
+        | PackageManager::NixOs
+        | PackageManager::Aur => true,
+    }
+}
+
+/// The user's Nix profiles under `home`, where `nix profile` (and `nix-env`) install.
+fn nix_profiles(home: Option<&Path>) -> Vec<PathBuf> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    vec![
+        home.join(".nix-profile"),
+        home.join(".local/state/nix/profile"),
+    ]
+}
+
+/// Who updates an Arke from the Nix store: NixOS's configuration, unless the program is the one
+/// a user's profile (`profiles`) runs, or the system isn't NixOS (`nixos`).
+fn nix_install(exe: &Path, nixos: bool, profiles: &[PathBuf]) -> PackageManager {
+    let exe = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let in_profile = profiles.iter().any(|profile| {
+        std::fs::canonicalize(profile.join("bin/arke")).is_ok_and(|program| program == exe)
+    });
+    if nixos && !in_profile {
+        PackageManager::NixOs
+    } else {
+        PackageManager::Nix
+    }
+}
+
+/// Set when Arke is compiled for a distribution's own package (`ARKE_PACKAGED_BY=rpm cargo build
+/// ...`): its updates come from that package manager, never from Arke. The packages Arke's
+/// releases have carry the same program as the tarball and say so with [`PACKAGED_BY_FILE`]
+/// instead. One of the words [`package_manager_named`] reads.
+const PACKAGED_BY: Option<&str> = option_env!("ARKE_PACKAGED_BY");
+
+/// The file a package puts next to its program's `share` folder to name its kind
+/// (`/usr/share/arke/packaged-by` for `/usr/bin/arke`; `packaging/linux/nfpm.yaml` writes it).
+/// A tarball install has none and updates itself.
+const PACKAGED_BY_FILE: &str = "share/arke/packaged-by";
+
+/// The package manager for `exe` on Linux: the one Arke was compiled for (`built`), else the one
+/// named in the [`PACKAGED_BY_FILE`] of its prefix. `zypper` tells openSUSE's `.rpm` from
+/// Fedora's.
+fn packaged_by(exe: &Path, built: Option<&str>, zypper: bool) -> Option<PackageManager> {
+    if let Some(word) = built {
+        return package_manager_named(word, zypper);
+    }
+    // Nothing in the Nix store can be replaced, whoever packaged it and whatever it says.
+    if exe.starts_with("/nix/store") {
+        return Some(PackageManager::Nix);
+    }
+    let prefix = exe.parent()?.parent()?;
+    let word = std::fs::read_to_string(prefix.join(PACKAGED_BY_FILE)).ok()?;
+    package_manager_named(&word, zypper)
+}
+
+/// The package manager a package kind (`deb`, `rpm`, `archlinux`, as nFPM names them) or a tool
+/// (`apt`, `dnf`, `zypper`, `pacman`) stands for.
+fn package_manager_named(word: &str, zypper: bool) -> Option<PackageManager> {
+    match word.trim() {
+        "deb" | "apt" => Some(PackageManager::Apt),
+        "rpm" if zypper => Some(PackageManager::Zypper),
+        "rpm" | "dnf" => Some(PackageManager::Dnf),
+        "zypper" => Some(PackageManager::Zypper),
+        "archlinux" | "pacman" => Some(PackageManager::Pacman),
+        "aur" => Some(PackageManager::Aur),
+        "nix" => Some(PackageManager::Nix),
+        _ => None,
+    }
 }
 
 /// `scoop_roots`: custom Scoop install folders from the SCOOP / SCOOP_GLOBAL variables.
@@ -1402,6 +1674,9 @@ mod tests {
           {"tag_name":"v0.1.5","draft":false,"body":"s","html_url":"p1",
            "assets":[{"name":"arke-0.1.5.exe","browser_download_url":"u1","size":1}]}
         ]"#;
+        // The x64 exe's assets, whatever system the test runs on.
+        let pick =
+            |json: &str, channel, current: &Version| pick_for(json, channel, current, ".exe");
         let current = v("0.1.0");
         let nightly = pick(json, Channel::Nightly, &current).unwrap();
         assert_eq!(nightly.version, "0.3.0-nightly.20261112");
@@ -1447,7 +1722,7 @@ mod tests {
         );
         let current = v("0.6.0");
 
-        let stable = pick_from_feed_for(&feed, "o/r", Channel::Stable, &current, "").unwrap();
+        let stable = pick_from_feed_for(&feed, "o/r", Channel::Stable, &current, ".exe").unwrap();
         assert_eq!(stable.version, "0.6.1");
         assert_eq!(stable.exe_name, "arke-0.6.1.exe");
         assert_eq!(
@@ -1464,14 +1739,36 @@ mod tests {
             "### Fixes\n\n- Updates work behind a shared address (#183)\n- Tom & Jerry <3\n"
         );
 
-        let rc = pick_from_feed_for(&feed, "o/r", Channel::Rc, &current, "-arm64-setup").unwrap();
+        let rc =
+            pick_from_feed_for(&feed, "o/r", Channel::Rc, &current, "-arm64-setup.exe").unwrap();
         assert_eq!(rc.version, "0.6.2-rc.1");
         assert_eq!(
             rc.exe_url,
             "https://github.com/o/r/releases/download/v0.6.2-rc.1/arke-0.6.2-rc.1-arm64-setup.exe"
         );
-        assert!(pick_from_feed_for(&feed, "o/r", Channel::Stable, &v("0.6.1"), "").is_none());
-        assert!(pick_from_feed_for("<html>", "o/r", Channel::Stable, &current, "").is_none());
+        // A tarball only where the page's download table links it: 0.6.1 shipped for Windows
+        // alone, 0.6.2-rc.1 for Linux too.
+        let linux = "-linux-x86_64.tar.gz";
+        let feed = format!(
+            "<feed>\n{}{}</feed>",
+            entry(
+                "v0.6.2-rc.1",
+                "&lt;a href=&quot;https://github.com/o/r/releases/download/v0.6.2-rc.1/\
+                 arke-0.6.2-rc.1-linux-x86_64.tar.gz&quot;&gt;tar.gz&lt;/a&gt;"
+            ),
+            entry("v0.6.1", notes),
+        );
+        assert!(pick_from_feed_for(&feed, "o/r", Channel::Stable, &current, linux).is_none());
+        let tarball = pick_from_feed_for(&feed, "o/r", Channel::Rc, &current, linux).unwrap();
+        assert_eq!(
+            (tarball.exe_name.as_str(), tarball.sig_url.as_str()),
+            (
+                "arke-0.6.2-rc.1-linux-x86_64.tar.gz",
+                "https://github.com/o/r/releases/download/v0.6.2-rc.1/arke-0.6.2-rc.1-linux-x86_64.tar.gz.minisig"
+            )
+        );
+        assert!(pick_from_feed_for(&feed, "o/r", Channel::Stable, &v("0.6.1"), ".exe").is_none());
+        assert!(pick_from_feed_for("<html>", "o/r", Channel::Stable, &current, ".exe").is_none());
     }
 
     #[test]
@@ -1546,9 +1843,10 @@ mod tests {
             (v("0.3.0"), Channel::Rc),
             (v("0.5.2"), Channel::Stable),
         ] {
-            let api = pick_for(&json, channel, &current, "-setup").unwrap();
+            let api = pick_for(&json, channel, &current, "-setup.exe").unwrap();
             let from_feed =
-                pick_from_feed_for(&feed, "Koimsurai/Arke", channel, &current, "-setup").unwrap();
+                pick_from_feed_for(&feed, "Koimsurai/Arke", channel, &current, "-setup.exe")
+                    .unwrap();
             assert_eq!(
                 (&from_feed.version, &from_feed.exe_url, &from_feed.sha_url),
                 (&api.version, &api.exe_url, &api.sha_url),
@@ -1557,8 +1855,14 @@ mod tests {
             assert!(!from_feed.notes.is_empty());
         }
         assert!(pick(&json, Channel::Stable, &v("0.3.0")).is_none_or(|r| !r.version.contains('-')));
-        let latest =
-            pick_from_feed_for(&feed, "Koimsurai/Arke", Channel::Stable, &v("0.5.2"), "").unwrap();
+        let latest = pick_from_feed_for(
+            &feed,
+            "Koimsurai/Arke",
+            Channel::Stable,
+            &v("0.5.2"),
+            ".exe",
+        )
+        .unwrap();
         let sha = crate::platform::http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
         assert_eq!(sha.split_whitespace().next().map(str::len), Some(64));
         assert!(latest.notes.starts_with("### ") && latest.notes.contains("\n\n### "));
@@ -1619,24 +1923,24 @@ mod tests {
            "assets":[{"name":"arke-0.2.0.exe","browser_download_url":"old","size":1}]}
         ]"#;
         let current = v("0.1.0");
-        let x64 = pick_for(json, Channel::Stable, &current, "").unwrap();
+        let x64 = pick_for(json, Channel::Stable, &current, ".exe").unwrap();
         assert_eq!(
             (x64.exe_url.as_str(), x64.sha_url.as_deref()),
             ("x", Some("xs"))
         );
-        let arm = pick_for(json, Channel::Stable, &current, "-arm64").unwrap();
+        let arm = pick_for(json, Channel::Stable, &current, "-arm64.exe").unwrap();
         assert_eq!(
             (arm.exe_url.as_str(), arm.sha_url.as_deref()),
             ("a", Some("as"))
         );
         // An ARM64 build skips releases that only have the x64 exe.
-        assert!(pick_for(json, Channel::Stable, &v("0.3.0"), "-arm64").is_none());
+        assert!(pick_for(json, Channel::Stable, &v("0.3.0"), "-arm64.exe").is_none());
         assert_eq!(
             pick_for(
                 &json.replace("arke-0.3.0-arm64", "gone"),
                 Channel::Stable,
                 &current,
-                "-arm64"
+                "-arm64.exe"
             ),
             None,
             "no ARM64 exe in either release"
@@ -1655,7 +1959,7 @@ mod tests {
            "assets":[{"name":"arke-0.3.0.exe","browser_download_url":"old","size":1}]}
         ]"#;
         let current = v("0.2.0");
-        let setup = pick_for(json, Channel::Stable, &current, "-setup").unwrap();
+        let setup = pick_for(json, Channel::Stable, &current, "-setup.exe").unwrap();
         assert_eq!(
             (
                 setup.exe_url.as_str(),
@@ -1664,10 +1968,10 @@ mod tests {
             ),
             ("s", Some("ss"), "arke-0.4.0-setup.exe")
         );
-        let arm = pick_for(json, Channel::Stable, &current, "-arm64-setup").unwrap();
+        let arm = pick_for(json, Channel::Stable, &current, "-arm64-setup.exe").unwrap();
         assert_eq!(arm.exe_url, "as");
         // Releases from before the installer have none: an installed copy waits for one.
-        assert!(pick_for(json, Channel::Stable, &v("0.4.0"), "-setup").is_none());
+        assert!(pick_for(json, Channel::Stable, &v("0.4.0"), "-setup.exe").is_none());
         assert!(is_setup(Path::new(r"C:\u\arke-0.4.0-setup.exe")));
         assert!(is_setup(Path::new(r"C:\u\arke-0.4.0-arm64-setup.exe")));
         assert!(!is_setup(Path::new(r"C:\u\arke-0.4.0.exe")));
@@ -1693,21 +1997,285 @@ mod tests {
     #[test]
     fn reads_the_version_of_a_finished_download() {
         let at = |name: &str, suffix: &str| downloaded_version(name, suffix).map(|v| v.core);
-        assert_eq!(at("arke-0.4.0.exe", ""), Some((0, 4, 0)));
+        assert_eq!(at("arke-0.4.0.exe", ".exe"), Some((0, 4, 0)));
         assert_eq!(
-            at("arke-0.4.0-rc.2-arm64-setup.exe", "-arm64-setup"),
+            at("arke-0.4.0-rc.2-arm64-setup.exe", "-arm64-setup.exe"),
             Some((0, 4, 0))
         );
         assert_eq!(
-            downloaded_version("arke-0.4.0-rc.2.exe", "").map(|v| v.channel()),
+            downloaded_version("arke-0.4.0-rc.2.exe", ".exe").map(|v| v.channel()),
             Some(Channel::Rc)
         );
+        let linux = "-linux-x86_64.tar.gz";
+        assert_eq!(
+            at("arke-0.4.0-rc.2-linux-x86_64.tar.gz", linux),
+            Some((0, 4, 0))
+        );
         // Another copy's kind of download isn't this one's.
-        assert_eq!(at("arke-0.4.0-setup.exe", ""), None);
-        assert_eq!(at("arke-0.4.0-arm64.exe", ""), None);
-        assert_eq!(at("arke-0.4.0.exe", "-setup"), None);
-        assert_eq!(at("arke-0.4.0.part", ""), None);
-        assert_eq!(at("notes.txt", ""), None);
+        assert_eq!(at("arke-0.4.0-setup.exe", ".exe"), None);
+        assert_eq!(at("arke-0.4.0-arm64.exe", ".exe"), None);
+        assert_eq!(at("arke-0.4.0.exe", "-setup.exe"), None);
+        assert_eq!(at("arke-0.4.0.part", ".exe"), None);
+        assert_eq!(at("notes.txt", ".exe"), None);
+        assert_eq!(at("arke-0.4.0-linux-aarch64.tar.gz", linux), None);
+        assert_eq!(at("arke-0.4.0-linux-x86_64.tar.gz", ".exe"), None);
+    }
+
+    /// Each system updates from its own kind of file: Linux from the tarball for its processor.
+    #[test]
+    fn this_copy_updates_from_its_own_kind_of_file() {
+        let suffix = asset_suffix();
+        if cfg!(windows) {
+            // As a whole name: the x64 exe's suffix is `.exe` alone, which Path reads as a hidden
+            // name without an extension.
+            assert_eq!(
+                Path::new(&format!("arke-0.14.0{suffix}")).extension(),
+                Some("exe".as_ref()),
+                "{suffix}"
+            );
+        } else {
+            assert_eq!(
+                suffix,
+                format!(
+                    "-{}-{}.tar.gz",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                )
+            );
+        }
+        let json = r#"[
+          {"tag_name":"v0.14.0","draft":false,"body":"","html_url":"p",
+           "assets":[{"name":"arke-0.14.0.exe","browser_download_url":"x","size":1},
+                     {"name":"arke-0.14.0-linux-aarch64.tar.gz","browser_download_url":"a","size":2},
+                     {"name":"arke-0.14.0-linux-x86_64.tar.gz","browser_download_url":"t","size":3},
+                     {"name":"arke-0.14.0-linux-x86_64.tar.gz.sha256","browser_download_url":"ts"},
+                     {"name":"arke-0.14.0-linux-x86_64.deb","browser_download_url":"d","size":4}]}
+        ]"#;
+        let tarball =
+            pick_for(json, Channel::Stable, &v("0.13.0"), "-linux-x86_64.tar.gz").unwrap();
+        assert_eq!(
+            (
+                tarball.exe_url.as_str(),
+                tarball.sha_url.as_deref(),
+                tarball.sig_url.as_str()
+            ),
+            ("t", Some("ts"), "t.minisig")
+        );
+        // A release from before the Linux tarballs has nothing for a Linux copy.
+        let windows_only = r#"[{"tag_name":"v0.14.0","draft":false,"body":"","html_url":"p",
+           "assets":[{"name":"arke-0.14.0.exe","browser_download_url":"x","size":1}]}]"#;
+        assert!(
+            pick_for(
+                windows_only,
+                Channel::Stable,
+                &v("0.13.0"),
+                "-linux-x86_64.tar.gz"
+            )
+            .is_none()
+        );
+        assert!(is_tarball(Path::new("/u/arke-0.14.0-linux-x86_64.tar.gz")));
+        assert!(!is_tarball(Path::new(r"C:\u\arke-0.14.0.exe")));
+        assert!(!is_setup(Path::new("/u/arke-0.14.0-linux-x86_64.tar.gz")));
+    }
+
+    /// A Linux copy that a distribution package put in place leaves updates to the package
+    /// manager: the package says which with a file under its prefix, or the build said so.
+    #[test]
+    fn packages_name_their_package_manager() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let usr = tmp_dir.path().join("usr");
+        let exe = usr.join("bin").join("arke");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        // A tarball install has no such file: it updates itself.
+        assert_eq!(packaged_by(&exe, None, false), None);
+        let marker = usr.join(PACKAGED_BY_FILE);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        for (word, zypper, manager) in [
+            ("deb\n", false, PackageManager::Apt),
+            ("rpm\n", false, PackageManager::Dnf),
+            ("rpm\n", true, PackageManager::Zypper),
+            ("archlinux\n", false, PackageManager::Pacman),
+            ("aur\n", false, PackageManager::Aur),
+        ] {
+            std::fs::write(&marker, word).unwrap();
+            assert_eq!(packaged_by(&exe, None, zypper), Some(manager), "{word}");
+        }
+        std::fs::write(&marker, "something else").unwrap();
+        assert_eq!(packaged_by(&exe, None, false), None);
+        // Compiled for a distribution's package: no file needed.
+        let elsewhere = tmp_dir.path().join("opt").join("bin").join("arke");
+        assert_eq!(
+            packaged_by(&elsewhere, Some("pacman"), false),
+            Some(PackageManager::Pacman)
+        );
+        assert_eq!(
+            packaged_by(&elsewhere, Some("zypper"), false),
+            Some(PackageManager::Zypper)
+        );
+        // In the Nix store: read-only, so Nix's even with no file saying so.
+        assert_eq!(
+            packaged_by(
+                Path::new("/nix/store/0abc-arke-0.13.0/bin/arke"),
+                None,
+                false
+            ),
+            Some(PackageManager::Nix)
+        );
+        assert_eq!(
+            packaged_by(&elsewhere, Some("nix"), false),
+            Some(PackageManager::Nix)
+        );
+    }
+
+    /// Arke's repositories are found where their instructions put them, for each package manager.
+    #[test]
+    fn a_set_up_repository_is_found() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let root = tmp_dir.path();
+        let managers = [
+            PackageManager::Apt,
+            PackageManager::Dnf,
+            PackageManager::Zypper,
+            PackageManager::Pacman,
+        ];
+        for manager in managers {
+            assert!(
+                !has_repository(manager, root),
+                "{manager:?} with nothing set up"
+            );
+        }
+        let write = |file: &str, text: &str| {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "etc/pacman.conf",
+            "[core]\nInclude = /etc/pacman.d/mirrorlist\n",
+        );
+        write(
+            "etc/apt/sources.list.d/debian.sources",
+            "URIs: http://deb.debian.org/debian\n",
+        );
+        assert!(!has_repository(PackageManager::Pacman, root));
+        assert!(!has_repository(PackageManager::Apt, root));
+        let site = "https://koimsurai.github.io/arke-packages";
+        write(
+            "etc/apt/sources.list.d/arke.sources",
+            &format!("URIs: {site}/deb\n"),
+        );
+        write(
+            "etc/yum.repos.d/arke-rc.repo",
+            &format!("baseurl={site}/rpm/rc\n"),
+        );
+        write(
+            "etc/zypp/repos.d/arke-rc.repo",
+            &format!("baseurl={site}/rpm/rc\n"),
+        );
+        write(
+            "etc/pacman.conf",
+            &format!("[arke]\nServer = {site}/arch/rc/$arch\n"),
+        );
+        for manager in managers {
+            assert!(has_repository(manager, root), "{manager:?} set up");
+        }
+        assert!(has_repository(PackageManager::Nix, root));
+    }
+
+    /// On NixOS an Arke from the store is the system configuration's, unless a user's profile
+    /// runs it; elsewhere Nix installs only into profiles.
+    #[cfg(unix)]
+    #[test]
+    fn nixos_tells_a_profile_from_the_system() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let store = tmp_dir.path().join("store").join("0abc-arke").join("bin");
+        std::fs::create_dir_all(&store).unwrap();
+        let exe = store.join("arke");
+        std::fs::write(&exe, b"").unwrap();
+        let profile = tmp_dir.path().join("profile");
+        let profiles = [profile.clone()];
+        assert_eq!(nix_install(&exe, true, &profiles), PackageManager::NixOs);
+        assert_eq!(nix_install(&exe, false, &profiles), PackageManager::Nix);
+        std::fs::create_dir_all(profile.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&exe, profile.join("bin/arke")).unwrap();
+        assert_eq!(nix_install(&exe, true, &profiles), PackageManager::Nix);
+        assert_eq!(nix_profiles(None), Vec::<PathBuf>::new());
+    }
+
+    /// A tarball update puts only its program and video host in place, executable, keeping the
+    /// old program as `.old` like the exe swap.
+    #[test]
+    fn swaps_in_the_program_of_a_release_tarball() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
+        let tarball = dir.join("arke-0.14.0-linux-x86_64.tar.gz");
+        {
+            let file = std::fs::File::create(&tarball).unwrap();
+            let gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(gz);
+            for (path, data) in [
+                ("./arke.app/share/doc/arke/LICENSE", &b"license"[..]),
+                ("./arke.app/bin/arke", &b"new program"[..]),
+                ("./arke.app/bin/arke-video-host", &b"new host"[..]),
+            ] {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder.append_data(&mut header, path, data).unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let exe = dir.join("arke");
+        let host = dir.join("arke-video-host");
+        std::fs::write(&exe, b"old program").unwrap();
+        std::fs::write(&host, b"old host").unwrap();
+        swap_in(&tarball, &exe).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new program");
+        assert_eq!(std::fs::read(old_path(&exe)).unwrap(), b"old program");
+        assert_eq!(std::fs::read(&host).unwrap(), b"new host");
+        assert!(!dir.join("arke-video-host.new").exists());
+        // The download goes once it is in (`install`), not here.
+        assert!(tarball.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            for program in [&exe, &host] {
+                let mode = std::fs::metadata(program).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o755);
+            }
+        }
+        // A tarball without the program changes nothing.
+        let empty = dir.join("arke-0.15.0-linux-x86_64.tar.gz");
+        {
+            let file = std::fs::File::create(&empty).unwrap();
+            let gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+            tar::Builder::new(gz)
+                .into_inner()
+                .unwrap()
+                .finish()
+                .unwrap();
+        }
+        assert!(matches!(
+            swap_in(&empty, &exe),
+            Err(UpdateError::Replace(_))
+        ));
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new program");
+        assert!(!dir.join("arke.new").exists());
+    }
+
+    #[test]
+    fn a_download_continues_from_a_part_file_named_after_it() {
+        let dir = Path::new("/u");
+        assert_eq!(
+            part_path(&dir.join("arke-0.5.0.exe")),
+            dir.join("arke-0.5.0.part")
+        );
+        assert_eq!(
+            part_path(&dir.join("arke-0.5.0-linux-x86_64.tar.gz")),
+            dir.join("arke-0.5.0-linux-x86_64.part")
+        );
     }
 
     /// At startup the newest download newer than this version stays for the next restart (and a
@@ -1729,7 +2297,7 @@ mod tests {
         ] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
-        let kept = keep_pending(&dir, &v("0.4.0"), "");
+        let kept = keep_pending(&dir, &v("0.4.0"), ".exe");
         assert_eq!(kept, Some(dir.join("arke-0.6.0.exe")));
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
@@ -1744,8 +2312,36 @@ mod tests {
                 "arke-0.7.0.part"
             ]
         );
-        assert_eq!(keep_pending(&dir, &v("0.7.0"), ""), None, "all went in");
+        assert_eq!(keep_pending(&dir, &v("0.7.0"), ".exe"), None, "all went in");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        // The same for Linux's tarballs.
+        let linux = "-linux-x86_64.tar.gz";
+        for name in [
+            "arke-0.5.0-linux-x86_64.tar.gz",
+            "arke-0.5.0-linux-x86_64.tar.gz.minisig",
+            "arke-0.3.0-linux-x86_64.tar.gz.minisig",
+            "arke-0.6.0-linux-x86_64.part",
+            "arke-0.3.0-linux-x86_64.part",
+        ] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        assert_eq!(
+            keep_pending(&dir, &v("0.4.0"), linux),
+            Some(dir.join("arke-0.5.0-linux-x86_64.tar.gz"))
+        );
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "arke-0.5.0-linux-x86_64.tar.gz",
+                "arke-0.5.0-linux-x86_64.tar.gz.minisig",
+                "arke-0.6.0-linux-x86_64.part"
+            ]
+        );
     }
 
     /// The new exe goes in by two renames after the copy, the old one stays as `.old`.
@@ -1788,7 +2384,7 @@ mod tests {
         let gone = |file: &Path| !file.exists() && !signature_path(file).exists();
 
         let good = signed("arke-0.9.0.exe", b"new arke", ("arke-0.9.0.exe", "0.9.0"));
-        let held = check_download_with(&good, "", &verify).unwrap();
+        let held = check_download_with(&good, ".exe", &verify).unwrap();
         #[cfg(windows)]
         {
             assert!(std::fs::OpenOptions::new().write(true).open(&good).is_err());
@@ -1803,23 +2399,29 @@ mod tests {
             b"installer",
             ("arke-0.9.0-setup.exe", "0.9.0"),
         );
-        assert!(check_download_with(&setup, "-setup", &verify).is_ok());
+        assert!(check_download_with(&setup, "-setup.exe", &verify).is_ok());
+        let tarball = signed(
+            "arke-0.9.0-linux-x86_64.tar.gz",
+            b"tarball",
+            ("arke-0.9.0-linux-x86_64.tar.gz", "0.9.0"),
+        );
+        assert!(check_download_with(&tarball, "-linux-x86_64.tar.gz", &verify).is_ok());
 
         // Without its signature.
         let bare = dir.join("arke-1.0.0.exe");
         std::fs::write(&bare, b"x").unwrap();
         assert!(matches!(
-            check_download_with(&bare, "", &verify),
+            check_download_with(&bare, ".exe", &verify),
             Err(UpdateError::BadSignature)
         ));
         assert!(gone(&bare));
         // Changed after it was downloaded.
         std::fs::write(&good, b"other").unwrap();
-        assert!(check_download_with(&good, "", &verify).is_err());
+        assert!(check_download_with(&good, ".exe", &verify).is_err());
         assert!(gone(&good));
         // Signed, but for another version than its name says.
         let renamed = signed("arke-2.0.0.exe", b"new arke", ("arke-0.9.0.exe", "0.9.0"));
-        assert!(check_download_with(&renamed, "", &verify).is_err());
+        assert!(check_download_with(&renamed, ".exe", &verify).is_err());
         assert!(gone(&renamed));
         // Not a download of this copy's kind.
         let other = signed(
@@ -1827,7 +2429,7 @@ mod tests {
             b"arm",
             ("arke-0.9.0-arm64.exe", "0.9.0"),
         );
-        assert!(check_download_with(&other, "", &verify).is_err());
+        assert!(check_download_with(&other, ".exe", &verify).is_err());
     }
 
     #[test]

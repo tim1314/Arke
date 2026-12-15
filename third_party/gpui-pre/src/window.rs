@@ -2072,7 +2072,7 @@ impl Window {
                     || scene_animation_interval.get().is_some()
                     || high_rate_input;
                 if should_draw {
-                    measure("frame duration", || {
+                    let removed = measure("frame duration", || {
                         handle
                             .update(&mut cx, |_, window, cx| {
                                 #[cfg(feature = "profiler")]
@@ -2088,6 +2088,7 @@ impl Window {
                                 window.advance_scene_animations(cx);
                                 window.present();
                                 arena_clear_needed.clear(cx);
+                                window.removed
                             })
                             .with_context(|| {
                                 format!(
@@ -2095,8 +2096,13 @@ impl Window {
                                     handle.window_id()
                                 )
                             })
-                            .log_err();
-                    })
+                            .log_err()
+                    });
+                    // The window closed itself while drawing, as a popup does once it has faded
+                    // out: it is gone, with nothing left to schedule.
+                    if removed == Some(true) {
+                        return;
+                    }
                 } else if needs_present {
                     handle
                         .update(&mut cx, |_, window, cx| {
@@ -2294,13 +2300,25 @@ impl Window {
         platform_window.on_input({
             let mut cx = cx.to_async();
             Box::new(move |event| {
-                handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
-                    .with_context(|| {
-                        format!("dispatching input for window {:?}", handle.window_id())
-                    })
-                    .log_err()
-                    .unwrap_or(DispatchEventResult::default())
+                match handle.update(&mut cx, |_, window, cx| window.dispatch_event(event, cx)) {
+                    Ok(result) => result,
+                    // Arke: input Windows still delivers to a window that was just closed (the
+                    // release of the middle click that closed its last tab, #1283) has nowhere
+                    // to go. Nothing is wrong, so it isn't logged as an error.
+                    Err(err) if format!("{err:#}").contains("window not found") => {
+                        log::debug!(
+                            "input for window {:?} after it closed, dropped",
+                            handle.window_id()
+                        );
+                        DispatchEventResult::default()
+                    }
+                    Err(err) => Err::<DispatchEventResult, _>(err)
+                        .with_context(|| {
+                            format!("dispatching input for window {:?}", handle.window_id())
+                        })
+                        .log_err()
+                        .unwrap_or_default(),
+                }
             })
         });
         platform_window.on_hit_test_window_control({
@@ -2911,6 +2929,24 @@ impl Window {
         self.platform_window.set_input_region(region);
     }
 
+    /// Linux (wayland) only: places this anchored popup (`WindowKind::AnchoredPopup`) again, as
+    /// `options` say (their `parent` stays the one it opened with), at `size`. `geometry` is the
+    /// part of the window, in window coordinates, that the options place: what is outside it (a
+    /// shadow drawn around a panel) is shown but not placed, and is not kept on the screen.
+    ///
+    /// A popup opened hidden (`WindowOptions::show` false) is laid out but not shown until
+    /// [`Self::activate_window`], so it can be placed at the size its content turns out to be.
+    /// Where the compositor put it is [`Self::bounds`]: its origin is the popup's in its parent
+    /// window's coordinates, once the compositor has placed it.
+    pub fn place_popup(
+        &self,
+        options: &crate::popup::PopupOptions,
+        size: Size<Pixels>,
+        geometry: Bounds<Pixels>,
+    ) {
+        self.platform_window.place_popup(options, size, geometry);
+    }
+
     /// Return the `WindowBounds` to indicate that how a window should be opened
     /// after it has been closed
     pub fn window_bounds(&self) -> WindowBounds {
@@ -3438,6 +3474,31 @@ impl Window {
     /// Events may not be received during a move operation.
     pub fn start_window_move(&self) {
         self.platform_window.start_window_move()
+    }
+
+    /// Arke: hands the active drag over to the system's drag and drop as a drag of `paths` into
+    /// other programs, offering them `actions`. Call while the button that started the drag is
+    /// still down, once it has left the window. The active drag is kept aside meanwhile: it comes
+    /// back if the system's drag returns over this window (so a drop there is the app's own), and
+    /// ends with the system's drag. `done` is called once, with how it ended. `false`: the system
+    /// has no such drag here or turned it down; the active drag is left as it was and `done`
+    /// is never called.
+    pub fn start_file_drag_out(
+        &mut self,
+        paths: &[std::path::PathBuf],
+        actions: crate::FileDragActions,
+        done: impl FnOnce(crate::FileDragOutcome) + 'static,
+        cx: &mut App,
+    ) -> bool {
+        if !self
+            .platform_window
+            .start_file_drag_out(paths, actions, Box::new(done))
+        {
+            return false;
+        }
+        cx.hand_active_drag_to_platform(self.handle.window_id());
+        self.refresh();
+        true
     }
 
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
@@ -5733,6 +5794,26 @@ impl Window {
             bounds,
             content_mask,
             texture,
+        });
+    }
+
+    /// Arke: paint the frames another process shares (see [`crate::SharedFrames`]) into the
+    /// scene for the next frame at the current z-index.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn paint_shared_frames(&mut self, bounds: Bounds<Pixels>, frames: crate::SharedFrames) {
+        use crate::PaintSurface;
+
+        self.invalidator.debug_assert_paint();
+
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            frames,
         });
     }
 

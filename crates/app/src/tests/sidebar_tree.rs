@@ -224,6 +224,7 @@ fn double_clicking_a_tree_row_expands_it(cx: &mut TestAppContext) {
 /// #241: the tree opens down to the folder the active pane shows and marks it; what it opened
 /// closes again once the folder is elsewhere, while folders the user opened stay open.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_tree_follows_the_current_folder(cx: &mut TestAppContext) {
     // `music` has a subfolder, so its row has a chevron to open it with.
     let fs = fs();
@@ -265,6 +266,7 @@ fn the_tree_follows_the_current_folder(cx: &mut TestAppContext) {
 /// A branch the tree opened by itself and the user then closed stays closed while the folder
 /// doesn't change, and is the user's from then on.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn closing_a_followed_branch_is_left_alone(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     settle(cx, "the drive opens", |cx| expanded(&ws, cx, r"C:\"));
@@ -281,6 +283,7 @@ fn closing_a_followed_branch_is_left_alone(cx: &mut TestAppContext) {
 /// The This PC heading collapses the section (remembered); while it is collapsed the tree doesn't
 /// follow, and expanded again it catches up.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn this_pc_collapses_and_stops_following(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     settle(cx, "the drive opens", |cx| expanded(&ws, cx, r"C:\"));
@@ -316,6 +319,7 @@ fn this_pc_collapses_and_stops_following(cx: &mut TestAppContext) {
 
 /// The row of a folder deep in a long list is scrolled into view when the tree opens to it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_current_folder_is_scrolled_into_view(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\", vec![dir("work")]);
@@ -367,6 +371,7 @@ fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Setti
 /// #424 (it was #307: stay on the favorite): working in a folder inside a favorite, the tree
 /// opens under This PC and the sidebar scrolls to the folder's row there, as File Explorer does.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn inside_a_favorite_the_sidebar_scrolls_to_the_folder(cx: &mut TestAppContext) {
     let (ws, cx) = deep_window(cx);
     change(cx, |st| {
@@ -399,6 +404,7 @@ fn inside_a_favorite_the_sidebar_scrolls_to_the_folder(cx: &mut TestAppContext) 
 
 /// #299: following the folder turned off, the tree opens only where the user opens it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn following_the_folder_can_be_turned_off(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     settle(cx, "the drive opens to work", |cx| {
@@ -417,6 +423,7 @@ fn following_the_folder_can_be_turned_off(cx: &mut TestAppContext) {
 /// The favorite tiles are drawn whole under Home while the tree opens to the current folder on
 /// start: following the folder doesn't scroll them away or leave them cut.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_tiles_stay_in_view_while_the_tree_follows(cx: &mut TestAppContext) {
     let (_ws, cx) = window_at(cx, fs(), r"C:\work\reports\2026");
     cx.update(|_, cx| {
@@ -487,6 +494,7 @@ fn follow_setting(cx: &mut VisualTestContext) -> bool {
 /// empty space has the item, unchecked, and choosing it turns following on, opens the tree to
 /// the folder and saves the setting.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_tree_does_not_follow_until_the_menu_turns_it_on(cx: &mut TestAppContext) {
     let (ws, cx) = window_following(cx, fs(), r"C:\work\reports\2026", false);
     for _ in 0..5 {
@@ -517,6 +525,7 @@ fn the_tree_does_not_follow_until_the_menu_turns_it_on(cx: &mut TestAppContext) 
 
 /// #416: turned off from the menu, the tree stays as it is: nothing closes.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn turning_following_off_from_the_menu_leaves_the_tree(cx: &mut TestAppContext) {
     let (ws, cx) = window_at(cx, fs(), r"C:\work\reports\2026");
     settle(cx, "the tree opens to 2026", |cx| {
@@ -544,6 +553,7 @@ fn favorite_expanded(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &
 /// #424: following the folder opens the tree under This PC only. A favorite that holds the
 /// current folder stays closed, as the user left it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn following_a_folder_in_a_favorite_leaves_the_favorite_closed(cx: &mut TestAppContext) {
     let (ws, cx) = window_at(cx, fs(), r"C:\work");
     change(cx, |st| st.pinned = vec![PathBuf::from(r"C:\work")]);
@@ -585,6 +595,7 @@ fn a_favorite_that_is_the_current_folder_is_selected_as_it_is(cx: &mut TestAppCo
 /// #424: the favorite that was the current folder is unpinned: the tree opens to the folder, as
 /// it does for any folder.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn unpinning_the_current_folder_follows_it(cx: &mut TestAppContext) {
     let (ws, cx) = window_following(cx, fs(), r"C:\music", false);
     change(cx, |st| st.pinned = vec![PathBuf::from(r"C:\work\reports")]);
@@ -616,6 +627,7 @@ fn unpinning_the_current_folder_follows_it(cx: &mut TestAppContext) {
 /// #424: a favorite's row and the row of the same folder under This PC open and close on their
 /// own, whichever is clicked.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn a_favorite_and_its_twin_under_this_pc_open_on_their_own(cx: &mut TestAppContext) {
     let (ws, cx) = window_following(cx, fs(), r"C:\music", false);
     change(cx, |st| st.pinned = vec![PathBuf::from(r"C:\work")]);
@@ -705,6 +717,7 @@ fn listed(ws: &Entity<Workspace>, cx: &mut VisualTestContext, dir: &str) -> Opti
 /// #914: a folder deleted with Arke, with things in it, leaves the tree at once, with what the
 /// tree had open under it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn a_folder_deleted_in_arke_leaves_the_tree(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
@@ -727,6 +740,7 @@ fn a_folder_deleted_in_arke_leaves_the_tree(cx: &mut TestAppContext) {
 /// #914: a folder another program deletes or makes leaves or joins the tree as the watcher
 /// reports it, the new one in its place in the order.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn folders_made_and_deleted_outside_arke_follow_in_the_tree(cx: &mut TestAppContext) {
     let fs = fs();
     let (ws, cx) = window_at(cx, Arc::clone(&fs), r"C:\work");
@@ -756,6 +770,7 @@ fn folders_made_and_deleted_outside_arke_follow_in_the_tree(cx: &mut TestAppCont
 
 /// #914: the watcher lost changes (the list reads the folder again): so does the tree.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn a_rescan_reads_the_folder_in_the_tree_again(cx: &mut TestAppContext) {
     let fs = fs();
     let (ws, cx) = window_at(cx, Arc::clone(&fs), r"C:\work");

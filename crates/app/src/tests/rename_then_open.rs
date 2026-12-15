@@ -7,6 +7,7 @@ use super::*;
 /// list shows the old name, and entering that path would fail a moment later ("path not found").
 /// The folder is entered under its new name once the rename is done.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn enter_right_after_renaming_opens_the_new_name(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\r");

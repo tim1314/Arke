@@ -8,6 +8,7 @@ use crate::explorer::drop_policy::{Allowed, Choice, Offers, Role, Target, Transf
 const ROW: Target = Target::Folder(Role::ListRow);
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn dragging_files_out_of_the_window_hands_them_to_windows(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -61,6 +62,7 @@ fn dragging_files_out_of_the_window_hands_them_to_windows(cx: &mut TestAppContex
 /// window) goes to Windows drag and drop even inside Arke's bounds, so the drop lands there
 /// instead of moving the files into the pane underneath (#128).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn dragging_over_a_window_on_top_of_arke_hands_off_to_windows(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -103,6 +105,7 @@ fn dragging_over_a_window_on_top_of_arke_hands_off_to_windows(cx: &mut TestAppCo
 /// it drops only once Windows has seen the button down (Arke can't tell from the background).
 /// A press lost before any drag started hands nothing over.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn alt_tab_mid_drag_hands_the_files_to_windows(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, MouseUpEvent, point, px};
     let fs = FakeFs::new();
@@ -177,6 +180,7 @@ fn alt_tab_mid_drag_hands_the_files_to_windows(cx: &mut TestAppContext) {
 /// folder still moves (not the copy GPUI always reports), and dragging out again hands off to
 /// Windows again.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn dragging_back_into_the_window_resumes_arkes_own_drag(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -235,6 +239,7 @@ fn dragging_back_into_the_window_resumes_arkes_own_drag(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn dragging_a_selection_out_carries_a_count(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -280,6 +285,7 @@ fn dragging_a_selection_out_carries_a_count(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn drag_selected_files_into_a_folder(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -661,6 +667,7 @@ fn the_drop_menu_offers_only_what_the_policy_said(cx: &mut TestAppContext) {
 /// Dragging with the right button and dropping on a folder asks (move, copy, shortcut, cancel)
 /// instead of moving; a right click without moving still opens the item's menu on release.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -751,6 +758,7 @@ fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
 /// #667: a right drag let go on empty space in the folder the item is in asks too, with a copy
 /// first and shortcuts and no move, as File Explorer does. Copy runs into that same folder.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_right_drag_in_its_own_folder_offers_a_copy_or_shortcuts(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -827,6 +835,7 @@ fn a_right_drag_in_its_own_folder_offers_a_copy_or_shortcuts(cx: &mut TestAppCon
 /// there, in the tab in front: the tab the drag came from is behind it now, and a menu there
 /// would never be seen. The answer runs.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_right_drag_into_another_tabs_folder_asks_in_that_tab(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let shell = Arc::new(FakeShell::default());
@@ -928,6 +937,7 @@ fn a_right_drag_into_another_tabs_folder_asks_in_that_tab(cx: &mut TestAppContex
 /// a copy, a move or shortcuts. Arke opens no menu of its own, and its right drag is over once
 /// Windows' is.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_right_drag_out_of_the_window_hands_the_files_to_windows(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
@@ -1069,6 +1079,7 @@ fn drop_on_blank_area(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
 /// as it does into a folder whose tab the drag switched to. The list now shows another folder, so
 /// what the drag carries can't be read from it at the drop.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_drop_into_a_folder_the_path_bar_opened_takes_the_dragged_file(cx: &mut TestAppContext) {
     use gpui::{point, px};
     let shell = Arc::new(FakeShell::default());
@@ -1116,6 +1127,7 @@ fn a_drop_into_a_folder_the_path_bar_opened_takes_the_dragged_file(cx: &mut Test
 /// #596, the way that worked: the drag switches to a tab showing the folder, and the drop on its
 /// blank area moves the file there.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_drop_into_a_folder_a_tab_shows_takes_the_dragged_file(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (ws, cx) = setup_workspace_with(cx, nested_folders(), Arc::clone(&shell), r"C:\r\1\2\3");
@@ -1155,7 +1167,8 @@ fn a_drop_into_a_folder_a_tab_shows_takes_the_dragged_file(cx: &mut TestAppConte
 
 /// Drops `paths` from another program on the list's blank area with `modifiers` held, as
 /// Windows hands them over: the drag's keys first, then the drag. Returns what the cursor showed
-/// over the list.
+/// over the list. Windows only: the cursor's answer is read from the OLE drop target's record.
+#[cfg(windows)]
 #[expect(
     clippy::option_option,
     reason = "not told yet, or told that a drop does nothing"
@@ -1188,6 +1201,7 @@ fn drop_from_another_program(
 /// as in File Explorer (#609): Shift moves them from another drive, Ctrl copies them on the same
 /// drive, Ctrl+Shift makes shortcuts; with no key, the same drive moves and another copies. The
 /// cursor shows the same.
+#[cfg(windows)]
 #[gpui::test]
 fn keys_held_while_dragging_from_another_program_decide_the_drop(cx: &mut TestAppContext) {
     use crate::platform::DropEffect;
@@ -1249,6 +1263,7 @@ fn keys_held_while_dragging_from_another_program_decide_the_drop(cx: &mut TestAp
 /// keyboard while it drags. The drop follows the keys Windows reports with the drag, so with no
 /// Alt there it moves or copies at once and the copy/move menu doesn't open; a drag that does
 /// have Alt held still asks.
+#[cfg(windows)]
 #[gpui::test]
 fn a_stale_alt_does_not_open_the_menu_for_a_drop_from_another_program(cx: &mut TestAppContext) {
     use crate::platform::DropEffect;
@@ -1299,6 +1314,7 @@ fn a_stale_alt_does_not_open_the_menu_for_a_drop_from_another_program(cx: &mut T
 /// A right-button drag from File Explorer or another program asks on the drop what to do, as an
 /// internal right drag does and as File Explorer does (#667); Windows reports the button with the
 /// drag. Without the right button the same drop moves at once.
+#[cfg(windows)]
 #[gpui::test]
 fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppContext) {
     use crate::platform::DropEffect;
@@ -1328,6 +1344,7 @@ fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppCont
 
 /// With "always copy" as the drag default (the Total / Double Commander preset), a plain drag on
 /// one drive copies, and the cursor says so; Shift still moves.
+#[cfg(windows)]
 #[gpui::test]
 fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
     use crate::explorer::drop_policy::DragDefault;
@@ -1376,6 +1393,7 @@ fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
 /// Files dropped on a program in the list open with it, as in File Explorer (#458): the card says
 /// "Open with", and nothing is moved or copied.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
     use crate::explorer::drop_policy::Label;
     use gpui::{Modifiers, MouseButton, point, px};

@@ -87,7 +87,31 @@ fn body(
 ) -> AnyElement {
     // Scoop or winget owns the exe: channels and checks don't apply, point at its command instead.
     if let Some(manager) = update::package_manager() {
+        // Installed from a release's package with no repository to update it from: say how to
+        // add one, or the command above finds nothing new.
+        let repository = update::repository_missing().then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(theme::s_8())
+                .child(
+                    div()
+                        .text_size(theme::fs_12())
+                        .text_color(theme::text_muted())
+                        .child(t!("update.repository", manager = manager.name()).into_owned()),
+                )
+                .child(button(
+                    "update-repository",
+                    t!("update.repository_how"),
+                    false,
+                    |_, _, cx| open_url(update::REPOSITORY_URL, cx),
+                ))
+        });
         return div()
+            .flex()
+            .flex_col()
+            .gap(theme::s_12())
             .child(status_line(
                 Icon::Info,
                 theme::text_muted(),
@@ -99,6 +123,7 @@ fn body(
                 .into_owned(),
                 None,
             ))
+            .children(repository)
             .into_any_element();
     }
     let no_source = !source;
@@ -443,7 +468,7 @@ pub(crate) fn open_url(url: &str, cx: &mut App) {
     }
     #[cfg(test)]
     cx.default_global::<OpenedUrls>().0.push(url.to_owned());
-    #[cfg(not(test))]
+    #[cfg(all(not(test), windows))]
     {
         let _ = cx;
         let url = url.to_string();
@@ -453,6 +478,9 @@ pub(crate) fn open_url(url: &str, cx: &mut App) {
                 .spawn();
         });
     }
+    // Elsewhere the platform's own way: on Linux the desktop portal's OpenURI, else xdg-open.
+    #[cfg(all(not(test), not(windows)))]
+    cx.open_url(url);
 }
 
 /// The URLs [`open_url`] was asked to open, in order (tests open no browser).

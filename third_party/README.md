@@ -65,8 +65,9 @@ index and caches it in `target/gpui-upstream/`. Line endings are compared as LF,
 | `export [--per-file]` | Writes the patches from the copies. Existing patches keep their order and description and are rewritten as what they change in the copy's version; changes no patch has go into a new last patch, `NNNN-unsorted.patch`. With no patches yet, or `--per-file`, one patch per changed file. |
 | `apply <version> [--force]` | Builds the pristine `<version>` plus the patches in `target/gpui-upstream/work/`, reports each patch as applied, merged (3-way), already upstream or conflicting, and only then swaps the copy in (the old one goes to `target/gpui-upstream/backup/`). With a conflict it replaces nothing, unless `--force` puts the result with its conflict markers in place. |
 
-Each takes `--crate gpui-pre` or `--crate gpui-pre-windows` for one crate, and `--root <dir>` to
-work on the `third_party` folder in `<dir>` instead of the workspace's.
+Each takes `--crate gpui-pre`, `--crate gpui-pre-windows`, `--crate gpui-pre-linux` or
+`--crate gpui-pre-wgpu` for one crate, and `--root <dir>` to work on the `third_party` folder in `<dir>` instead of the
+workspace's.
 
 To change GPUI:
 1. Edit the copy and test the change.
@@ -88,12 +89,129 @@ When gpui-pre is upgraded:
 1. `cargo xtask gpui-patches apply <new version>`. On a conflict, update the patch by hand and
    run it again, or run it with `--force` and fix the conflict markers in the copy.
 2. Set the `=` versions of `gpui`, `gpui_platform` and `gpui_windows` in the workspace
-   `Cargo.toml`, then build and test.
+   `Cargo.toml`, then build and test (on Windows and on Linux).
 3. `cargo xtask gpui-patches export` rebases the patches on the new version. It drops the ones
    upstream now has and reports the ones that no longer apply (their changes go to
    `NNNN-unsorted.patch`; sort them back in).
 4. `cargo xtask gpui-patches check`, then update the versions in the headings below and drop
    the entries of changes upstream has.
+
+## gpui-pre-linux 0.3.14
+
+Zed's Linux platform crate (Apache-2.0), X11 and Wayland, used through `gpui_platform`'s `x11`
+and `wayland` features, unchanged except for:
+
+- `WindowKind::AnchoredPopup` on X11 (`src/linux/x11/window.rs` `popup_bounds`,
+  `X11WindowState::new`, `origin`, `map_window`, `activate`; `src/linux/x11/client.rs`
+  `open_window`). Upstream rejects popups on X11 (Wayland has them, through `xdg_popup`), so
+  Arke's menus, each a popup window (`crates/ui/src/popup.rs`), didn't open. A popup is now an
+  override-redirect window with `_NET_WM_WINDOW_TYPE_POPUP_MENU`, which the window manager
+  neither places, decorates nor focuses. It is made at the `anchor` point of `anchor_rect` (from
+  the parent's origin as `bounds` reports it) plus `offset`, extending toward `gravity`, without
+  the 2 px nudge other windows get. `constraint_adjustment` and `grab` are not applied, as on
+  Windows: Arke places its menus against the monitors' work areas itself and moves them with
+  `ConfigureWindow`. Made hidden (`show: false`), it isn't mapped on opening: whoever places it
+  maps it, so it never shows where it was made. `activate` only maps it, so focus and the
+  keyboard stay in the parent. It takes no drops (no `XdndAware`). Where it takes the mouse is
+  its input shape, which Arke sets with XShape (`crates/ui/src/linux_popup.rs`).
+- Wayland anchored popups placed by their content (`src/linux/wayland/window.rs`
+  `PendingPopupState`, `WaylandPopupSurfaceState::new`, `show_pending_popup`,
+  `unmap_child_popups`, `handle_popup_event`, `window_geometry`, `place_popup`). Upstream gives
+  a popup its role, size and place when it is made, but a menu only knows its size once laid
+  out. A popup made hidden (`show: false`) is now a surface without a role until
+  `activate_window`; `Window::place_popup` (see gpui-pre) sets its options, size and geometry
+  first, and repositions a shown one (`xdg_popup.reposition`). The geometry (the panel, without
+  its shadow) is `set_window_geometry`, so the compositor places and keeps on the screen the
+  panel only, and anchor rects are relative to the parent's geometry. The popup's `bounds`
+  origin is where the compositor put it, in the parent's surface coordinates (upstream it stays
+  at 0,0), so Arke can tell which way a menu flipped (`crates/ui/src/popup/wayland.rs`). A
+  window going first takes the popup role from the popups over it, topmost first: a menu
+  closing with its submenu open drops its windows in no set order, and destroying a popup under
+  a mapped one is a protocol error for which mutter ended Arke's connection.
+- Wayland displays in logical pixels (`src/linux/wayland/client.rs` `Output::logical`,
+  `Output::logical_bounds`, `output_done`, the `zxdg_output_v1` dispatch;
+  `src/linux/wayland/window.rs` `display`). Upstream divided each output's mode by its integer
+  `wl_output` scale, so at 125% or 150% a display came out smaller than it is, and `displays()`
+  and `Window::display()` divided by different scales. The place and size now come from
+  xdg-output, which every major compositor has. Mutter, unless it scales its layout (fractional
+  scaling off), gives the mode's own size there for an output at 200%; like GTK, a logical size
+  that is the mode's at a scale above 1 is taken as device pixels.
+- Activation tokens passed on by another process (`src/linux/platform.rs`
+  `set_activation_token`, `src/linux/display_connection.rs`, `src/linux/wayland/client.rs`
+  `WaylandConnection::set_activation_token`, `WaylandClientStatePtr::take_activation_token`;
+  `src/linux/wayland/window.rs` `activate`). Upstream
+  uses only the token the process was started with, for its first window. The resident Arke
+  opens windows for later launches, which pass on their `XDG_ACTIVATION_TOKEN`: kept as the
+  startup token is, the next toplevel window opened takes focus with it, or `activate` uses it
+  instead of asking for a token of its own, which the compositor grants no focus without a recent
+  press.
+- X11 windows get `WM_CLASS` from `WindowParams::app_id` when they are made
+  (`src/linux/x11/window.rs` `X11WindowState::new`), not only from `set_app_id` once they exist,
+  so the dock and the application menu match even the first window to Arke's desktop entry.
+- X11 windows open where they are asked to (`src/linux/x11/window.rs` `X11WindowState::new`).
+  Upstream sets no position hint, and Mutter places a window without one by its own rules, so a
+  window reopened at the place saved from the last session landed elsewhere. `WM_NORMAL_HINTS`
+  now says the position is the program's (PPosition). Upstream also makes every window 2 px to
+  the right of where it was asked for, a workaround for content drawn outside a window opened at
+  the screen's corner; it now applies to that case only, or a window reopened where it was would
+  creep right each time.
+- X11 activation (`src/linux/x11/client.rs` `set_activation_token`, `take_activation_token`;
+  `src/linux/x11/window.rs` `activate`, `_NET_WM_USER_TIME`). The startup id a later launch
+  passes on (`DESKTOP_STARTUP_ID`) is kept, and the next window activated takes the focus with
+  its time; `activate` asks the window manager through `_NET_ACTIVE_WINDOW` (upstream only raised
+  the window, which a window manager with focus stealing prevention leaves behind).
+- Input methods follow the text field (`src/linux/x11/xim_handler.rs`, `src/linux/x11/client.rs`,
+  `src/linux/x11/window.rs` `sync_xim`; `src/linux/wayland/client.rs`,
+  `src/linux/wayland/window.rs`). X11: the XIM input context has focus only while a text field
+  has the keyboard, composition is dropped when the field loses the keyboard, and the candidate window moves to the
+  caret after the frame that laid the field out. Wayland (text-input-v3): preedit, commit and
+  `delete_surrounding_text` wait for `done` and are applied in the protocol's order, the preedit
+  keeps its cursor, and the cursor rectangle follows the caret after the next frame.
+- Dragging files out to other programs (`src/linux/file_drag.rs`; Wayland
+  `src/linux/wayland/client.rs`, `src/linux/wayland/window.rs` `start_file_drag_out`: a
+  `wl_data_source` with `text/uri-list` and text, copy and/or move, from the press serial; X11
+  `src/linux/x11/drag_out.rs`: an XDND source with a pointer and keyboard grab, `XdndProxy`,
+  timeouts, `XdndActionList` and Escape to cancel). Upstream could only take drops. The X11 drop
+  target also reads all of `XDND_DATA` (upstream cut it at 4 KiB).
+- X11 windows are opaque where a 32-bit one would stay black (`src/linux/x11/window.rs`
+  `argb_window_stays_black`, `X11WindowState::new`). Mesa before 24.0.2 presents lavapipe's
+  software frames with a PutImage of depth 24 when the X server has no DRI3 (Xvfb, a virtual
+  machine without 3D acceleration; Debian 12 and Ubuntu 22.04 ship such Mesa), which the 32-bit
+  (ARGB) window upstream always picks rejects, so nothing is ever drawn. In that case only (the
+  adapter, made early through a 1×1 probe window if no window has made it yet, is Vulkan on the
+  CPU with such a Mesa), the window takes the screen's own visual and offers no client-side
+  decorations, so the window manager draws the frame.
+- No X input method server is not an error (`src/linux/x11/client.rs` `take_xim`). Upstream logged
+  "bug: XIM connection not set" on every focus change and click when none runs (a desktop without
+  IBus or Fcitx, or one whose server went away); now the input method is just skipped.
+
+## gpui-pre-wgpu 0.3.14
+
+Zed's wgpu renderer crate (Apache-2.0), which draws GPUI's windows on Linux, unchanged except
+for:
+
+- Pipelines shared between windows (`src/wgpu_renderer.rs` `SharedPipelines`,
+  `WgpuRendererCore::new`, `rebuild_pipelines`; `src/wgpu_context.rs` `WgpuContext::pipelines`).
+  Upstream builds the bind group layouts and every pipeline again for each window, compiling
+  the shaders each time: about 30 ms per window. Arke opens a window for each menu
+  (`crates/ui/src/popup.rs`), and an X11 window that turns transparent after it is made built
+  them twice, so a menu took 80 to 95 ms to show on an AMD 780M. Now the device's context keeps
+  the layouts and one set of pipelines per surface format, alpha mode and shader variant, and
+  every renderer takes them from there; a recovered device starts with a new context, so none
+  outlive their device. The same menu now shows in about 32 ms.
+- Shared video frames (`src/wgpu_renderer.rs` `prepare_surfaces`, `SurfaceTextures`,
+  `ycbcr_to_rgb`, the `Surfaces` batch; `src/shaders.wgsl` `SurfaceParams::ycbcr_to_rgb`): draws
+  gpui-pre's `SharedFrames` (see there), which upstream drew nothing for on Linux. Each surface's
+  NV12 frame goes into an R8 luma and an RG8 chroma texture kept while the surface is drawn and
+  written again only for a frame with a new serial, then through the surfaces pipeline. The
+  YCbCr to RGB matrix comes with the frame (BT.601, BT.709 or BT.2020, limited or full range);
+  upstream's shader hard-coded BT.601 limited range.
+- Variable fonts at the weight asked for (`src/cosmic_text_system.rs` `at_weight`,
+  `weight_axis`, `LoadedFont::weight`, `render_glyph_image`). A variable font is one face whose
+  weight is a setting of its `wght` axis; upstream loaded every face at the normal weight, so
+  bold text in one came out regular. That is the desktop's own font on Ubuntu (Ubuntu Sans) and
+  Fedora (Cantarell). A weight its axis reaches is now loaded once as its own font, shaped at
+  that weight by cosmic-text and drawn with swash at it.
 
 ## gpui-pre-windows 0.3.14
 
@@ -139,8 +257,8 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   21 MB for a maximized window on a 2880x1800 screen. On GPUs that share system memory
   (integrated graphics), that memory counts as the process's private bytes. (#95)
 - Idle vsync (`src/frame_gate.rs`, new; `src/platform.rs` `begin_vsync_thread`; `src/window.rs`
-  `frame_waker`, `schedule_frame` and `draw`; `src/events.rs` `draw_window`, `report_visibility`,
-  and the resize failure path). Upstream, the `VSyncProvider` thread invalidates every window on
+  `frame_waker`, `schedule_frame` and `draw`, which also has the resize failure path; `src/events.rs`
+  `draw_window` and `report_visibility`). Upstream, the `VSyncProvider` thread invalidates every window on
   every vblank, so an idle Arke woke its UI thread about twice per refresh (about 1,300 context
   switches a second at 164 Hz), minimized, or with no window at all in the tray. GPUI's core
   already calls a window's `frame_waker` and `schedule_frame` whenever it needs a frame, and
@@ -486,6 +604,49 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   renderer sets its rasterizer state when it is made and binds everything else every frame. The
   log says how long it took (`GPU memory released`). Test:
   `releasing_idle_memory_keeps_the_device`. Worth offering upstream. (#658)
+- Live resizing (`src/directx_renderer.rs` `resize`, `apply_pending_resize`, `resize_buffers`,
+  `render_to_image`; `src/events.rs` `handle_size_change`, `handle_timer_msg`; `src/window.rs`
+  `draw`). While a window edge is dragged, Windows sends a `WM_SIZE` for every pointer move,
+  often several per frame with a fast mouse, and upstream resized the swap chain
+  (`ResizeBuffers`, which reallocates the back buffers) in each one. `WM_SIZE` now only notes the
+  size, and `draw` resizes the swap chain to the last one noted before it draws, so a frame costs
+  one resize however many sizes came before it; a failed resize invalidates the devices from
+  there, as it did from `WM_SIZE`. A cheaper `WM_SIZE` also lets the size loop's queue empty
+  sooner, which is when it dispatches `WM_PAINT`. And the size and move loop's timer (about
+  64 Hz) no longer draws a window the vsync thread ticks: that window's `WM_PAINT` comes once per
+  vblank anyway, so the timer added a second render out of step with the display while the edge
+  moved. It still runs the queued tasks, and draws an idle window as before. Worth offering
+  upstream. (#1340)
+- What the UI thread is busy with (`src/ui_activity.rs`, new; `src/window.rs` and
+  `src/platform.rs` `window_procedure`, `src/platform.rs` `translate_accelerator`,
+  `run_foreground_task` and `run_marked`, `src/window.rs` `begin_modal_drag` and the
+  `IDropTarget` methods of `WindowsDragDropHandler`; `src/gpui_windows.rs` exports): the UI
+  thread marks each window message, key press the message loop translates, foreground task (by
+  where it was spawned) and OLE call to a drop target as it starts it, and marks itself idle as
+  it returns; `ui_activity` reads the mark from any thread, and `message_name` names a message.
+  Starting work is three atomic stores, a release fence and a `GetTickCount64` (a single-writer
+  seqlock; no lock, read-modify-write or system call), ending it one store and the tick count. Marks don't nest: work inside a modal loop replaces the outer mark and its end
+  marks the thread idle, since a thread pumping messages is answering; Windows' modal drag loop
+  marks it idle as it starts. Arke logs work that kept the thread over half a second
+  (`crates/app/src/ui_stall.rs`).
+- Tasks in a message loop of a task (`src/dispatcher.rs` `run_tasks_in_nested_loop` and
+  `set_main_dispatcher`; `src/platform.rs` `window_procedure`; `src/gpui_windows.rs` export).
+  While a foreground task runs, the wake-up message for the next ones counts as posted, so a task
+  that handles messages itself (Windows' drag loop, and what it calls) kept every other task
+  waiting until it was done. A task that waits that way calls `run_tasks_in_nested_loop` first,
+  which posts the message again. Arke's progress card for files downloaded at a drop needs it.
+  (#1433)
+- `src/window.rs` `comes_back_maximized` (and a test): `window_bounds` of a minimized window that
+  was maximized is `Maximized`. Upstream said `Windowed`, so Arke, which saves it as it changes,
+  opened that window at its restored size after a shutdown, a crash or Task Manager ended it.
+- `src/direct_write.rs` `DirectWriteState::picked_faces`, `font_drawing` and `same_font_file` (and a
+  test): a glyph is drawn with the font its id is from. Upstream remembers the font of a face
+  DirectWrite picked itself by the face's address, without holding the face: once it was let go, a
+  face of another font could be made at that address and its text was drawn as unrelated
+  characters. It also finds that font by name, which can lead to another file of the same name.
+  The faces are now held, and a face from another file is drawn with itself.
+- `src/directx_renderer.rs`, `src/util.rs`: the tests import the standard `test` attribute, which
+  `gpui::test` hid, so the crate's tests build (`cargo test -p gpui-pre-windows --lib`).
 
 ## accesskit_windows 0.34.0
 
@@ -498,6 +659,25 @@ for (its `CHANGELOG.md` is left out):
   ("R") never reached a screen reader, which reads them (or not) as it does for Windows' own
   menus. Worth offering upstream. Not kept by `cargo xtask gpui-patches`: compare the copy with
   the crates.io package of the same version by hand. (#795)
+
+## xim-ctext 0.3.0
+
+The COMPOUND_TEXT decoder (MIT) of zed-xim, gpui-pre-linux's X11 input method client, unchanged
+except for:
+
+- `src/lib.rs` `compound_text_to_utf8`: a whole decoder (ASCII and ISO 8859-1 by default, the
+  96-character sets of ISO 8859, GB 2312, JIS X 0208 and KS C 5601 in either half, UTF-8
+  segments, extended segments in a named encoding such as `big5-0`, direction sequences) that
+  turns what it can't read into U+FFFD and never fails; plain UTF-8 without escapes is still read
+  as UTF-8. It read a single UTF-8 or JIS X 0208 segment and failed on the rest, and zed-xim
+  panics when it fails: ibus-x11 writes text through Xlib, which under zh_TW writes Chinese as a
+  `big5-0` extended segment and under other locales as GB 2312, and Latin-1 letters as bare
+  bytes, so typing Chinese (or é) with ibus on X11 ended Arke. Tests in the same file, from what
+  Xlib writes. Upstream: xim-ctext 0.5 decodes the ISO 2022 sets but not extended segments
+  (Riey/xim-rs#64 adds them), and zed-xim still asks for 0.3 and panics on an error
+  (zed-industries/xim-rs#4 returns it instead). Drop this copy once zed-xim takes a version with
+  both. Not kept by `cargo xtask gpui-patches`: compare the copy with the crates.io package of
+  the same version by hand.
 
 ## gpui-pre 0.3.14
 
@@ -625,6 +805,20 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   `Window::new`: right after `a11y_init` the platform window is asked to show a window it kept
   hidden until then (gpui-pre-windows does, see there), and only after that are its activation,
   visibility and maximized or fullscreen state read and applied, so they are the shown window's.
+- `src/window.rs` `Window::new` (`on_input`): input Windows still delivers to a window that was
+  just closed (the release of the middle click that closed its last tab) is dropped with a debug
+  line instead of logged as an error. (#1283)
+- `src/window.rs` `Window::dispatch_event` (`last_input_modality`): a drag from another program
+  entering, moving over or dropping on the window counts as mouse input, as a mouse move does.
+  Without it a drop right after typing hovered nothing and landed nowhere.
+- `src/platform.rs` `PlatformWindow::place_popup` (no-op by default) and `src/window.rs`
+  `Window::place_popup`: places an anchored popup again, at a new size, with a `geometry`, the
+  part of the window the options place (gpui-pre-linux does on Wayland, see there). Arke's
+  menus draw a shadow around their panel and only learn their size once laid out; on Wayland a
+  client can't place its own windows, so the compositor places them from these options.
+- `src/window.rs` the frame callback in `Window::new`: a window that closes itself while drawing
+  (a menu once it has faded out) ends that frame there. Upstream went on to schedule the next
+  frame for a window that was gone and logged an error each time a menu closed on Wayland.
 
 The test platform, which only builds with the `test-support` feature:
 
@@ -645,6 +839,25 @@ With them, tests read what a screen reader is given through `Window::debug_a11y_
 - `src/gestures.rs` `advance_gesture_clock` (test support only) and `now`: the touch recognizer
   reads its own clock, which a test can hold still and move by hand, so a flick's release velocity
   and glide don't depend on how busy the machine is. Without a test moving it, it is the real time.
+- `src/app.rs` `App::set_activation_token` and `src/platform.rs` `Platform::set_activation_token`
+  (a no-op by default): hands the platform an activation token another process passed on, for
+  the next window opened or activated to take focus with (see gpui-pre-linux).
+- Dragging files out to other programs (`src/interactive.rs` `FileDragActions`,
+  `FileDragOutcome`; `src/platform.rs` `PlatformWindow::start_file_drag_out`, no drag by default;
+  `src/window.rs` `Window::start_file_drag_out`): starts the system's drag and keeps the app's
+  own drag aside, so it comes back when the system's drag returns over the window.
+- Shared video frames on Linux and FreeBSD (`src/elements/surface.rs` `SurfaceSource::SharedFrames`,
+  `SharedFrames`, `FrameSource`, `Nv12Frame`, `YCbCrMatrix`, and `surface` there too;
+  `src/scene.rs` `PaintSurface::frames`; `src/window.rs` `Window::paint_shared_frames`): the
+  `surface` element draws the current frame of a ring of NV12 pictures another process shares,
+  fitted like an image. The renderer reads it through `FrameSource::read` when it draws, not when
+  the scene is painted, so as with `SharedTexture` a new frame costs `Window::request_present`,
+  not a render of the views; a frame's serial says whether it is new. gpui-pre-wgpu draws it (see
+  there). Arke plays Quick Look's videos on Linux with it (#37); Windows and macOS are unchanged.
+- `src/window.rs` `Window::dispatch_event`: a file drag from another program entering, moving
+  over or dropping on the window sets the last input to the mouse. Such a drag sends no mouse
+  moves of the window's own, so after a key press the keyboard stayed the last input, under which
+  no hitbox counts as hovered, and a drop right after typing landed nowhere.
 
 The `examples`, `tests` and `benches` folders and their
 `Cargo.toml` entries are left out. Offered upstream; drop this copy once a gpui-pre has it.

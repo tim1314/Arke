@@ -68,7 +68,7 @@ Ground rules for the code:
 - "Report a problem" passes the log through `arke_core::scrub`, which hides the profile folder,
   account, computer and server names. Still never log passwords or file contents.
 - Tests must not touch real user files; use `FakeFs` or a temp directory made with the `tempfile` crate (`tempfile::tempdir()`, deleted on drop, also when a test panics), not a name of your own under `%TEMP%`.
-- Files under `%APPDATA%\Arke` and `%LOCALAPPDATA%\Arke` are located only through `crates/platform/src/paths.rs`.
+- Files under `%APPDATA%\Arke` and `%LOCALAPPDATA%\Arke` (and their XDG counterparts) are located only through `crates/platform/src/paths.rs`.
 - Calls into the operating system go in `crates/platform` (arke-platform), one module per system
   (`windows` so far). It never depends on arke-app or GPUI: what it needs of the app (settings,
   translated words, the version) is passed in, and the text users see for its errors is the app's

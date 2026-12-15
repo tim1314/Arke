@@ -603,6 +603,7 @@ fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) 
 /// its minimum and the window buttons stay at the end. With the navigation group there too, what
 /// the row can't hold goes into that list.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_in_title(cx, 720., NavPlace::SidebarTop);
     open_tabs(&ws, cx, 7);
@@ -680,6 +681,7 @@ fn the_empty_title_bar_is_left_to_the_system(cx: &mut TestAppContext) {
 /// The switch between the path and the search is said, and the search box is read as where it
 /// searches.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn screen_readers_hear_the_switch(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
     screen::connect(cx);
@@ -746,12 +748,14 @@ fn the_plus_follows_the_new_tab_setting(cx: &mut TestAppContext) {
 /// #873: a pinned tab is drawn narrow, so hovering it shows a tooltip, and a screen reader reads
 /// its full title and that it is pinned. Checked on the strip in its own row and in the title bar.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_pinned_tab_shows_its_full_name_on_hover_in_its_own_row(cx: &mut TestAppContext) {
     pinned_tab_names(cx, TabStripPlace::OwnRow);
 }
 
 /// [`a_pinned_tab_shows_its_full_name_on_hover_in_its_own_row`], with the strip in the title bar.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_pinned_tab_shows_its_full_name_on_hover_in_the_title_bar(cx: &mut TestAppContext) {
     pinned_tab_names(cx, TabStripPlace::TitleBar);
 }

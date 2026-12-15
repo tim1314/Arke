@@ -140,6 +140,25 @@ pub fn route_argument(arg: &str) -> Route {
     Route::Arke(Target::Folder(PathBuf::from(parsing)))
 }
 
+/// What `arke <uri>` does with a URI a Linux desktop hands its file manager (GIO's names for
+/// places, through the desktop entry's `%U`) that Arke shows itself: `trash:` is the Recycle Bin
+/// page, and a server Arke connects to (`sftp://`, `ssh://`, WebDAV's `dav://`, `davs://`) is
+/// opened as a remote folder. `None` for anything else (`file://` is a path before it gets here;
+/// `smb://`, `network:///`, `http://` and the like go to [`route_argument`]).
+pub fn route_desktop_uri(arg: &str) -> Option<Route> {
+    let arg = arg.trim();
+    let (scheme, _) = arg.split_once(':')?;
+    match scheme.to_ascii_lowercase().as_str() {
+        "trash" => Some(Route::Arke(Target::RecycleBin)),
+        // A URI's `%20`s decoded, in Arke's own spelling.
+        "sftp" | "ssh" | "dav" | "davs" | "webdav" | "webdavs" => {
+            crate::remote::RemoteUrl::parse_input(arg)
+                .map(|url| Route::Arke(Target::Folder(PathBuf::from(url.to_string()))))
+        }
+        _ => None,
+    }
+}
+
 /// The server's name in a bare `\\server` (or `\\server\`); `None` for anything else, device paths
 /// (`\\?\`, `\\.\`) included.
 fn bare_server(name: &str) -> Option<&str> {
@@ -238,7 +257,11 @@ pub fn parse_explorer_args(args: &str) -> Option<ExplorerLaunch> {
             }
         }
     }
-    let location = explorer_location(&object?)?;
+    let object = object?;
+    // A `file:` URI is read only after `/select,`: that is what programs hand over, and what the
+    // window watcher can't recover (it opens the folder but doesn't know the item).
+    let uri_path = if select { file_uri_path(&object) } else { None };
+    let location = explorer_location(uri_path.as_deref().unwrap_or(&object))?;
     if !select {
         return Some(ExplorerLaunch {
             location,
@@ -262,6 +285,60 @@ pub fn parse_explorer_args(args: &str) -> Option<ExplorerLaunch> {
         location: parent,
         select: Some(name.to_owned()),
     })
+}
+
+/// The path a `file:` URI names, spelled the way Explorer reads it (`file:///D:/a%20b` is
+/// `D:\a b`, `file://nas/share/x` is `\\nas\share\x`). Explorer accepts these as objects, so the
+/// launch is understood the same way as for a plain path. `None` when `object` is not a `file:` URI
+/// or is not one whose path is certain: a query or fragment, bad percent escapes, bytes that are not
+/// UTF-8, control characters.
+fn file_uri_path(object: &str) -> Option<String> {
+    let scheme = object.get(..5)?;
+    if !scheme.eq_ignore_ascii_case("file:") {
+        return None;
+    }
+    let rest = object[5..].strip_prefix("//")?;
+    if rest.contains(['?', '#']) {
+        return None;
+    }
+    // `file:///D:/x` has an empty host; `file://nas/share/x` names the server.
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    // Separators are turned before decoding, so an encoded `%2F` stays a `/` that
+    // `explorer_location` refuses.
+    let path = percent_decode(&path.replace('/', "\\"))?;
+    if path.chars().any(char::is_control) {
+        return None;
+    }
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+        // `\D:\x`: the slash before the drive letter goes.
+        return Some(path.strip_prefix('\\').unwrap_or(&path).to_owned());
+    }
+    Some(format!(r"\\{}{path}", percent_decode(host)?))
+}
+
+/// Decodes `%XX` escapes as UTF-8. `None` for a stray `%` or bytes that are not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    if !text.contains('%') {
+        return Some(text.to_owned());
+    }
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = text.get(i + 1..i + 3)?;
+            // `from_str_radix` would take `+1`.
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Splits at commas and whitespace outside quotes; quotes are dropped, empty tokens skipped.
@@ -767,9 +844,46 @@ pub fn target_key(target: &Target) -> String {
 mod tests {
     use super::*;
 
+    /// The desktop's URIs for places Arke shows open there; the rest are left to the other rules.
+    #[test]
+    fn desktop_uris_of_arke_s_places_open_in_arke() {
+        assert_eq!(
+            route_desktop_uri("trash:///"),
+            Some(Route::Arke(Target::RecycleBin))
+        );
+        assert_eq!(
+            route_desktop_uri("TRASH:"),
+            Some(Route::Arke(Target::RecycleBin))
+        );
+        assert_eq!(
+            route_desktop_uri("sftp://me@nas:2222/srv/My%20Docs/"),
+            Some(Route::Arke(Target::Folder(PathBuf::from(
+                "sftp://me@nas:2222/srv/My Docs"
+            ))))
+        );
+        assert_eq!(
+            route_desktop_uri("davs://cloud.example.com/remote.php/dav"),
+            Some(Route::Arke(Target::Folder(PathBuf::from(
+                "https://cloud.example.com/remote.php/dav"
+            ))))
+        );
+        for other in [
+            "smb://server/share",
+            "network:///",
+            "https://example.com",
+            "mtp://Pixel/",
+            "sftp://",
+            "/home/me",
+            "notes",
+        ] {
+            assert_eq!(route_desktop_uri(other), None, "{other}");
+        }
+    }
+
     /// #470: a drive handed to File Explorer covers its root and every folder on it, not other
     /// drives; each request keeps it handed over, and it lapses after [`HANDOFF_TTL`] without one.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn a_drive_handed_to_explorer_covers_its_folders_while_used() {
         let mut handoff = DriveHandoff::default();
         let t0 = Instant::now();
@@ -1008,6 +1122,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn test_root_filter_limits_what_is_taken() {
         let root = Path::new(r"C:\Temp\arke-test");
         let inside = Target::Folder(PathBuf::from(r"C:\Temp\arke-test\sub"));
@@ -1022,6 +1137,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn selected_names_keep_items_of_the_folder() {
         let items = vec![
             r"C:\t\a.txt".to_string(),
@@ -1039,6 +1155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn bypass_is_used_once_and_expires() {
         let t0 = Instant::now();
         let mut bypass = Bypass::default();
@@ -1151,6 +1268,65 @@ mod tests {
             None
         );
         assert_eq!(parse_explorer_args("/select"), None);
+    }
+
+    /// #1255: a program hands over a `file:` URI after `/select,`.
+    #[test]
+    fn parses_select_with_a_file_uri() {
+        assert_eq!(
+            parse_explorer_args("/select,file:///D:/dir/x.txt"),
+            launch(r"D:\dir", Some("x.txt"))
+        );
+        assert_eq!(
+            parse_explorer_args("/select,file:///D:/%E5%A0%B1%E5%91%8A/%E6%AA%94%E6%A1%88.txt"),
+            launch(r"D:\報告", Some("檔案.txt")),
+            "non-ASCII names"
+        );
+        assert_eq!(
+            parse_explorer_args("/select,file:///D:/a%20b/x%2Cy%3Dz.txt"),
+            launch(r"D:\a b", Some("x,y=z.txt")),
+            "an encoded comma and equals sign stay in the name"
+        );
+        assert_eq!(
+            parse_explorer_args(r#"/select,"file:///D:/a%2Cb/c.txt""#),
+            launch(r"D:\a,b", Some("c.txt"))
+        );
+        assert_eq!(
+            parse_explorer_args("/SELECT,FILE:///D:/x.txt"),
+            launch(r"D:\", Some("x.txt"))
+        );
+        assert_eq!(
+            parse_explorer_args("/select,file://nas/share/a%20b.txt"),
+            launch(r"\\nas\share", Some("a b.txt"))
+        );
+        assert_eq!(
+            parse_explorer_args("/select,file://localhost/D:/x.txt"),
+            launch(r"D:\", Some("x.txt"))
+        );
+        // Plain paths are read as before.
+        assert_eq!(
+            parse_explorer_args(r"/select,D:\a b\x,y.txt"),
+            None,
+            "an unquoted space still splits"
+        );
+        assert_eq!(
+            parse_explorer_args(r#"/select,"D:\a b\報告 100%.txt""#),
+            launch(r"D:\a b", Some("報告 100%.txt")),
+            "a percent sign in a plain path is not an escape"
+        );
+        // Not certain: left to the watcher.
+        for bad in [
+            "/select,file:///D:/a%2Fb.txt",
+            "/select,file:///D:/a%ZZ.txt",
+            "/select,file:///D:/%FF.txt",
+            "/select,file:///D:/x.txt#top",
+            "/select,file:///D:/x.txt?a=1",
+            "/select,file:///D:/..%2F..",
+            "/select,file:///x.txt",
+            "/select,file:D:/x.txt",
+        ] {
+            assert_eq!(parse_explorer_args(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -1400,6 +1576,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn a_target_goes_back_once_per_give_back() {
         let mut back = GivenBack::default();
         assert!(!back.take(&Target::RecycleBin));
@@ -1415,6 +1592,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn launch_target_gives_the_watchers_answer() {
         let disk = |p: &Path| match p.to_str().unwrap_or_default() {
             r"C:\dir" | r"C:\dir\sub" | r"C:\" | r"C:\t.zip\inner" => OnDisk::Folder,
@@ -1506,6 +1684,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn bypass_holds_without_using_up() {
         let t0 = Instant::now();
         let mut bypass = Bypass::default();

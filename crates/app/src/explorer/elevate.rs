@@ -256,6 +256,7 @@ mod tests {
     /// the selected items holding a refused path. Items in use, gone or with a path too long
     /// aren't offered: permission doesn't fix them.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn only_access_denied_is_offered_to_run_as_administrator() {
         let op = copy(
             &[r"C:\s\a.txt", r"C:\s\b", r"C:\s\c.txt"],

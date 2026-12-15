@@ -259,6 +259,8 @@ pub(crate) fn init() {
     // The PDF parser logs every oddity of the files a content search reads.
     if std::env::var_os("RUST_LOG").is_none() {
         builder.filter_module("lopdf", log::LevelFilter::Off);
+        // The session bus client logs each connection's handshake (Linux).
+        builder.filter_module("zbus", log::LevelFilter::Warn);
     }
     // Tests check the file path in a child process of their own.
     let release = !cfg!(debug_assertions) || (cfg!(test) && std::env::var_os(TEST_CHILD).is_some());
@@ -310,22 +312,47 @@ fn install_crash_filter() {
     crate::platform::sys::on_crash(log_crash);
 }
 
+/// Callers of the crashing function written to the log: enough to see which of Arke's own code
+/// led there, through library and system frames.
+const CRASH_FRAMES: usize = 32;
+
 /// Writes what [`crate::platform::sys::on_crash`] reports, after what led up to it.
-fn log_crash(code: u32, address: usize, module: &str) {
+fn log_crash(crash: &crate::platform::sys::Crash<'_>) {
     // What led up to it, before the crash line.
     flush(CRASH_FLUSH);
-    if let Some(path) = LOG_PATH.get()
-        && let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-    {
-        let _ = writeln!(
-            file,
-            "[crash] exception 0x{code:08X} at 0x{address:X} in module {module} (thread {})",
-            std::thread::current().name().unwrap_or("?")
-        );
+    let Some(path) = LOG_PATH.get() else {
+        return;
+    };
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    else {
+        return;
+    };
+    let _ = writeln!(file, "{}", crash_line(crash));
+    // On its own line, after the crash line is in the file: walking a damaged stack can fault.
+    let stack = crash.stack(CRASH_FRAMES);
+    if !stack.is_empty() {
+        let _ = writeln!(file, "[crash] called from {}", stack.join(" < "));
     }
+}
+
+/// `[crash] exception 0x… at 0x… in module …+0x… (thread …)`, with what an access violation
+/// touched (#1356: a wild address there means data was already corrupted).
+fn crash_line(crash: &crate::platform::sys::Crash<'_>) -> String {
+    use std::fmt::Write as _;
+    let mut line = format!(
+        "[crash] exception 0x{:08X} at 0x{:X} in module {} (thread {})",
+        crash.code,
+        crash.address,
+        crash.module,
+        std::thread::current().name().unwrap_or("?")
+    );
+    if let Some((kind, target)) = crash.access {
+        let _ = write!(line, ", {kind} of 0x{target:X}");
+    }
+    line
 }
 
 #[cfg(test)]
@@ -437,7 +464,8 @@ mod tests {
                 "--ignored",
                 "--nocapture",
             ])
-            .env("LOCALAPPDATA", &dir)
+            // The local folder's root: the log goes in Arke's folder under it.
+            .env(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_STATE_HOME" }, &dir)
             .env(TEST_CHILD, "1")
             .env_remove("ARKE_LOG_STDERR")
             .env_remove("RUST_LOG")
@@ -445,7 +473,8 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .status()
             .unwrap();
-        let text = std::fs::read_to_string(dir.join("Arke").join("arke.log")).unwrap_or_default();
+        let text = std::fs::read_to_string(dir.join(crate::paths::APP_DIR).join("arke.log"))
+            .unwrap_or_default();
         assert!(!status.success(), "the child should end with the panic");
         assert!(
             text.contains("before the panic 1999"),

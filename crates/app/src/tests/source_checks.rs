@@ -168,7 +168,7 @@ fn ui_text_comes_from_locales() {
         hardcoded.join("\n")
     );
     let languages: BTreeSet<String> = [
-        "en", "zh-TW", "zh-CN", "ja", "de", "es", "pt-BR", "ru", "fr", "ko",
+        "en", "zh-TW", "zh-CN", "ja", "de", "es", "pt-BR", "ru", "fr", "ko", "th",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -326,6 +326,7 @@ const STAYS_LOCAL: &[&str] = &[
     "explorer/op_view.rs undo_button",
     "explorer/op_view.rs redo_button",
     "explorer/op_view.rs pause_button",
+    "explorer/op_view.rs pause_job_button",
     // Names the › for screen readers and hands it to `chevron`, which draws an IconButton.
     "explorer/path_bar.rs chevron_button",
     // A slide of a presentation, not a control.
@@ -343,6 +344,8 @@ const STAYS_LOCAL: &[&str] = &[
     "page_filter.rs scope_chip",
     // A list of failures in a toast, not a card component.
     "explorer/view/toasts.rs failure_list_card",
+    // Lays a toast's buttons out in a row; each is a components Button (`toast_button`).
+    "explorer/view/toasts.rs toast_buttons",
     // The other pane's button carries that pane's accent edge (signal_line and signal_wash)
     // to say which pane it acts on.
     "explorer/view/context_bar.rs peer_button",
@@ -426,6 +429,30 @@ const WORDS: &[&str] = &[
 ];
 /// What a function that draws returns.
 const ELEMENTS: &[&str] = &["Div", "AnyElement", "IntoElement", "Stateful", "Svg"];
+
+/// Arke only ever asks the system through `RemoteShell`, which sends what isn't on a server on to
+/// the system's own `Shell`. A function it leaves out answers with the trait's default there,
+/// silently: no thumbnail was ever asked of OneDrive in 0.13.0 (#1626), while the system's own
+/// answered in every test of it. So it has every one, also those the default would do for.
+#[test]
+fn the_remote_shell_passes_everything_on() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let functions = |file: &str, start: &str| -> std::collections::BTreeSet<String> {
+        let source = std::fs::read_to_string(src.join(file)).unwrap();
+        let body = source.split_once(start).expect(start).1;
+        // Up to the closing brace of the trait or `impl`, the first one at the margin.
+        let body = body.lines().take_while(|line| *line != "}");
+        body.filter_map(|line| line.strip_prefix("    fn "))
+            .filter_map(|rest| rest.split(['(', '<']).next())
+            .map(str::to_owned)
+            .collect()
+    };
+    let all = functions("shell.rs", "pub(crate) trait Shell:");
+    let sent = functions("remote_shell.rs", "impl Shell for RemoteShell {");
+    assert!(all.len() > 100, "found only {} functions", all.len());
+    let missing: Vec<&String> = all.difference(&sent).collect();
+    assert!(missing.is_empty(), "RemoteShell leaves out {missing:?}");
+}
 
 /// Controls come from `arke_ui::components` (`docs/design.md`): a function in the app named like
 /// a control (`...button`, `...toggle`, `...switch`, `...checkbox`, `...card`, `...chip`,
@@ -704,6 +731,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "explorer/columns.rs NEXT_LISTING",
         "id counter; never drawn",
     ),
+    (
+        "explorer/copying.rs NEWEST",
+        "which copy is on the clipboard, so a later one isn't overwritten; never drawn",
+    ),
+    ("explorer/copying.rs NEXT", "id counter; never drawn"),
     ("explorer/dnd.rs DRAG_ID", "id counter; never drawn"),
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
     ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
@@ -736,6 +768,16 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the toolbar row being drawn, filled and read within one draw",
     ),
     ("external.rs NEXT", "id counter for list files; never drawn"),
+    (
+        "locked_drives.rs LOCKED",
+        "drawn as the lock on drive icons; every change is followed by cx.notify() \
+         (LockedDrivesChanged, DriveLocked, DriveUnlocked)",
+    ),
+    (
+        "net_space.rs SLOW",
+        "network drives whose free-space read is still running, so it isn't started twice; \
+         never drawn (the spaces reach the sidebar through the pane's events)",
+    ),
     (
         "layout/marks.rs MARKS",
         "where the layout editor's items were drawn, set only while it is open; a change \
@@ -776,6 +818,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "known folders for ranking, read once",
     ),
     (
+        "global_search.rs FROM_CONFIG",
+        "whether this is NixOS, read once; doesn't change while Arke runs",
+    ),
+    (
         "global_search.rs LOCAL_SERVICE",
         "index handle for background searches; views draw the GlobalSearch store",
     ),
@@ -796,12 +842,34 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "images and PDFs Windows makes the thumbnail of; the failed load that adds one redraws",
     ),
     (
+        "media/cloud.rs NONE_UNTIL",
+        "online-only files with no cloud thumbnail; the failed load that adds one redraws",
+    ),
+    (
+        "media/cloud.rs LONGEST",
+        "the longest wait logged so far; never drawn",
+    ),
+    (
+        "explorer/menu/side.rs KEPT",
+        "each distinct shortcut text kept once for the menu rows; it only grows, and a menu reads \
+         it as it is built",
+    ),
+    (
+        "thumb_host.rs CLOUD_STATE",
+        "the host process for online-only files; pictures reach the views through the media store",
+    ),
+    (
         "media.rs PER_FILE_ICONS",
         "icon lookup cache; an answer calls the probe's `changed`, which redraws",
     ),
     (
         "media.rs PROBE",
         "the icon probe thread's queue; never drawn",
+    ),
+    (
+        "media.rs PREVIEW_IMAGES",
+        "which decoded images are a photo's EXIF preview; changes with the media store's images, \
+         whose events redraw the views that draw them",
     ),
     (
         "layout.rs ORDERS",
@@ -829,10 +897,79 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "file operation queues; views draw the OpCenter global",
     ),
     (
+        "platform/linux/clipboard.rs JOBS",
+        "the clipboard's channel to the UI thread; set once, never drawn",
+    ),
+    (
+        "platform/linux/clipboard.rs LOOK_ASKED",
+        "a look at the clipboard is queued; never drawn",
+    ),
+    (
+        "platform/linux/clipboard.rs SNAPSHOT",
+        "what the clipboard offers, for Paste rows; a change refreshes the windows \
+         (`platform/linux/clipboard.rs`)",
+    ),
+    (
+        "platform/linux/clipboard.rs UI_THREAD",
+        "the UI thread's id; set once, never drawn",
+    ),
+    (
+        "platform/linux/icons.rs MENU_ICON_PX",
+        "the size More options' icons are made at, read when they are made; never drawn",
+    ),
+    (
+        "platform/linux/instance.rs ACTIVATION_TOKEN",
+        "the token of the request being served, handed to GPUI; never drawn",
+    ),
+    (
+        "platform/linux/shell.rs ACTIONS",
+        "other file managers' actions, read when a menu is built; never drawn",
+    ),
+    (
+        "platform/linux/shell.rs NEXT_SESSION",
+        "id counter; never drawn",
+    ),
+    (
+        "platform/linux/shell.rs SESSIONS",
+        "what More options' rows start; never drawn",
+    ),
+    (
+        "platform/linux/shell.rs STARTED",
+        "start-once guard; never drawn",
+    ),
+    (
+        "platform/linux/sys.rs HANDLER",
+        "the crash handler, set once at start; never drawn",
+    ),
+    (
+        "platform/linux/sys.rs POINTS",
+        "the mount table a drag compares volumes by, read again every two seconds; never drawn",
+    ),
+    (
+        "platform/linux/sys.rs READING",
+        "a read of the desktop's settings is under way; never drawn",
+    ),
+    (
+        "platform/linux/sys.rs READ",
+        "the desktop's fonts were read once; never drawn",
+    ),
+    (
+        "platform/linux/takeover.rs LAST_CALL",
+        "idle timer of an Arke that only passes calls on; never drawn",
+    ),
+    (
+        "platform/linux/takeover.rs OWN_NAME",
+        "the channel to the thread that holds the bus name; set once, never drawn",
+    ),
+    (
         "platform/windows.rs IDENTITY",
         "the taskbar identity, read once",
     ),
     ("platform/windows.rs LAST", "log-once guard; never drawn"),
+    (
+        "platform/windows.rs ROOTS",
+        "OneDrive's sync roots for the thumbnail thread, read again every five minutes; never drawn",
+    ),
     ("platform/windows.rs LOGGED", "log-once guard; never drawn"),
     (
         "platform/windows.rs UNELEVATED",
@@ -1011,6 +1148,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "shell helper process: what open menus were read from; never drawn",
     ),
     (
+        "texts.rs LINUX",
+        "which keys have a Linux wording, worked out once; never changes",
+    ),
+    (
         "texts.rs PLACES",
         "where each text is, unpacked once; never changes",
     ),
@@ -1031,6 +1172,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "thumbnail helper process handle; never drawn",
     ),
     ("update.rs FOUND", "how Arke was installed, read once"),
+    (
+        "update.rs MISSING",
+        "whether a package install has Arke's repository, read once",
+    ),
     (
         "update.rs JUST_UPDATED",
         "this process is the new version; read at startup",
@@ -1068,12 +1213,22 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "video helper process: retry back-off; never drawn",
     ),
     (
+        "video_host.rs INSTALLED",
+        "whether Linux's video host program is installed, read once; never drawn (Quick Look \
+         asks when it opens a video)",
+    ),
+    (
         "video_host.rs NEXT_SESSION",
         "video helper process: id counter; never drawn",
     ),
     (
         "video_host.rs SPARE",
         "video helper process handle; never drawn",
+    ),
+    (
+        "video_host.rs UNAVAILABLE",
+        "a video host found GStreamer missing; never drawn (Quick Look asks when it opens a \
+         video)",
     ),
     (
         "workspace/requests.rs EARLY_MARKS",
@@ -1122,6 +1277,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "workspace/settings_panel/search.rs REVEAL",
         "set by the Settings page's own handlers, which notify it",
+    ),
+    (
+        "workspace/grain.rs TILE_CACHE",
+        "the frame's grain tile for the frame color drawn; the color comes from the theme, which \
+         redraws the window, and the tile is only made again for it",
     ),
     ("workspace/tabdrag.rs NEXT", "id counter; never drawn"),
     (
@@ -1173,6 +1333,15 @@ fn shared_state_is_listed() {
 /// refreshed anyway. Keys are `path Type`.
 const NOT_DRAWN: &[(&str, &str)] = &[
     (
+        "file_icons.rs Drawn",
+        "type icons already drawn, filled in as a view draws; the same look always gives the \
+         same picture",
+    ),
+    (
+        "quick_access.rs DefaultFolders",
+        "set as the places are read and read by the Favorites heading's menu as it opens",
+    ),
+    (
         "finish_first.rs Waiting",
         "a quit waiting for file operations; nothing draws from it",
     ),
@@ -1183,6 +1352,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
     (
         "open_request.rs RecentRequests",
         "counts open requests that keep coming back (#913); nothing draws from it",
+    ),
+    (
+        "explorer/copying.rs Copying",
+        "copies on their way to the clipboard and the pastes waiting for them; nothing draws \
+         from it",
     ),
     (
         "explorer/dnd.rs RecycledDragStart",
@@ -1624,6 +1798,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/explorer/view/context_bar.rs row_debug_for_test", DRAWN),
     ("app/home.rs card_drag_for_test", MOTION),
     ("app/net_dialog.rs remote_url_for_test", INSIDE),
+    ("app/op_center.rs notified_for_test", OUTSIDE),
     ("app/properties.rs cancel_for_test", INSIDE),
     ("app/properties.rs columns_for_test", DRAWN),
     ("app/properties.rs height_for_test", DRAWN),
@@ -1794,6 +1969,12 @@ const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
         "follow_settings.rs",
         2,
         "the language, and Windows' names for file types: every text drawn can change",
+    ),
+    (
+        "platform/linux/clipboard.rs",
+        1,
+        "another program's copy: GPUI tells no one, so a changed clipboard redraws the Paste rows \
+         of every window (SNAPSHOT, listed in SHARED_STATE)",
     ),
     (
         "workspace/pindrop.rs",

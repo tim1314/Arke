@@ -399,6 +399,25 @@ pub fn jpeg_candidates(head: &[u8]) -> Vec<(u64, u64)> {
     out
 }
 
+/// The small JPEG a photo's EXIF block carries as its thumbnail (IFD1's `JPEGInterchangeFormat`
+/// and its length, about 160 px on its long side from cameras and phones), as bytes of `raw` (the
+/// block, its `Exif\0\0` prefix skipped or not). Only the directory after IFD0 is looked at, as
+/// EXIF has it. `None` when there is none, or its place lies outside `raw` (a damaged block, or
+/// one cut short) or doesn't start like a JPEG.
+pub fn preview_jpeg(raw: &[u8]) -> Option<&[u8]> {
+    let tiff = Tiff::open(raw)?;
+    let ifd1 = tiff.next_ifd(tiff.first_ifd()?)?;
+    let fields = tiff.ifd(ifd1);
+    let value = |tag: u16| {
+        find(&fields, tag)
+            .and_then(|f| tiff.short(f))
+            .and_then(|v| usize::try_from(v).ok())
+    };
+    let (at, len) = (value(JPEG_OFFSET)?, value(JPEG_LENGTH)?);
+    let jpeg = tiff.data.get(at..at.checked_add(len)?)?;
+    jpeg.starts_with(&[0xFF, 0xD8]).then_some(jpeg)
+}
+
 /// "2026:05:01 13:22:10" -> "2026-05-01 13:22"
 fn format_date(raw: &str) -> String {
     let mut out = raw.to_owned();
@@ -553,6 +572,72 @@ mod tests {
         assert!(Tiff::open(b"IIRO\x08\0\0\0").is_some());
         assert!(Tiff::open(b"IIU\0\x08\0\0\0").is_some());
         assert!(jpeg_candidates(b"nothing").is_empty());
+    }
+
+    /// A TIFF block (with the `Exif\0\0` prefix) whose IFD0 holds one orientation field and whose
+    /// IFD1 says the preview is `len` bytes at `at`, followed by `preview`.
+    fn with_preview(little: bool, at: u32, len: u32, preview: &[u8]) -> Vec<u8> {
+        let u16b = |v: u16| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        let u32b = |v: u32| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        let mut w = b"Exif\0\0".to_vec();
+        w.extend_from_slice(if little { b"II*\0" } else { b"MM\0*" });
+        w.extend_from_slice(&u32b(8));
+        // IFD0 at 8: one field, then IFD1 at 8 + 2 + 12 + 4 = 26.
+        w.extend_from_slice(&u16b(1));
+        w.extend_from_slice(&u16b(ORIENTATION));
+        w.extend_from_slice(&u16b(3));
+        w.extend_from_slice(&u32b(1));
+        w.extend_from_slice(&u16b(6));
+        w.extend_from_slice(&[0, 0]);
+        w.extend_from_slice(&u32b(26));
+        // IFD1: the JPEG's offset and length, as LONGs; the data follows at 26 + 2 + 24 + 4 = 56.
+        w.extend_from_slice(&u16b(2));
+        for (tag, value) in [(JPEG_OFFSET, at), (JPEG_LENGTH, len)] {
+            w.extend_from_slice(&u16b(tag));
+            w.extend_from_slice(&u16b(4));
+            w.extend_from_slice(&u32b(1));
+            w.extend_from_slice(&u32b(value));
+        }
+        w.extend_from_slice(&u32b(0));
+        w.extend_from_slice(preview);
+        w
+    }
+
+    /// IFD1's JPEG is found in either byte order, and nothing past the block is taken.
+    #[test]
+    fn the_preview_in_ifd1_is_found() {
+        let preview = [0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9];
+        for little in [true, false] {
+            let block = with_preview(little, 56, 7, &preview);
+            assert_eq!(preview_jpeg(&block), Some(&preview[..]), "little: {little}");
+            assert_eq!(summary(&block).unwrap().orientation, Some(6));
+            // Longer than the block, past its end, or not a JPEG: none.
+            assert_eq!(preview_jpeg(&with_preview(little, 56, 8, &preview)), None);
+            assert_eq!(
+                preview_jpeg(&with_preview(little, u32::MAX, 7, &preview)),
+                None
+            );
+            assert_eq!(preview_jpeg(&with_preview(little, 57, 6, &preview)), None);
+            // Cut anywhere: none, and no panic.
+            for end in 0..block.len() {
+                assert_eq!(preview_jpeg(&block[..end]), None, "cut at {end}");
+            }
+        }
+        // No IFD1 at all.
+        assert_eq!(preview_jpeg(&sample()), None);
+        assert_eq!(preview_jpeg(b"not a tiff"), None);
     }
 
     #[test]

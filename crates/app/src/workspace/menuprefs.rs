@@ -243,6 +243,14 @@ pub(crate) struct MenuPref {
     note: Option<&'static str>,
 }
 
+/// The locale key of the menu's row that shows an item in the system's file manager, as
+/// `explorer::menu::reveal_in_file_manager_label` picks it: File Explorer's name on Windows.
+const REVEAL: &str = if cfg!(target_os = "linux") {
+    "menu.reveal_in_file_manager"
+} else {
+    "menu.reveal_in_explorer"
+};
+
 /// The entries, in the built-in order (`menu_order::DEFAULT`).
 pub(crate) const MENU_PREFS: &[MenuPref] = &[
     MenuPref {
@@ -368,7 +376,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         key: "reveal",
         switch_id: Some("menu-pref-reveal"),
         icon: Icon::Explorer,
-        label: &["menu.reveal_in_explorer"],
+        label: &[REVEAL],
         note: None,
     },
     MenuPref {
@@ -1028,7 +1036,7 @@ fn preview_rows(s: &Settings) -> Vec<Option<PreviewRow>> {
         row("shelf", Icon::Shelf, "menu.add_to_shelf"),
         row("copy_path", Icon::CopyPath, "menu.copy_path"),
         row("relative_path", Icon::CopyPath, "menu.copy_relative_path"),
-        row("reveal", Icon::Explorer, "menu.reveal_in_explorer"),
+        row("reveal", Icon::Explorer, REVEAL),
         row("properties", Icon::Info, "menu.properties"),
         None,
         Some(PreviewRow {
@@ -1184,18 +1192,20 @@ mod tests {
     use crate::menu_order::{CORE, DEFAULT};
 
     /// Every language in the locale file.
-    const LOCALES: [&str; 10] = [
-        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko",
+    const LOCALES: [&str; 11] = [
+        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko", "th",
     ];
 
     /// Each row of the list is made of labels the real menu builds with the same keys, so the
     /// list and the menu can't drift apart (#655), and reads as them in every language.
     #[test]
     fn rows_are_named_as_the_menu_names_them() {
-        // The menu's rows, and its "Open with" submenu's row (#821).
+        // The menu's rows, its "Open with" submenu's row (#821), and the rows named in each
+        // system's words (`menu.rs`: File Explorer or the file manager).
         let menu = [
             include_str!("../explorer/menu/build.rs"),
             include_str!("../explorer/menu/open_with.rs"),
+            include_str!("../explorer/menu.rs"),
         ]
         .concat();
         for pref in super::MENU_PREFS {

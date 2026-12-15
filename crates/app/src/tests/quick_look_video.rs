@@ -95,6 +95,7 @@ fn opening_a_video_shows_the_player(cx: &mut TestAppContext) {
 /// K pauses and plays again (Space still closes Quick Look); Right and Left seek by 5 seconds and
 /// stay on the item; the play button does what K does.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn player_keys_send_commands(cx: &mut TestAppContext) {
     let (view, shell, cx) = look_at_videos(cx, &["trip.mp4", "walk.mp4"]);
     playing(cx, &view, &shell, 1);
@@ -223,6 +224,7 @@ fn a_host_error_falls_back_to_the_poster(cx: &mut TestAppContext) {
 /// Moving to another item closes the video in the host and plays the next one; an item that
 /// isn't a video plays nothing.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn switching_items_closes_the_video(cx: &mut TestAppContext) {
     let (view, shell, cx) = look_at_videos(cx, &["a.mp4", "b.mkv"]);
     playing(cx, &view, &shell, 1);
@@ -246,9 +248,72 @@ fn switching_items_closes_the_video(cx: &mut TestAppContext) {
     assert!(commands_of(&shell, 3).is_empty(), "no third session");
 }
 
+/// The volume and mute a video was left at are kept in the settings, and the next one starts with
+/// what they hold, as after a restart (#1482).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_volume_is_kept_for_the_next_video(cx: &mut TestAppContext) {
+    use crate::settings::SettingsStore;
+    let (view, shell, cx) = look_at_videos(cx, &["a.mp4", "b.mkv", "c.mp4"]);
+    playing(cx, &view, &shell, 1);
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            (settings.video_volume, settings.video_muted)
+        })
+    };
+    assert_eq!(saved(cx), (100, false));
+
+    // The slider shows with the pointer on the sound button.
+    let button = cx.debug_bounds("ql-video-mute").unwrap().center();
+    cx.simulate_mouse_move(button, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let slider = cx.debug_bounds("ql-video-volume").expect("the slider");
+    cx.simulate_click(
+        gpui::point(slider.left() + slider.size.width / 4., slider.center().y),
+        gpui::Modifiers::none(),
+    );
+    // At once for the next video, and in the settings a moment later.
+    cx.simulate_keystrokes("down");
+    playing(cx, &view, &shell, 2);
+    let level = |commands: &[Command]| {
+        commands.iter().find_map(|c| match c {
+            Command::Volume { level } => Some((level * 100.).round() as u8),
+            _ => None,
+        })
+    };
+    let quiet = level(&commands_of(&shell, 2)).expect("the second video starts quieter");
+    assert!((15..=35).contains(&quiet), "{quiet}");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(saved(cx), (quiet, false));
+
+    // What another window, or an earlier run, left in the settings.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.video_volume = 60;
+                    st.video_muted = true;
+                },
+                cx,
+            );
+        });
+    });
+    cx.simulate_keystrokes("down");
+    playing(cx, &view, &shell, 3);
+    let third = commands_of(&shell, 3);
+    assert_eq!(level(&third), Some(60));
+    let at = |command: &Command| third.iter().position(|c| c == command);
+    assert!(at(&Command::Mute { muted: true }) < at(&Command::Play));
+    assert!(at(&Command::Mute { muted: true }).is_some());
+}
+
 /// A `.ts` file is TypeScript or a recording (MPEG transport stream, D703): Quick Look shows the
 /// source as text and plays the recording, told apart by their first bytes.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_ts_recording_plays_and_typescript_reads(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let mut stream = vec![0xff; 4 * 188];

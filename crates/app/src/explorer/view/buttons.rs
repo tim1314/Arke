@@ -8,6 +8,7 @@ use gpui::{App, ClickEvent, SharedString, Window, WindowControlArea, div, prelud
 use super::super::toolbar::ToolbarStop as _;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
@@ -99,8 +100,8 @@ fn ghost_button_inked(
 }
 
 /// Window buttons styled like the other icon buttons (rounded, same stroke), not imitating Windows.
-/// Clicks are still handled by the system (`WindowControlArea`), so maximize gets the Windows 11
-/// snap layouts menu. Maximized, they also take the screen edge above them and Close the corner
+/// On Windows clicks are still handled by the system (`WindowControlArea`), so maximize gets the
+/// Windows 11 snap layouts menu; elsewhere `chrome::ChromeExt::caption_area` handles them. Maximized, they also take the screen edge above them and Close the corner
 /// (`caption.rs`).
 pub(crate) fn caption_buttons(window: &Window) -> impl IntoElement {
     caption_group(window).pl(theme::s_8())
@@ -138,7 +139,7 @@ pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
             .items_center()
             .justify_center()
             .rounded(theme::r_8())
-            .window_control_area(area)
+            .caption_area(area)
             .when(!close, |d| d.hover(|s| s.bg(theme::wash_strong())))
             .when(close, |d| d.hover(|s| s.bg(theme::danger())))
             .child(crate::caption::edge_hit(area, close, gap))

@@ -1279,7 +1279,7 @@ impl Explorer {
             return None;
         }
         let view = self.view()?;
-        let row_h = self.row_height();
+        let row_h = self.laid_out_row_height();
         if row_h <= px(0.) {
             return None;
         }
@@ -1319,7 +1319,7 @@ impl Explorer {
                 |_| Some(anchor.index),
             );
         let Some(ix) = ix else { return };
-        let item_top = self.row_height() * self.display_row(ix) as f32;
+        let item_top = self.laid_out_row_height() * self.display_row(ix) as f32;
         let top = (item_top - anchor.offset).max(px(0.));
         let state = self.scroll.0.borrow();
         let x = state.base_handle.offset().x;

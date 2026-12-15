@@ -5,18 +5,24 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
+#[cfg(not(target_os = "linux"))]
 use std::sync::Arc;
+#[cfg(not(target_os = "linux"))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arke_core::journal::{Cursor, Journal, JournalCallback};
 use arke_core::net::{NetProbe, Reach};
+#[cfg(not(target_os = "linux"))]
 use arke_remote::RemoteResult;
+#[cfg(not(target_os = "linux"))]
 use arke_remote::mtp::{Device, NoDevices, Object, Portable};
 
 use super::VirtualDrop;
+#[cfg(not(target_os = "linux"))]
 use crate::instance::{Asked, Quit, Reply, Request, SendOutcome};
-use crate::platform::error::PlatformError;
-use crate::platform::{DriveEvent, DropEffect};
+use crate::platform::DropEffect;
+#[cfg(not(target_os = "linux"))]
+use crate::platform::{DriveEvent, error::PlatformError};
 use crate::shell::{ShellError, WindowRef};
 
 // ─── The current user, the whole-computer search service and remote places
@@ -28,9 +34,11 @@ pub(crate) fn current_user_sid() -> Option<String> {
 
 /// The search service's journal of the drives' changes and file tables: there is no service
 /// here, so no drive has a position, and following or listing one is unsupported.
+#[cfg(not(target_os = "linux"))] // Ported: `arke_indexd::client`.
 #[derive(Default)]
 pub(crate) struct SearchServiceJournal;
 
+#[cfg(not(target_os = "linux"))]
 impl SearchServiceJournal {
     /// The service's journal (there is none to connect to).
     pub(crate) fn new() -> Self {
@@ -38,6 +46,7 @@ impl SearchServiceJournal {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Journal for SearchServiceJournal {
     fn cursor(&self, _root: &Path) -> Option<Cursor> {
         None
@@ -54,17 +63,26 @@ impl Journal for SearchServiceJournal {
 }
 
 /// Whether the search service is installed: there is none here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_installed() -> bool {
     false
 }
 
 /// The installed search service's version: none here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_version() -> Option<String> {
     None
 }
 
 /// Whose profile folders the search service lists without contents: no service here.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn search_service_profiles() -> Option<arke_core::dirsize::Profiles> {
+    None
+}
+
+/// Who the search service is installed for: no service here.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn search_service_user() -> Option<String> {
     None
 }
 
@@ -72,9 +90,11 @@ pub(crate) fn search_service_profiles() -> Option<arke_core::dirsize::Profiles> 
 pub(crate) use arke_remote::creds::NoSecrets as SystemSecrets;
 
 /// Phones and other portable devices: none are found here.
+#[cfg(not(target_os = "linux"))] // Ported: `arke_platform::linux::gvfs_devices`.
 #[derive(Default)]
 pub(crate) struct SystemPortable;
 
+#[cfg(not(target_os = "linux"))]
 impl SystemPortable {
     /// The devices' backend (none are found).
     pub(crate) fn new() -> Self {
@@ -82,6 +102,7 @@ impl SystemPortable {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Portable for SystemPortable {
     fn devices(&self) -> RemoteResult<Vec<Device>> {
         NoDevices.devices()
@@ -111,16 +132,19 @@ impl Portable for SystemPortable {
 
 /// The UI language: `ARKE_LANG` when set, as on Windows, else English (the system's language
 /// isn't read here).
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn ui_locale() -> String {
     std::env::var("ARKE_LANG").unwrap_or_else(|_| "en".to_owned())
 }
 
 /// The user's locale name: a neutral default, the system's isn't read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn user_locale_name() -> String {
     "en-US".to_owned()
 }
 
 /// The language the system shows its own texts in: not known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn system_display_locale() -> Option<&'static str> {
     None
 }
@@ -138,14 +162,24 @@ pub(crate) fn keyboard_cues_always() -> bool {
 }
 
 /// The double-click time: Windows' default, 500 ms.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn double_click_time() -> Duration {
     Duration::from_millis(500)
 }
 
 /// How long the pointer rests before it counts as hovering: Windows' default, 400 ms.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn mouse_hover_time() -> Duration {
     Duration::from_millis(400)
 }
+
+/// Whether the pointer moves to a dialog's default button: not here.
+pub(crate) fn snap_to_default_button() -> bool {
+    false
+}
+
+/// Puts the pointer at a point on the screen: not here.
+pub(crate) fn move_cursor_to(_x: i32, _y: i32) {}
 
 /// Whether the mouse event being handled came from a finger or a pen: not told here.
 pub(crate) fn pointer_is_touch_or_pen() -> bool {
@@ -154,9 +188,11 @@ pub(crate) fn pointer_is_touch_or_pen() -> bool {
 
 /// Re-reads the system's animation and scrollbar settings: none are read here, the widgets keep
 /// their defaults.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn refresh_ui_settings() {}
 
 /// [`refresh_ui_settings`], and the animation setting applied to GPUI, as on Windows.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn sync_ui_settings(cx: &mut gpui::App) {
     refresh_ui_settings();
     cx.set_reduce_motion(!crate::motion::enabled());
@@ -171,6 +207,7 @@ pub(crate) fn supports_mica() -> bool {
 }
 
 /// The system's accent color: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn system_accent() -> Option<u32> {
     None
 }
@@ -179,6 +216,7 @@ pub(crate) fn system_accent() -> Option<u32> {
 // raised, restored or labelled, and no other program sends them requests
 
 /// Arke's windows front to back: not known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
 pub(crate) fn windows_front_to_back() -> Vec<isize> {
     Vec::new()
 }
@@ -186,7 +224,20 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
 /// Brings `window` to the foreground: left to the system here.
 pub(crate) fn bring_to_front(_window: WindowRef, _also: Option<u32>) {}
 
+/// Whether the window in front is one of Arke's: GPUI's active window says it here.
+pub(crate) const fn owns_foreground() -> bool {
+    true
+}
+
+/// Shows file operations' progress on `window`'s taskbar button: there is no such bar here.
+pub(crate) fn set_taskbar_progress(
+    _window: WindowRef,
+    _progress: crate::platform::types::TaskbarProgress,
+) {
+}
+
 /// Moves `window` to `bounds` on a monitor: left where it is here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
 pub(crate) fn move_window(
     _window: WindowRef,
     _monitor: u64,
@@ -196,6 +247,7 @@ pub(crate) fn move_window(
 }
 
 /// Restores `window` from maximized or minimized: left as it is here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
 pub(crate) fn restore_window(_window: WindowRef) {}
 
 /// Answers requests other programs send to Arke's windows: none arrive here.
@@ -210,15 +262,23 @@ pub(crate) fn label_app_window(_window: WindowRef) {}
 /// Takes Arke's taskbar identity for this process: none here.
 pub(crate) fn take_taskbar_identity() {}
 
+/// What the UI thread is busy with: GPUI's message loop keeps no mark here, so never known (and
+/// the stall log doesn't start).
+pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
+    None
+}
+
 // ─── Process and system
 
 /// Whether background work may run now: nothing here says otherwise.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn background_work_ok() -> bool {
     true
 }
 
 /// The current time, for date filters in global search. The local time zone isn't read here,
 /// so times are UTC.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn clock() -> arke_core::index_query::Clock {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -227,6 +287,7 @@ pub(crate) fn clock() -> arke_core::index_query::Clock {
 }
 
 /// Lowers this thread's I/O priority: left as it is here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn lower_io_priority() {}
 
 /// Opens `target` in the system's file manager: not supported here.
@@ -235,6 +296,7 @@ pub(crate) fn open_in_explorer(_target: &str) -> bool {
 }
 
 /// Runs `exe` as administrator and waits for it: not supported here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn run_elevated(_exe: &Path, _args: &str) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -245,11 +307,13 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
 }
 
 /// Whether the network connection is metered: not known here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn connection_metered() -> bool {
     false
 }
 
 /// Whether the system is shutting down: not told here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn shutting_down() -> bool {
     false
 }
@@ -257,6 +321,7 @@ pub(crate) fn shutting_down() -> bool {
 // ─── Drives: no drive letters here, and nothing is known about the disks
 
 /// Whether the drive at `root` is a spinning disk: not known here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn drive_seeks(_root: &Path) -> bool {
     false
 }
@@ -267,16 +332,31 @@ pub(crate) fn dos_device(_letter: char) -> Option<String> {
 }
 
 /// The fixed drives' roots: no drive letters here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn fixed_drive_roots() -> Vec<PathBuf> {
     Vec::new()
 }
 
 /// The network drives' roots: no drive letters here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn network_drive_roots() -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// Where file systems are mounted: not known here, so no folder gets thumbnails.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn mount_points() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// The mount point `path` is on: not known here, so a drag copies between any two folders.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn mount_point_of(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
 /// Whether `path` is on the network: not told here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn is_network_path(_path: &Path) -> bool {
     false
 }
@@ -284,6 +364,16 @@ pub(crate) fn is_network_path(_path: &Path) -> bool {
 /// The room left on the drive holding `dir`: not known here.
 pub(crate) fn free_space(_dir: &Path) -> Option<u64> {
     None
+}
+
+/// The drive letters, for a problem report: none here.
+pub(crate) fn report_drives() -> Vec<crate::platform::types::DriveReport> {
+    Vec::new()
+}
+
+/// The security software, for a problem report: there is no security center to ask here.
+pub(crate) fn report_security() -> crate::platform::types::SecurityReport {
+    crate::platform::types::SecurityReport::default()
 }
 
 /// Network paths: no mapped drives to resolve, and whether a server answers isn't known.
@@ -345,6 +435,29 @@ pub(crate) fn ask_for_clipboard_files() -> Option<ThreadSetup> {
     None
 }
 
+/// Pastes the clipboard's data object through the copy engine (#678): no such engine here, so
+/// files the clipboard lists that aren't there can't be pasted.
+pub(crate) fn paste_clipboard_object(
+    _dest: &std::path::Path,
+    _owner: Option<WindowRef>,
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> (
+    Result<crate::shell::OpOutcome, crate::shell::ShellError>,
+    Option<crate::shell::Undo>,
+) {
+    (Err(crate::shell::ShellError::ClipboardEmpty), None)
+}
+
+/// Has a virtual machine's tools bring over the files the clipboard lists (#678): there is no
+/// shell here to make them do it.
+pub(crate) fn bring_over_files(
+    _listed: &[std::path::PathBuf],
+    _dest: &std::path::Path,
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> Result<crate::shell::BroughtOver, crate::shell::ShellError> {
+    Err(crate::shell::ShellError::ClipboardEmpty)
+}
+
 /// Sets this thread up for a drop's data: nothing to set up here.
 pub(crate) fn drop_thread() -> ThreadSetup {
     ThreadSetup
@@ -366,16 +479,19 @@ pub(crate) fn dropped_with_right_button() -> bool {
 
 /// Runs `f` as the system's file operations need: nothing needs a thread of its own here, so it
 /// runs on this one.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn run_on_file_op_thread<T: Send>(f: impl FnOnce() -> T + Send) -> io::Result<T> {
     Ok(f())
 }
 
 /// Whether a program has `path` open: not told here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn file_in_use(_path: &Path) -> bool {
     false
 }
 
 /// The HTTP transport for WebDAV: none here, and the log says so.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn webdav_transport() -> Option<Arc<dyn arke_remote::dav::Transport>> {
     log::info!("WebDAV: no HTTP transport on this system yet");
     None
@@ -396,6 +512,11 @@ pub(crate) fn warm_up_recycle_bin() {}
 
 /// The platform's one-shot helper commands: none here.
 pub(crate) fn run_helper(_args: &[String]) -> Option<ExitCode> {
+    None
+}
+
+/// Arke's program started to run an operation as administrator: no such helper here.
+pub(crate) fn admin_helper(_args: &[String]) -> Option<ExitCode> {
     None
 }
 
@@ -453,28 +574,73 @@ pub(crate) fn attach_parent_console() -> bool {
 pub(crate) fn end_with_arke(_child: &Child) {}
 
 /// This process's memory use: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
     None
 }
 
+/// A crash about to end the process, as the Windows layer reports it (Linux's makes one from what
+/// its signal handler reads, without the stack).
+pub(crate) struct Crash<'a> {
+    pub(crate) code: u32,
+    pub(crate) address: usize,
+    pub(crate) module: String,
+    pub(crate) access: Option<(&'static str, usize)>,
+    _context: std::marker::PhantomData<&'a ()>,
+}
+
+impl Crash<'_> {
+    /// A crash with no more known of it than its code, address and module.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only Linux reports crashes without Windows")
+    )]
+    pub(crate) const fn new(code: u32, address: usize, module: String) -> Self {
+        Self {
+            code,
+            address,
+            module,
+            access: None,
+            _context: std::marker::PhantomData,
+        }
+    }
+
+    /// The callers on the stack: none known here.
+    #[cfg_attr(
+        target_os = "linux",
+        expect(
+            clippy::unused_self,
+            reason = "called as Windows' crash, which walks its context"
+        )
+    )]
+    pub(crate) const fn stack(&self, _max: usize) -> Vec<String> {
+        Vec::new()
+    }
+}
+
 /// Calls `handler` when a crash is about to end the process: not hooked here.
-pub(crate) fn on_crash(_handler: fn(u32, usize, &str)) {}
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn on_crash(_handler: fn(&Crash<'_>)) {}
 
 /// Whether the process `pid` still runs: not told here, so it counts as running and nothing of
 /// it is cleaned up.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn process_running(_pid: u32) -> bool {
     true
 }
 
 /// Lowers or restores the whole process's priority in the background: left as it is here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn set_background_priority(_background: bool) {}
 
 /// This thread at background priority: not supported here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
     Err::<(), _>(PlatformError::Unsupported)
 }
 
 /// Waits for the process `pid` to end: not told here, so it returns at once.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn wait_for_process(_pid: u32, _timeout: Duration) {}
 
 /// `command` starts without any console: consoles aren't the system's here, it is left as it is.
@@ -487,119 +653,11 @@ pub(crate) fn without_console(command: &mut Command) -> &mut Command {
     command
 }
 
-// ─── Video in Quick Look: the video host plays nothing here. `Shell::open_video` finds no
-// player, and a host started anyway answers every video with an error.
-
-/// What the video host asks the player to open, as on Windows.
-pub(crate) struct VideoOpenRequest<'a> {
-    /// The video file.
-    pub(crate) path: &'a Path,
-    /// The adapter Arke renders with.
-    pub(crate) adapter_luid: u64,
-    /// Arke's process.
-    pub(crate) arke_pid: u32,
-    /// The largest frame worth making, in device pixels.
-    pub(crate) max_width: u32,
-    /// See `max_width`.
-    pub(crate) max_height: u32,
-}
-
-/// A video opened and ready to play, as on Windows.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct VideoOpened {
-    /// The frames' width.
-    pub(crate) width: u32,
-    /// The frames' height.
-    pub(crate) height: u32,
-    /// Length in seconds, when known.
-    pub(crate) duration: Option<f64>,
-    /// Whether it has sound.
-    pub(crate) has_audio: bool,
-    /// The ring's texture handles in Arke's process.
-    pub(crate) handles: Vec<u64>,
-    /// The adapter the decoder got.
-    pub(crate) adapter_luid: u64,
-}
-
-/// What the player reports between ticks, as on Windows.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum VideoEvent {
-    /// Playback started.
-    Playing,
-    /// Playback paused.
-    Paused,
-    /// Playback reached the end.
-    Ended,
-    /// The picture changed size: a new ring of textures.
-    Resized {
-        /// The new frames' width.
-        width: u32,
-        /// The new frames' height.
-        height: u32,
-        /// The new ring's handles.
-        handles: Vec<u64>,
-    },
-    /// Playback failed.
-    Error(String),
-}
-
-/// The player the video host runs: none opens here, so there is no value of this type, and none
-/// of its methods but [`VideoPlayer::open`] runs.
-pub(crate) enum VideoPlayer {}
-
-impl VideoPlayer {
-    /// Opens a video: not supported here.
-    pub(crate) fn open(_request: &VideoOpenRequest<'_>) -> io::Result<(Self, VideoOpened)> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    /// Plays.
-    pub(crate) fn play(&self) {
-        match *self {}
-    }
-
-    /// Pauses.
-    pub(crate) fn pause(&self) {
-        match *self {}
-    }
-
-    /// Moves to `seconds`.
-    pub(crate) fn seek(&self, _seconds: f64) {
-        match *self {}
-    }
-
-    /// Sets the volume (0 to 1).
-    pub(crate) fn set_volume(&self, _volume: f64) {
-        match *self {}
-    }
-
-    /// Mutes or unmutes.
-    pub(crate) fn set_muted(&self, _muted: bool) {
-        match *self {}
-    }
-
-    /// Whether it plays.
-    pub(crate) fn playing(&self) -> bool {
-        match *self {}
-    }
-
-    /// Where playback is, in seconds.
-    pub(crate) fn position(&self) -> f64 {
-        match *self {}
-    }
-
-    /// What happened since the last call.
-    pub(crate) fn events(&mut self) -> Vec<VideoEvent> {
-        match *self {}
-    }
-
-    /// A new frame, if one is ready: its texture and position.
-    pub(crate) fn tick(&mut self) -> Option<(usize, f64)> {
-        match *self {}
-    }
-}
+// ─── Video in Quick Look: no player here. `Shell::open_video` finds none, and `arke
+// --video-host` plays nothing.
 
 /// Closes a texture handle a video host gave: none are given here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn close_shared_handle(_handle: u64) {}
 
 /// A finer timer for the video host: left as it is here.
@@ -609,39 +667,47 @@ pub(crate) fn precise_video_timer() {}
 
 /// Holding it makes this process the resident Arke: never held here, so there is no value of
 /// this type.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) enum Listener {}
 
 /// Asks the resident Arke an integration API request: there is none.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn ask(_json: &str, _timeout: Duration) -> Asked {
     Asked::NoServer
 }
 
 /// Becomes the resident Arke: not here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn listen() -> Option<Listener> {
     None
 }
 
 /// The program the process `pid` runs: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn process_exe(_pid: u32) -> Option<PathBuf> {
     None
 }
 
 /// Asks the resident Arke running `exe` to quit: there is none.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn quit_resident_of(_exe: &Path, _timeout: Duration) -> Quit {
     Quit::Gone
 }
 
 /// Whether a resident Arke runs: never here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn resident_exists() -> bool {
     false
 }
 
 /// Hands a request to the resident Arke: there is none.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn send(_req: &Request, _timeout: Duration) -> SendOutcome {
     SendOutcome::NoServer
 }
 
 /// Serves requests as the resident Arke: no listener exists here to serve with.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/instance.rs`.
 pub(crate) fn serve<R: Into<Reply>>(
     listener: Listener,
     _handler: impl Fn(Request) -> R + Send + 'static,
@@ -673,26 +739,31 @@ pub(crate) fn raw_command_line() -> String {
 // ─── Drives coming and going, the jump list, file types
 
 /// Drives and devices coming and going: not watched here, so the channel is closed at once.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn watch_drives() -> flume::Receiver<DriveEvent> {
     flume::unbounded::<DriveEvent>().1
 }
 
 /// Replaces the taskbar's jump list: there is none here, nothing to update.
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as Windows'")]
 pub(crate) fn update_jump_list(_pinned: &[PathBuf], _recent: &[PathBuf]) -> Result<(), ShellError> {
     Ok(())
 }
 
 /// The icon the system registered for files of type `ext`: none known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/icons.rs`.
 pub(crate) fn registered_default_icon(_ext: &str) -> Option<String> {
     None
 }
 
 /// Whether the system has a thumbnail provider for files of type `ext`: none known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/icons.rs`.
 pub(crate) fn has_thumbnail_handler(_ext: &str) -> bool {
     false
 }
 
 /// What the system calls files of type `ext`: none known here, Arke's own names stay.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/icons.rs`.
 pub(crate) fn registered_type_name(_ext: &str) -> Option<String> {
     None
 }

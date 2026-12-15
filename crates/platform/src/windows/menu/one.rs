@@ -52,9 +52,7 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetLogicalDrives,
 };
 use windows::Win32::System::Com::IDataObject;
-use windows::Win32::System::Ole::{
-    DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
-};
+use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::System::WindowsProgramming::{DRIVE_REMOTE, DRIVE_REMOVABLE};
@@ -765,15 +763,15 @@ fn file_icon(path: &Path) -> Option<arke_core::thumbs::Thumbnail> {
 }
 
 /// Runs a "Send to" target: `items` dropped on `target`'s drop target, as File Explorer's Send
-/// To does. A copy where the target offers one (a folder on the same drive would otherwise take a
-/// move); a program's shortcut gets the files as arguments, the "Compressed folder" target zips
-/// them (in the background: the menu host lingers after a command).
+/// To does. Never a move, which isn't offered: a folder on the items' own drive or share would
+/// choose it. A program's shortcut gets the files as arguments, the "Compressed folder" target
+/// zips them (in the background: the menu host lingers after a command).
 fn drop_on(target: &Path, items: &IShellItemArray, owner: HWND) -> windows::core::Result<()> {
     // SAFETY: plain COM call on this STA thread.
     let data: IDataObject = unsafe { items.BindToHandler(None, &BHID_DataObject) }?;
     let target = crate::windows::shell_drop::drop_target_of(target, owner)?;
     let keys = MODIFIERKEYS_FLAGS(MK_LBUTTON.0);
-    let mut effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+    let mut effect = DROPEFFECT_COPY | DROPEFFECT_LINK;
     // SAFETY: plain COM call; effect is a valid in/out pointer.
     unsafe { target.DragEnter(&data, keys, POINTL::default(), &raw mut effect) }?;
     if effect == DROPEFFECT_NONE {
@@ -934,22 +932,32 @@ mod tests {
             )
             .unwrap();
         }
-        let shortcut = send_to.join("Args tool.lnk");
-        {
-            use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, IPersistFile};
-            use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-            // SAFETY: plain COM creation of a ShellLink object.
-            let link: IShellLinkW =
-                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.unwrap();
-            let target = wide(script.as_os_str());
-            // SAFETY: a plain call on a valid link; target is NUL-terminated.
-            unsafe { link.SetPath(PCWSTR(target.as_ptr())) }.unwrap();
-            let save = wide(shortcut.as_os_str());
-            let file = link.cast::<IPersistFile>().unwrap();
-            // SAFETY: saved through IPersistFile; save is NUL-terminated.
-            unsafe { file.Save(PCWSTR(save.as_ptr()), true) }.unwrap();
-        }
+        save_shortcut(&script, &send_to.join("Args tool.lnk"));
         send_to
+    }
+
+    /// Saves a shortcut to `target` as the file `at`.
+    fn save_shortcut(target: &Path, at: &Path) {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, IPersistFile};
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+        // SAFETY: plain COM creation of a ShellLink object.
+        let link: IShellLinkW =
+            unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let target = wide(target.as_os_str());
+        // SAFETY: a plain call on a valid link; target is NUL-terminated.
+        unsafe { link.SetPath(PCWSTR(target.as_ptr())) }.unwrap();
+        let save = wide(at.as_os_str());
+        let file = link.cast::<IPersistFile>().unwrap();
+        // SAFETY: saved through IPersistFile; save is NUL-terminated.
+        unsafe { file.Save(PCWSTR(save.as_ptr()), true) }.unwrap();
+    }
+
+    /// `file` as the items of a "Send to" menu.
+    fn sent(file: &Path) -> IShellItemArray {
+        let pidls = parse_pidls(&[file.to_path_buf()]).unwrap();
+        let ids: Vec<*const ITEMIDLIST> = pidls.0.iter().map(|p| p.cast_const()).collect();
+        // SAFETY: the PIDLs are valid for the call.
+        unsafe { SHCreateShellItemArrayFromIDLists(&ids) }.unwrap()
     }
 
     #[test]
@@ -976,12 +984,8 @@ mod tests {
         let send_to = send_to_folder_with_shortcut(&dir);
         let file = dir.join("sent.txt");
         std::fs::write(&file, "x").unwrap();
-        let pidls = parse_pidls(std::slice::from_ref(&file)).unwrap();
-        let ids: Vec<*const ITEMIDLIST> = pidls.0.iter().map(|p| p.cast_const()).collect();
-        // SAFETY: the PIDLs are valid for the call.
-        let items: IShellItemArray = unsafe { SHCreateShellItemArrayFromIDLists(&ids) }.unwrap();
         let (_, target) = send_to_targets(&send_to).remove(0);
-        drop_on(&target, &items, HWND::default()).unwrap();
+        drop_on(&target, &sent(&file), HWND::default()).unwrap();
         let out = dir.join("args.txt");
         let mut got = None;
         for _ in 0..50 {
@@ -993,6 +997,34 @@ mod tests {
         }
         let got = got.expect("the program never ran");
         assert!(got.contains("sent.txt"), "{got:?}");
+    }
+
+    /// A folder on the same drive (or the same share) takes a move by default, which took the
+    /// files away from where they were; File Explorer's Send To copies.
+    #[test]
+    fn a_file_sent_to_a_folder_on_its_drive_is_copied() {
+        let tmp_dir = crate::windows::long_tempdir("arke-sendto-copy-");
+        let dir = tmp_dir.path();
+        // SAFETY: first OLE call on this test's thread, which ends with the test.
+        unsafe { windows::Win32::System::Ole::OleInitialize(None) }.unwrap();
+        let folder = dir.join("there");
+        std::fs::create_dir(&folder).unwrap();
+        let file = dir.join("sent.txt");
+        std::fs::write(&file, "x").unwrap();
+        let shortcut = dir.join("there.lnk");
+        save_shortcut(&folder, &shortcut);
+        drop_on(&shortcut, &sent(&file), HWND::default()).unwrap();
+        // The folder may carry the drop out on a thread of its own.
+        let arrived = folder.join("sent.txt");
+        for _ in 0..100 {
+            super::super::pump_messages();
+            if arrived.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(arrived.exists(), "it never arrived");
+        assert!(file.exists(), "it was moved");
     }
 
     #[test]

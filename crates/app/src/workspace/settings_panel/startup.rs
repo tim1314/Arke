@@ -13,6 +13,19 @@ use super::{Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::settings::StartLocation;
 
+/// The locale keys of the start at login row and the application menu row: each system's own
+/// words ("Windows sign-in" and "Start menu" are not what Linux calls them).
+pub(in crate::workspace) const AUTOSTART_TITLE: &str = if cfg!(windows) {
+    "settings.autostart"
+} else {
+    "settings.autostart_linux"
+};
+pub(in crate::workspace) const START_MENU_TITLE: &str = if cfg!(windows) {
+    "settings.start_menu"
+} else {
+    "settings.start_menu_linux"
+};
+
 /// `row`, dimmed in a portable copy.
 fn unless_portable(row: AnyElement) -> AnyElement {
     needs(!crate::paths::is_portable(), row)
@@ -21,7 +34,7 @@ fn unless_portable(row: AnyElement) -> AnyElement {
 pub(super) fn autostart(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     unless_portable(card(
         Icon::Bolt,
-        t!("settings.autostart"),
+        t!(AUTOSTART_TITLE),
         Some(t!("settings.autostart_desc")),
         switch("autostart", p.s.autostart, |st| {
             st.autostart = !st.autostart;
@@ -33,7 +46,8 @@ pub(super) fn tray_icon(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
     card(
         Icon::Tray,
         t!("settings.tray"),
-        None,
+        // A desktop with no place for the icon says so, instead of a switch that shows nothing.
+        (p.s.tray_icon && !crate::platform::tray::available()).then(|| t!("settings.tray_missing")),
         switch("tray-icon", p.s.tray_icon, |st| {
             st.tray_icon = !st.tray_icon;
         }),
@@ -117,7 +131,32 @@ pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElem
             }
         }),
     );
-    unless_portable(admin_line(row, on, cx))
+    unless_portable(icon_line(
+        admin_line(row, on, cx),
+        on && p.panel.direct_launch,
+    ))
+}
+
+/// `row` with the line about the taskbar's File Explorer icon under it, where Windows sends that
+/// icon straight to File Explorer so the setting can't take it over (#1281). Text only: Windows
+/// lets a program pin itself to the taskbar only by the user's own hand.
+fn icon_line(row: AnyElement, shown: bool) -> AnyElement {
+    if !shown {
+        return row;
+    }
+    div()
+        .flex()
+        .flex_col()
+        .child(row)
+        .child(
+            div()
+                .debug_selector(|| "takeover-icon-note".to_owned())
+                .child(sub_row(
+                    t!("settings.takeover_icon"),
+                    div().into_any_element(),
+                )),
+        )
+        .into_any_element()
 }
 
 /// `row` with the line about programs running as administrator under it, while it applies.
@@ -170,7 +209,7 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
 pub(super) fn start_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     unless_portable(card(
         Icon::WindowStart,
-        t!("settings.start_menu"),
+        t!(START_MENU_TITLE),
         None,
         switch("start-menu", p.s.start_menu, |st| {
             st.start_menu = !st.start_menu;

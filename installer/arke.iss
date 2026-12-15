@@ -108,6 +108,17 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 [Messages]
 ; The tasks page starts the install (no Ready page), and its button says so.
 en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform while installing [name], then click Install.
+#if Arch == "arm64"
+; What Setup says on a PC `ArchitecturesAllowed` leaves out (a Windows too old has a message of its
+; own). Its usual text blames the version of Windows (#1507).
+en.WindowsVersionNotSupported=This is the ARM64 version of Arke, for Windows PCs with an ARM processor. This PC needs the other one: arke-setup.exe, on the same download page.
+#if ZhTw
+zhtw.WindowsVersionNotSupported=這是 Arke 的 ARM64 版，給使用 ARM 處理器的 Windows 電腦。這台電腦要用另一個安裝檔：同一個下載頁的 arke-setup.exe。
+#endif
+#if ZhCn
+zhcn.WindowsVersionNotSupported=这是 Arke 的 ARM64 版，给使用 ARM 处理器的 Windows 电脑。这台电脑要用另一个安装包：同一个下载页的 arke-setup.exe。
+#endif
+#endif
 
 [CustomMessages]
 en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?

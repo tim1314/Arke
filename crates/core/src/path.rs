@@ -14,22 +14,46 @@ pub fn resolve_input(current: &Path, input: &str) -> Option<PathBuf> {
     if let Some(url) = crate::remote::RemoteUrl::parse_input(trimmed) {
         return Some(url.to_path());
     }
-    // Relative input inside a remote folder stays on that server.
-    if let Some(here) = crate::remote::RemoteUrl::from_path(current) {
+    // Relative input inside a remote folder stays on that server; a local absolute path
+    // (`C:\Windows`, `D:\`, `\\server\share`, `\\?\C:\x`) goes to that local location (#1343).
+    if let Some(here) = crate::remote::RemoteUrl::from_path(current)
+        && !is_local_absolute(trimmed)
+    {
         return Some(here.join(trimmed).to_path());
     }
-    let mut s = trimmed.replace('/', "\\");
-    // "C:" -> "C:\"; bare "C:" means the drive's current directory, which is surprising.
-    if s.len() == 2 && s.ends_with(':') {
-        s.push('\\');
-    }
+    // Windows takes either slash; a backslash elsewhere is part of a name.
+    #[cfg(windows)]
+    let s = {
+        let mut s = trimmed.replace('/', "\\");
+        // "C:" -> "C:\"; bare "C:" means the drive's current directory, which is surprising.
+        if s.len() == 2 && s.ends_with(':') {
+            s.push('\\');
+        }
+        s
+    };
+    #[cfg(not(windows))]
+    let s = trimmed.to_owned();
     let p = PathBuf::from(&s);
-    let joined = if p.is_absolute() || s.starts_with("\\\\") {
+    let joined = if p.is_absolute() || (cfg!(windows) && s.starts_with("\\\\")) {
         p
     } else {
         current.join(p)
     };
     Some(normalize(&joined))
+}
+
+/// Whether typed text names a local absolute location whatever folder is open: a drive path or
+/// drive root (`C:\Windows`, `D:\`, `D:`, `C:/x`), a UNC path (`\\server\share`, `//server`) or a
+/// verbatim path (`\\?\C:\x`). String handling only. A remote URL is not one (its scheme has more
+/// than one letter), and neither is drive-relative `C:name`.
+fn is_local_absolute(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let is_sep = |b: u8| b == b'\\' || b == b'/';
+    match bytes {
+        [d, b':', rest @ ..] if d.is_ascii_alphabetic() => rest.first().is_none_or(|b| is_sep(*b)),
+        [a, b, ..] => is_sep(*a) && is_sep(*b),
+        _ => false,
+    }
 }
 
 /// Removes `.` and resolves `..` without following symlinks.
@@ -146,11 +170,12 @@ pub fn breadcrumbs(path: &Path) -> Vec<(String, PathBuf)> {
                 out.push((label, acc.clone()));
             }
             Component::RootDir => {
-                acc.push("\\");
+                // `\` on Windows, `/` elsewhere: pushing a `\` there would add a file named so.
+                acc.push(std::path::MAIN_SEPARATOR_STR);
                 if let Some(last) = out.last_mut() {
                     last.1.clone_from(&acc);
                 } else {
-                    out.push(("\\".into(), acc.clone()));
+                    out.push((std::path::MAIN_SEPARATOR_STR.into(), acc.clone()));
                 }
             }
             Component::Normal(name) => {
@@ -654,6 +679,52 @@ mod tests {
     }
 
     #[test]
+    fn resolve_local_absolute_from_remote() {
+        let remote = Path::new("sftp://h/home/u");
+        assert_eq!(
+            resolve_input(remote, r"C:\Windows"),
+            Some(PathBuf::from(r"C:\Windows"))
+        );
+        assert_eq!(resolve_input(remote, r"D:\"), Some(PathBuf::from(r"D:\")));
+        assert_eq!(resolve_input(remote, "D:"), Some(PathBuf::from(r"D:\")));
+        assert_eq!(
+            resolve_input(remote, "C:/Users/me"),
+            Some(PathBuf::from(r"C:\Users\me"))
+        );
+        assert_eq!(
+            resolve_input(remote, r"\\nas\docs"),
+            Some(PathBuf::from(r"\\nas\docs"))
+        );
+        assert_eq!(
+            resolve_input(remote, r"\\?\C:\Temp"),
+            Some(PathBuf::from(r"\\?\C:\Temp"))
+        );
+        // Relative input and another remote URL are unchanged.
+        assert_eq!(
+            resolve_input(remote, "docs"),
+            Some(PathBuf::from("sftp://h/home/u/docs"))
+        );
+        assert_eq!(
+            resolve_input(remote, "/etc"),
+            Some(PathBuf::from("sftp://h/home/u/etc"))
+        );
+        assert_eq!(
+            resolve_input(remote, "sftp://w/x"),
+            Some(PathBuf::from("sftp://w/x"))
+        );
+    }
+
+    #[test]
+    fn local_absolute_detection() {
+        for yes in [r"C:\a", "c:/a", "C:", r"\\s\x", "//s/x", r"\\?\C:\a"] {
+            assert!(is_local_absolute(yes), "{yes}");
+        }
+        for no in ["", "docs", "C:name", "/etc", "sftp://h/a", r"a\b", "1:\\a"] {
+            assert!(!is_local_absolute(no), "{no}");
+        }
+    }
+
+    #[test]
     fn crumbs() {
         let c = breadcrumbs(Path::new(r"C:\Users\me"));
         let labels: Vec<_> = c.iter().map(|(l, _)| l.as_str()).collect();
@@ -962,5 +1033,41 @@ mod tests {
         for name in ["a.txt", ".gitignore", "console", "x.y"] {
             assert!(!shell_unsafe_name(name), "{name}");
         }
+    }
+}
+
+/// The same on systems with one kind of slash (the tests above are Windows' paths).
+#[cfg(all(test, not(windows)))]
+mod unix_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{breadcrumbs, resolve_input};
+
+    #[test]
+    fn crumbs_start_at_the_file_system_root() {
+        let c = breadcrumbs(Path::new("/home/me"));
+        assert_eq!(
+            c,
+            [
+                ("/".to_string(), PathBuf::from("/")),
+                ("home".to_string(), PathBuf::from("/home")),
+                ("me".to_string(), PathBuf::from("/home/me")),
+            ]
+        );
+    }
+
+    /// Typed paths keep their slashes; a backslash is part of a name.
+    #[test]
+    fn typed_paths_resolve_as_unix_paths() {
+        let cur = Path::new("/home/me");
+        let at = |input| resolve_input(cur, input);
+        assert_eq!(at("/etc"), Some(PathBuf::from("/etc")));
+        assert_eq!(at(" \"/mnt/a b\" "), Some(PathBuf::from("/mnt/a b")));
+        assert_eq!(
+            at("Music/../.cache"),
+            Some(PathBuf::from("/home/me/.cache"))
+        );
+        assert_eq!(at("../.."), Some(PathBuf::from("/")));
+        assert_eq!(at(r"a\b"), Some(PathBuf::from(r"/home/me/a\b")));
     }
 }

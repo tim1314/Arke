@@ -149,6 +149,7 @@ fn window_following(
 /// Every control of the main window, Settings (with every section opened the way a screen reader
 /// does, through Expand), the command palette and Quick look has a name.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn every_control_is_named(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     let main = tree(cx);
@@ -212,6 +213,7 @@ fn every_control_is_named(cx: &mut TestAppContext) {
 
 /// F6 takes the focus round the areas, and a screen reader is told where it is each time.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn f6_names_each_area(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     // The tree shows "w" once its parents are read on a background thread; F6 before that has
@@ -252,6 +254,7 @@ fn f6_names_each_area(cx: &mut TestAppContext) {
 /// still reaches the sidebar, on the nearest row above the folder (File Explorer lands on its own
 /// row), and the arrows move on to rows a screen reader can name.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_sidebar_is_usable_from_the_keyboard_when_the_tree_does_not_follow(cx: &mut TestAppContext) {
     let (_ws, cx) = window_following(cx, false);
     cx.simulate_keystrokes("f6");
@@ -560,6 +563,7 @@ fn a_pinned_drive_is_named_like_the_drive(cx: &mut TestAppContext) {
 /// and only the current folder's row says it is selected, so a screen reader doesn't call every
 /// row "not selected" (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn sidebar_tree_rows_tell_their_level(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     let t = tree_with_here(cx);
@@ -615,6 +619,7 @@ fn parent_key<'a>(tree: &'a Value, key: &str) -> Option<&'a str> {
 /// row in the tree: NVDA counts a row's level from the rows it is under, and read every row as
 /// "level 1" (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn sidebar_tree_rows_sit_under_their_parent(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     let t = tree_with_here(cx);
@@ -648,6 +653,7 @@ fn sidebar_tree_rows_sit_under_their_parent(cx: &mut TestAppContext) {
 /// languages, is shown (and read out) by that name; a folder without the read-only or system
 /// attribute keeps its own, as in File Explorer (#370).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini names")]
 fn a_folder_shows_the_name_its_desktop_ini_gives(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -714,6 +720,7 @@ fn the_context_menu_tells_its_highlighted_row(cx: &mut TestAppContext) {
 /// keyboard is on it, tells whether it is open, and opens by Enter and by a screen reader's
 /// Expand.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_similar_results_row_reads_as_the_focused_item(cx: &mut TestAppContext) {
     use crate::explorer::similar::SimilarRow;
     let fs = FakeFs::new();
@@ -783,6 +790,8 @@ const KEYED: &[&str] = &[
     "CheckBox",
     "ComboBox",
     "Link",
+    // The keyboard shortcuts list's current row is a stop (#881).
+    "ListItem",
     "RadioButton",
     "Slider",
     "Switch",
@@ -814,9 +823,17 @@ fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
             out.insert(format!("{} {}", role(node), label(node)));
         }
         if let Some(children) = node["children"].as_array() {
+            // A list is one stop (#881): Tab reaches its first item and that item's buttons, the
+            // arrow keys the others.
+            let take = if role(node) == "List" {
+                1
+            } else {
+                children.len()
+            };
             stack.extend(
                 children
                     .iter()
+                    .take(take)
                     .filter_map(|c| c.as_str())
                     .map(|k| &tree["nodes"][k]),
             );
@@ -828,6 +845,7 @@ fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
 /// Tab reaches every control of Settings, on every page with every section open, and goes round
 /// to the categories after the last one (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
@@ -1217,6 +1235,7 @@ fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
 
 /// Tab and Shift+Tab stay in the "Remove Arke" dialog over Settings (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Remove Arke is Windows only")]
 fn tab_stays_in_the_remove_dialog(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
@@ -1349,6 +1368,7 @@ fn whats_new_links_work_from_the_keyboard(cx: &mut TestAppContext) {
 /// #424: the current folder is a favorite: its row is the one read as selected, not the same
 /// folder's row under This PC.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_favorite_that_is_the_current_folder_is_the_selected_row(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.update(|_, cx| {
@@ -1401,6 +1421,7 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
 /// Home's cards are links named like the places they open (#322), and the card under the
 /// keyboard's ring is what a screen reader reads as focused as the arrow keys move it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn home_cards_are_named_and_read_as_the_keyboard_moves(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.update(|_, cx| {
@@ -1467,6 +1488,10 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
 /// #34: turning off "Keep running" also stops folders opening in Arke, which its row says while
 /// they do; Win+E, which does nothing then, shows as off. Turned on there, all three are on.
 #[gpui::test]
+#[cfg_attr(
+    not(windows),
+    ignore = "Win+E is Windows' own; other systems don't show its switch"
+)]
 fn win_e_shows_off_while_folders_dont_open_in_arke(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let (_ws, cx) = window(cx);
@@ -1751,7 +1776,8 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the flyout stays, the focus too"
     );
     cx.simulate_keystrokes("end");
-    assert_eq!(choice(cx).1, t!("settings.descending"), "End: the last");
+    // The grouping column's last row (#995).
+    assert_eq!(choice(cx).1, t!("menu.folders_own_group"), "End: the last");
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.sort_options.is_open()),
@@ -1783,8 +1809,8 @@ fn tab_goes_round_the_view_options_flyout(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 }
 
-/// The View options flyout from the keyboard: Space opens it on the current layout; Down and
-/// Enter pick Icons; the slider's Right makes the icons bigger; Space flips a switch; Esc goes
+/// The View options flyout from the keyboard: Space opens it on the current layout; Down past List
+/// and Enter pick Icons; the slider's Right makes the icons bigger; Space flips a switch; Esc goes
 /// back to the button. Opened with the mouse, it leaves the focus in the list (#322).
 #[gpui::test]
 fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
@@ -1805,6 +1831,16 @@ fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
             "True".to_owned()
         ),
         "the focus is on the current layout"
+    );
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        choice(cx),
+        (
+            "RadioButton".to_owned(),
+            t!("view.list").into_owned(),
+            "False".to_owned()
+        ),
+        "List comes next"
     );
     cx.simulate_keystrokes("down");
     press(cx, "enter");
@@ -1838,9 +1874,16 @@ fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         focused(&tree(cx)),
         ("Switch".to_owned(), t!("settings.group_rows").into_owned())
     );
-    let grouped = settings_now(cx).group_rows;
+    // Grouping is the folder's own (#478): the setting stays the default.
+    let setting = settings_now(cx).group_rows;
+    let grouped = view.update(cx, |v, _| v.group_choice().on);
     press(cx, "space");
-    assert_eq!(settings_now(cx).group_rows, !grouped, "Space flips it");
+    assert_eq!(
+        view.update(cx, |v, _| v.group_choice().on),
+        !grouped,
+        "Space flips it"
+    );
+    assert_eq!(settings_now(cx).group_rows, setting);
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.view_options.is_open()),
@@ -1893,6 +1936,7 @@ fn ws_menu(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<Str
 /// arrows walk its rows round the ends and read each as focused, Esc closes it and gives the
 /// keys back to the card, and Enter runs a row (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_home_menu_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
@@ -1955,6 +1999,7 @@ fn the_home_menu_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
 /// Ctrl, Shift or Alt pressed on its own leaves Home's menu open, as the file list's menu does:
 /// a screen reader user presses Ctrl to quiet the speech (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_modifier_on_its_own_leaves_the_home_menu_open(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
@@ -1981,6 +2026,7 @@ fn a_modifier_on_its_own_leaves_the_home_menu_open(cx: &mut TestAppContext) {
 /// collapsed too: the full sidebar opens over the content for it and goes again once the name is
 /// in (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_favorite_on_home_is_renamed_with_the_sidebar_collapsed(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
@@ -2064,6 +2110,7 @@ fn a_favorite_on_home_is_renamed_with_the_sidebar_collapsed(cx: &mut TestAppCont
 /// and let go on its own (a screen reader user quiets the speech with Ctrl), and Esc still
 /// closes it: the file list's, a tab's, a sidebar row's and a text box's (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn every_menu_stays_open_when_a_modifier_is_tapped(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     let in_menu = |cx: &mut VisualTestContext| {
@@ -2141,6 +2188,7 @@ fn collapsing_the_sidebar_gives_the_keyboard_to_the_folder(cx: &mut TestAppConte
 
 /// Shift with the menu key opens the card's menu, as Shift+F10 does (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shift_and_the_menu_key_open_the_home_menu(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
@@ -2377,6 +2425,7 @@ fn the_tab_menu_rows_tell_their_access_keys(cx: &mut TestAppContext) {
 /// Home's menus tell their access keys too, and the letter runs its row: the card's "Open in new
 /// tab" opens a tab, and a letter nothing has does nothing (#795).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_letter_runs_its_row_of_the_home_menu(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);

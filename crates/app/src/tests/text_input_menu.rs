@@ -637,6 +637,7 @@ fn the_search_box_holding_a_query_takes_clicks_like_a_text_box(cx: &mut TestAppC
 
 /// Tab completing a typed path can be taken back with Ctrl+Z (it used to wipe Undo).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_tab_completed_path_can_be_undone(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![dir("Docs"), dir("Downloads")]);

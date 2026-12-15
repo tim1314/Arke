@@ -3,6 +3,7 @@
 use super::*;
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn pin_folders_favorites_and_expand_the_tree(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![dir("a"), dir("b"), file("f.txt", 1)]);
@@ -100,6 +101,7 @@ fn pin_folders_favorites_and_expand_the_tree(cx: &mut TestAppContext) {
 
 /// Home lists only the ten most recent files, newest first, even if the shell returns more.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn home_lists_the_ten_most_recent_files(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);

@@ -32,6 +32,7 @@ pub(super) fn crumbs(cx: &mut VisualTestContext) -> Vec<String> {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn path_bar_expands_environment_variables(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\home", 1);
@@ -51,6 +52,7 @@ fn path_bar_expands_environment_variables(cx: &mut TestAppContext) {
 /// Path bar autocomplete lists matching folders (not files); Down selects, Tab completes, Enter
 /// goes.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn path_bar_suggests_folders(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -82,6 +84,7 @@ fn path_bar_suggests_folders(cx: &mut TestAppContext) {
 /// selected (network locations start with \). The path bar menu has copy address (unquoted), copy
 /// as path, edit address and clear history.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
 fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"\\nas\share", vec![file("a.txt", 1), file("b.txt", 1)]);
@@ -165,6 +168,7 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
 /// Commands like cmd, powershell or `code .` typed in the path bar run in the current folder (like
 /// Explorer). A name matching a subfolder navigates into it instead.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn typing_a_command_in_the_path_bar_runs_it_here(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![dir("docs"), file("a.txt", 1)]);
@@ -199,6 +203,7 @@ fn typing_a_command_in_the_path_bar_runs_it_here(cx: &mut TestAppContext) {
 /// `shell:` folder, a `::{CLSID}` object) is handed to File Explorer as typed; the folder stays.
 /// Names that are in this folder never ask the shell.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shell_places_typed_in_the_path_bar_open_in_file_explorer(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![dir("docs")]);
@@ -243,6 +248,7 @@ fn shell_places_typed_in_the_path_bar_open_in_file_explorer(cx: &mut TestAppCont
 /// opens the folders visited or typed lately, newest first and each once, the keyboard on the
 /// list; Enter on one goes there; its last row forgets them all.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
 fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     for dir in [r"C:\a", r"C:\b", r"C:\c"] {
@@ -317,6 +323,7 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
 /// blank end edits it as on a folder; a path typed there and Enter opens it in this tab, Home
 /// giving way, and Back comes back to Home.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn home_has_the_path_bar(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\t", 1);
@@ -405,6 +412,7 @@ fn home_has_the_path_bar(cx: &mut TestAppContext) {
 /// A full path to a file typed or pasted in the path bar (with the quotes "Copy as path" adds)
 /// opens the file with its default app and shows its folder with it selected, like Explorer.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn path_bar_file_path_opens_file_and_selects_it(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\home", 1);

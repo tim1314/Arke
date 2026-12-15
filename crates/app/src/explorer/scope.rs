@@ -1093,8 +1093,15 @@ impl Explorer {
         )
     }
 
-    /// One segment of the scope row; `at`: the keyboard is on it.
-    fn scope_segment(scope: Scope, on: bool, at: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// One segment of the scope row; `at`: the keyboard is on it; `key`: the shortcut that picks
+    /// it, which a screen reader gets as the segment's key shortcut (#1033).
+    fn scope_segment(
+        scope: Scope,
+        on: bool,
+        at: bool,
+        key: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .id(match scope {
                 Scope::Here => "scope-here",
@@ -1103,6 +1110,7 @@ impl Explorer {
             })
             .a11y_lazy(gpui::Role::RadioButton, || scope.label().to_string())
             .aria_toggled(crate::a11y::toggled(on))
+            .when_some(key, gpui::StatefulInteractiveElement::aria_keyshortcuts)
             .when(at, gpui::StatefulInteractiveElement::aria_active_descendant)
             .flex_1()
             .min_w_0()
@@ -1149,6 +1157,39 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// The keys that choose each scope, in the order of [`Scope::ALL`], as set in Settings
+    /// (`None`: cleared).
+    fn scope_keys(cx: &App) -> [Option<String>; 3] {
+        let overrides = crate::settings::SettingsStore::try_global(cx)
+            .map_or_else(Default::default, |s| s.read(cx).settings.shortcuts.clone());
+        ["focus_filter", "focus_search", "focus_computer_search"].map(|id| {
+            crate::commands::find(id)
+                .and_then(|command| crate::commands::shown_key(command, &overrides, cx))
+        })
+    }
+
+    /// The keys that choose each scope, under its segment, as they are set in Settings (#1033): a
+    /// segment is too narrow to hold its name and "Ctrl+Shift+F" side by side. A scope whose key
+    /// was cleared leaves its place empty, so the others stay under their segments.
+    fn scope_keys_row(keys: [Option<String>; 3]) -> AnyElement {
+        let cells = keys.map(|key| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .justify_center()
+                .children(key.map(crate::components::Keycap::new))
+        });
+        // The track's padding and gap, so each key is centered under its segment.
+        div()
+            .debug_selector(|| "scope-keys".to_owned())
+            .flex()
+            .gap(theme::s_2())
+            .px(theme::s_2())
+            .children(cells)
+            .into_any_element()
+    }
+
     /// The search panel below the focused box (floats over the content): where to search, what
     /// that scope does (index status for "this PC"), the filters, and a keyboard hint.
     pub(super) fn render_scope_strip(
@@ -1162,11 +1203,14 @@ impl Explorer {
         let rows = self.panel_rows(cx);
         // The keyboard position, while the panel has focus and no menu is open.
         let cursor = (keyboard && self.panel.menu.is_none()).then(|| self.panel_at(&rows));
+        let keys = Self::scope_keys(cx);
+        let mut shortcuts = keys.clone().into_iter();
         let segments = Scope::ALL.map(|scope| {
             Self::scope_segment(
                 scope,
                 scope == current,
                 cursor == Some(PanelItem::Scope(scope)),
+                shortcuts.next().flatten(),
                 cx,
             )
         });
@@ -1234,9 +1278,11 @@ impl Explorer {
                         crate::components::Segmented::new()
                             .into_div()
                             .id("scope-group")
+                            .debug_selector(|| "scope-group".to_owned())
                             .a11y(gpui::Role::RadioGroup, t!("scope.section"))
                             .children(segments),
                     )
+                    .child(Self::scope_keys_row(keys))
                     .child(status),
             )
             .child(self.render_filter_section(cursor, cx))
@@ -1353,6 +1399,11 @@ fn index_status_text(cx: &App) -> Option<String> {
     if status.waiting {
         text.push_str(&t!("search.index_waiting"));
     }
+    // Live but not everywhere: Linux without the background service, more folders than inotify
+    // can watch. Not while building, when the walk is what's being shown.
+    if status.partial && status.scanning.is_none() {
+        text.push_str(&t!("search.index_partial"));
+    }
     // Network locations: total count; unreachable ones are named (results are from last time).
     let count: usize = global.net.iter().filter_map(|n| n.status.count).sum();
     // No network results yet (none added or never opened): don't write "0 network items".
@@ -1392,10 +1443,14 @@ fn index_controls(cursor: Option<PanelItem>, cx: &mut Context<Explorer>) -> Vec<
     };
     let (service, rebuild) = index_control_state(cx);
     let status = global.read(cx).status;
+    // NixOS: the button can't install it; it says how to.
+    let from_config = crate::global_search::service_from_config();
     let mut out = Vec::new();
     if let Some((installed, busy)) = service {
         let tip = if busy {
             t!("search.service_busy")
+        } else if !installed && from_config {
+            t!("settings.service_from_config")
         } else if !installed {
             t!("search.service_install")
         } else if status.live {

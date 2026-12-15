@@ -3,8 +3,8 @@
 //! The neutral part, built for every system: the data the app and this layer hand each other
 //! ([`types`], [`menu_handler`]), what calls fail with ([`error`], [`http`]), where Arke keeps
 //! its files ([`paths`]), and the requests the system sends ([`takeover`], [`tray`]). The user-facing
-//! text for all of it is the app's. Each system's own part sits in a module of its own, of which
-//! only `windows` exists so far.
+//! text for all of it is the app's. Each system's own part sits in a module of its own: `windows`, and
+//! `linux` (what is ported so far).
 //!
 //! This crate never depends on the app (arke-app) or on GPUI: what it needs of them (settings,
 //! translated words, the version, GPUI's drag and drop hooks) is passed in.
@@ -23,7 +23,11 @@ pub mod disc;
 pub mod error;
 pub mod hotkey;
 pub mod http;
+#[cfg(target_os = "linux")]
+pub mod linux;
+pub mod locale;
 pub mod menu_handler;
+pub mod op_summary;
 pub mod paths;
 pub mod shell_new;
 pub mod takeover;
@@ -36,6 +40,25 @@ pub mod windows;
 pub fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(f) {
         log::error!("failed to spawn thread {name}: {err}");
+    }
+}
+
+/// The system's error code of `err` for a log line, as the Win32 number ("5"), or "none" when
+/// the error didn't come from the system. For a child process that fails to start, whose message
+/// says what and the log needs which.
+pub fn os_code(err: &std::io::Error) -> String {
+    err.raw_os_error()
+        .map_or_else(|| "none".to_owned(), |code| code.to_string())
+}
+
+#[cfg(test)]
+mod os_code_tests {
+    use super::os_code;
+
+    #[test]
+    fn a_system_error_gives_its_code() {
+        assert_eq!(os_code(&std::io::Error::from_raw_os_error(5)), "5");
+        assert_eq!(os_code(&std::io::Error::other("x")), "none");
     }
 }
 

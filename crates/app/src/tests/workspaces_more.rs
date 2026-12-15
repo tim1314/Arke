@@ -127,10 +127,12 @@ fn a_saved_workspace_is_updated_with_the_open_tabs(cx: &mut TestAppContext) {
 
 fn tree_fs() -> Arc<FakeFs> {
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\t", vec![dir("alpha"), dir("beta"), file("top.txt", 1)]);
-    fs.insert_dir(r"C:\t\alpha", vec![dir("inner"), file("a1.txt", 1)]);
-    fs.insert_dir(r"C:\t\alpha\inner", vec![file("deep.md", 1)]);
-    fs.insert_dir(r"C:\t\beta", vec![file("b1.txt", 1)]);
+    // Joined as the list joins them: on Linux `C:\t` is a folder name of its own.
+    let t = Path::new(r"C:\t");
+    fs.insert_dir(t, vec![dir("alpha"), dir("beta"), file("top.txt", 1)]);
+    fs.insert_dir(t.join("alpha"), vec![dir("inner"), file("a1.txt", 1)]);
+    fs.insert_dir(t.join("alpha").join("inner"), vec![file("deep.md", 1)]);
+    fs.insert_dir(t.join("beta"), vec![file("b1.txt", 1)]);
     fs.insert_many(r"C:\x", 1);
     fs
 }
@@ -258,6 +260,7 @@ fn expanded_folders_that_cannot_come_back_are_dropped(cx: &mut TestAppContext) {
 /// (the first one that isn't pinned, and how many more), and the saved workspace is then listed in
 /// the menu, opened with one pick (#829).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_tab_menu_saves_and_opens_workspaces(cx: &mut TestAppContext) {
     let (ws, cx) = window(
         cx,

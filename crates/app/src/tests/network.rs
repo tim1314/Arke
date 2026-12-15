@@ -209,7 +209,13 @@ fn network_drive_dialog_connects_in_the_background(cx: &mut TestAppContext) {
 fn same_folder_tells_remote_and_local_paths_apart() {
     use crate::explorer::same_folder;
     let same = |a: &str, b: &str| same_folder(Path::new(a), Path::new(b));
-    assert!(same(r"C:\Docs", r"c:\docs\"));
+    if cfg!(windows) {
+        assert!(same(r"C:\Docs", r"c:\docs\"));
+    } else {
+        // Elsewhere local names keep their case.
+        assert!(same("/home/Docs", "/home/Docs/"));
+        assert!(!same("/home/Docs", "/home/docs"));
+    }
     assert!(same("sftp://u@nas/docs", "sftp://u@nas/docs/"));
     assert!(!same("sftp://u@nas/Docs", "sftp://u@nas/docs"));
     assert!(!same(r"C:\docs", "sftp://u@nas/docs"));
@@ -237,13 +243,17 @@ fn remote_shell_passes_local_calls_through_and_keeps_servers_out() {
     let _ = shell.cloud_scan(Path::new(r"C:\docs"), &[]);
     let _ = shell.cloud_scan(Path::new("sftp://u@h/docs"), &[]);
     assert_eq!(inner.cloud_scans.lock().len(), 1);
-    assert_eq!(shell.drive_key(local), "C:");
+    assert_eq!(shell.drive_key(local), inner.drive_key(local));
+    if cfg!(windows) {
+        assert_eq!(shell.drive_key(local), "C:");
+    }
     assert_eq!(shell.drive_key(server), "sftp://u@h");
 }
 
 /// `\\server` lists its disk shares (no `$` shares while hidden items are off); Up from a share
 /// goes back to the server with the share selected.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
 fn server_lists_its_shares_and_up_returns_to_it(cx: &mut TestAppContext) {
     use arke_core::net::{STYPE_DISKTREE, Share};
     let fs = FakeFs::new();
@@ -290,6 +300,7 @@ fn server_lists_its_shares_and_up_returns_to_it(cx: &mut TestAppContext) {
 /// #676: a bare server typed in the address bar, a name or an IP address with no share, lists its
 /// shares here; File Explorer is not asked.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
 fn a_server_typed_in_the_address_bar_lists_its_shares(cx: &mut TestAppContext) {
     use arke_core::net::{STYPE_DISKTREE, Share};
     let fs = FakeFs::new();
@@ -315,6 +326,7 @@ fn a_server_typed_in_the_address_bar_lists_its_shares(cx: &mut TestAppContext) {
 /// A server's shares are only listed: nothing deletes, renames or moves a share root, or creates
 /// items straight in a server. Copying a share elsewhere and working inside a share still run.
 #[test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
 fn share_roots_are_never_changed() {
     use crate::explorer::changes_share_list;
     let p = PathBuf::from;

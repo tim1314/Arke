@@ -20,6 +20,18 @@ const KEYS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/keys.z"));
 /// What stands for a text a language doesn't have.
 const NONE: &str = "\u{1}";
 
+/// The languages Arke has texts in (`en`, `zh-TW`...).
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "only the Linux desktop entry lists every language"
+    )
+)]
+pub(crate) fn locales() -> impl Iterator<Item = &'static str> {
+    LANGUAGES.iter().map(|(name, _)| *name)
+}
+
 /// The text `packed` holds.
 pub(crate) fn unpack(packed: &[u8]) -> String {
     let mut text = String::new();
@@ -40,6 +52,35 @@ fn table(packed: &[u8]) -> Vec<&'static str> {
 fn places() -> &'static HashMap<&'static str, usize> {
     static PLACES: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
     PLACES.get_or_init(|| table(KEYS).into_iter().zip(0..).collect())
+}
+
+/// What a key ends in when its text is the Linux wording of the key without it. Linux desktops
+/// call the Recycle Bin the Trash, so `recycle.title_trash` holds what `recycle.title` says
+/// there (`locales/trash.yml`). The call sites ask for the plain key on both systems.
+const LINUX_SUFFIX: &str = "_trash";
+
+/// For each key that has a Linux wording, the place of the key that holds it.
+fn linux_places() -> &'static HashMap<usize, usize> {
+    static LINUX: OnceLock<HashMap<usize, usize>> = OnceLock::new();
+    LINUX.get_or_init(|| {
+        let places = places();
+        places
+            .iter()
+            .filter_map(|(key, at)| Some((*places.get(key.strip_suffix(LINUX_SUFFIX)?)?, *at)))
+            .collect()
+    })
+}
+
+/// The text at `at` in `texts` as this system shows it: the Linux wording on Linux when the
+/// language has one, otherwise the text itself. `None` for a text the language doesn't have.
+fn shown(texts: &[&'static str], at: usize) -> Option<&'static str> {
+    let has = |at: usize| texts.get(at).copied().filter(|text| *text != NONE);
+    if cfg!(target_os = "linux")
+        && let Some(text) = linux_places().get(&at).and_then(|at| has(*at))
+    {
+        return Some(text);
+    }
+    has(at)
 }
 
 /// The texts of `locale`; `None` for a language Arke doesn't have.
@@ -63,17 +104,17 @@ impl rust_i18n::Backend for Packed {
 
     fn translate(&self, locale: &str, key: &str) -> Option<Cow<'_, str>> {
         let texts = language(locale)?;
-        let text = *texts.get(*places().get(key)?)?;
-        (text != NONE).then_some(Cow::Borrowed(text))
+        shown(texts, *places().get(key)?).map(Cow::Borrowed)
     }
 
+    /// Every text but the Linux wordings, which show in place of the keys they belong to.
     fn messages_for_locale(&self, locale: &str) -> Option<Vec<(Cow<'_, str>, Cow<'_, str>)>> {
         let texts = language(locale)?;
         Some(
             places()
                 .iter()
-                .filter_map(|(key, at)| Some((*key, *texts.get(*at)?)))
-                .filter(|(_, text)| *text != NONE)
+                .filter(|(key, _)| !key.ends_with(LINUX_SUFFIX))
+                .filter_map(|(key, at)| Some((*key, shown(texts, *at)?)))
                 .map(|(key, text)| (Cow::Borrowed(key), Cow::Borrowed(text)))
                 .collect(),
         )
@@ -86,7 +127,8 @@ mod tests {
 
     use super::*;
 
-    /// Every text of `locales/*.yml` comes out as written there, in every language.
+    /// Every text of `locales/*.yml` comes out as written there, in every language; on Linux a
+    /// text that has a Linux wording comes out as that.
     #[test]
     fn every_text_comes_out_as_written() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/locales");
@@ -95,17 +137,57 @@ mod tests {
         assert_eq!(Packed.available_locales().len(), written.len());
         for (locale, texts) in written {
             assert!(texts.len() > 1000, "{locale} has {} texts", texts.len());
+            let mut linux_wordings = 0;
             for (key, text) in &texts {
+                let linux = texts.get(&format!("{key}{LINUX_SUFFIX}"));
+                linux_wordings += usize::from(linux.is_some());
+                let expected = if cfg!(target_os = "linux") {
+                    linux.unwrap_or(text)
+                } else {
+                    text
+                };
                 assert_eq!(
                     Packed.translate(&locale, key).as_deref(),
-                    Some(text.as_str()),
+                    Some(expected.as_str()),
                     "{locale} {key}"
                 );
             }
+            assert!(linux_wordings > 0, "{locale} has no Linux wordings");
             let all = Packed.messages_for_locale(&locale).unwrap();
-            assert_eq!(all.len(), texts.len(), "{locale}");
+            assert_eq!(all.len(), texts.len() - linux_wordings, "{locale}");
         }
         assert_eq!(Packed.translate("en", "no.such.key"), None);
         assert_eq!(Packed.translate("xx", "conflict.go"), None);
+    }
+
+    /// A Linux wording stands for a key that exists and keeps its `%{placeholders}`, or the text
+    /// would lose a name or a count.
+    #[test]
+    fn a_linux_wording_keeps_the_placeholders_of_its_key() {
+        fn placeholders(text: &str) -> Vec<&str> {
+            let mut found: Vec<&str> = text
+                .split("%{")
+                .skip(1)
+                .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+                .collect();
+            found.sort_unstable();
+            found
+        }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/locales");
+        for (locale, texts) in rust_i18n_support::load_locales(dir, |_| false) {
+            for (key, text) in &texts {
+                let Some(base) = key.strip_suffix(LINUX_SUFFIX) else {
+                    continue;
+                };
+                let base_text = texts
+                    .get(base)
+                    .unwrap_or_else(|| panic!("{locale} {key} has no {base}"));
+                assert_eq!(
+                    placeholders(text),
+                    placeholders(base_text),
+                    "{locale} {key}"
+                );
+            }
+        }
     }
 }

@@ -1,7 +1,12 @@
 # cargo deny check: license allowlist and source restrictions.
 # No GPL dependencies (parts of Zed are GPL-3.0 and are only used as reference).
 [graph]
-targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+targets = [
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+]
 
 [licenses]
 allow = [

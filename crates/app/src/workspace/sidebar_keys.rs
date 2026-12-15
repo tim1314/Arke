@@ -710,7 +710,12 @@ impl Workspace {
     }
 
     /// Opens the cursor's row's menu, as a right click on the row does: below its start.
-    pub(super) fn sidebar_menu(&mut self, _: &SidebarMenu, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sidebar_menu(
+        &mut self,
+        _: &SidebarMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (row, at) = {
             let sidebar = self.sidebar.read(cx);
             let Some(key) = sidebar.keys.cursor.borrow().clone() else {
@@ -724,9 +729,8 @@ impl Workspace {
         let items = menu(self, cx);
         if !items.is_empty() {
             let position = gpui::point(at.left() + gpui::px(16.), at.bottom());
-            self.open_sidebar_menu(position, items, cx);
             // From the keyboard: the access keys are underlined from the start.
-            self.show_menu_cues();
+            self.open_folder_menu(position, items, true, window, cx);
         }
     }
 

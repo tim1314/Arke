@@ -312,9 +312,9 @@ impl Sidebar {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
                     let menu = this.favorite_menu(&menu_path, cx);
-                    this.open_sidebar_menu(e.position, menu, cx);
+                    this.open_folder_menu(e.position, menu, false, window, cx);
                 }),
             )
             // Not over its own rename box.

@@ -359,6 +359,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn path_bonus_prefers_the_profile_and_shallow_paths() {
         let s = signals(&[]);
         assert_eq!(path_bonus(r"c:\users\me\documents\a.txt", &s), HOME_BONUS);
@@ -399,6 +400,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn use_never_lifts_a_worse_match_above_a_better_one() {
         let mut hits = vec![
             hit(r"C:\x\report.docx", 150),
@@ -436,6 +438,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn profile_beats_system_folders_on_equal_matches() {
         let mut hits = vec![
             hit(r"C:\Windows\System32\notes.txt", 100),
@@ -490,6 +493,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn frecent_hits_match_filter_and_check_the_disk() {
         let mut f = Frecency::default();
         for path in [

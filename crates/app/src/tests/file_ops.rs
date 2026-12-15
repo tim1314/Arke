@@ -5,6 +5,7 @@ use super::*;
 /// Filtering drops the items it hides from the selection, so the selection bar counts only what's
 /// on screen and Delete can never reach an item the user can't see.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn delete_after_filtering_never_hits_hidden_items(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\s");
@@ -63,6 +64,7 @@ fn delete_after_filtering_never_hits_hidden_items(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn copy_cut_paste_through_clipboard(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -140,9 +142,96 @@ fn copy_cut_paste_through_clipboard(cx: &mut TestAppContext) {
     );
 }
 
+/// A paste right after a copy that isn't on the clipboard yet (slow for a server's files) waits
+/// for it, instead of pasting what was copied before.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_paste_waits_for_the_copy_before_it(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let names = ["a.txt", "b.txt", "c.txt"];
+    fs.insert_dir(r"C:\a", names.iter().map(|n| file(n, 1)).collect());
+    fs.insert_dir(r"C:\b", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+
+    cx.simulate_keystrokes("down ctrl-c");
+    wait_shell("one on clipboard", || shell.clipboard().is_some());
+
+    let (open, gate) = flume::bounded(0);
+    *shell.clipboard_gate.lock() = Some(gate);
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\b"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "load b", loaded(r"C:\b"));
+    cx.simulate_keystrokes("ctrl-v");
+    cx.run_until_parked();
+    assert_eq!(
+        view.update(cx, |v, _| v.running.count()),
+        0,
+        "nothing is pasted before the copy is there"
+    );
+    assert!(shell.ops().is_empty());
+
+    open.send(()).unwrap();
+    wait_until(cx, &view, "paste done", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Copy {
+            sources: names.iter().map(|n| Path::new(r"C:\a").join(n)).collect(),
+            dest: PathBuf::from(r"C:\b"),
+        }]
+    );
+}
+
+/// A folder's menu has Paste while the clipboard has files, and it pastes into that folder, not
+/// the one shown (#1087); without files on the clipboard it has no Paste.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folders_menu_pastes_into_that_folder(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![dir("sub"), file("a.txt", 1)]);
+    fs.insert_dir(r"C:\a\sub", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    let paste = t!("menu.paste").into_owned();
+
+    right_click(&view, cx, Some(0));
+    assert!(
+        !menu_labels(&view, cx).unwrap().contains(&paste),
+        "nothing to paste yet"
+    );
+    cx.simulate_keystrokes("escape");
+
+    // The file on the clipboard.
+    cx.simulate_keystrokes("down down ctrl-c");
+    wait_shell("put on clipboard", || shell.clipboard().is_some());
+    right_click(&view, cx, Some(0));
+    assert!(
+        menu_labels(&view, cx).unwrap().contains(&paste),
+        "the folder offers Paste"
+    );
+    run_command(&view, cx, MenuCommand::Paste);
+    wait_until(cx, &view, "paste done", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Copy {
+            sources: vec![PathBuf::from(r"C:\a\a.txt")],
+            dest: PathBuf::from(r"C:\a\sub"),
+        }]
+    );
+}
+
 /// After Copy the copied rows flash once, quietly (no toast); after Cut the cut items stay faded
 /// in every view, the column view's parent column too, once a folder beside them is opened.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -206,6 +295,7 @@ fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn delete_recycles_and_selects_next(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\d");
@@ -254,6 +344,7 @@ fn delete_recycles_and_selects_next(cx: &mut TestAppContext) {
 /// the program, only what went can be undone, and Retry (toast and operation center) tries just
 /// the failed item again.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn failed_delete_names_the_program_and_retries_only_what_failed(cx: &mut TestAppContext) {
     use crate::shell::{Holder, PutBack, Undo};
     let fs = FakeFs::new();
@@ -375,6 +466,7 @@ fn a_confirmation_blocks_the_list_behind_it(cx: &mut TestAppContext) {
 /// permanent delete and says why. (Items on other drives still go to the Recycle Bin; see
 /// `split_by_recycle_bin` in `explorer/ops.rs`.)
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\nb");
@@ -423,6 +515,7 @@ fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
 /// The subfolder search doesn't watch for changes: a hit deleted from the results leaves them
 /// at once and stays out while the query is refined.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn deleting_a_search_hit_removes_it_from_the_results(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\sr", vec![dir("docs"), file("report_a.txt", 1)]);
@@ -699,14 +792,14 @@ fn disk_space_updates_after_file_operations(cx: &mut TestAppContext) {
                 space: Some((60, 100)),
             })
     });
-    assert_eq!(
-        view.update(cx, |v, _| space(v, r"X:\")),
-        Some(PlaceKind::Drive {
-            remote: true,
-            space: None
-        }),
-        "network drives are not queried"
-    );
+    // A network drive is asked on a thread of its own, which a slow server can't hold up (#1082).
+    wait_until(cx, &view, "network drive's space", |v| {
+        space(v, r"X:\")
+            == Some(PlaceKind::Drive {
+                remote: true,
+                space: Some((1, 2)),
+            })
+    });
 }
 
 /// Extraction writes to a real disk, so the FakeFs folder here is a real temp folder under %TEMP%.
@@ -812,6 +905,7 @@ fn extract_single_top_level_folder_is_not_wrapped_again(cx: &mut TestAppContext)
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "Windows shortcuts")]
 fn shortcut_names_follow_windows_and_never_overwrite() {
     let label = |name: &str| format!("{name} - Shortcut");
     let first = crate::shell::shortcut_path_named(
@@ -843,6 +937,7 @@ fn shortcut_names_follow_windows_and_never_overwrite() {
 /// "Move to new folder": creates a uniquely named folder, moves the selection into it, then starts
 /// renaming it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn move_selection_into_a_new_folder(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\m");
@@ -884,6 +979,7 @@ fn move_selection_into_a_new_folder(cx: &mut TestAppContext) {
 /// Ctrl+Y and Ctrl+Shift+Z redo what Ctrl+Z undid, the progress center offers Redo on the undo,
 /// and a new operation clears what could be redone.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir_path = Path::new(r"C:\redo");
@@ -949,6 +1045,7 @@ fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppConte
 
 /// A rename undone and redone renames again; a cancelled move redoes only what it reached.
 #[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn redo_replays_what_the_operation_actually_did() {
     use crate::shell::{PutBack, Undo, redo_of};
     let rename = FileOp::Rename {
@@ -1005,6 +1102,7 @@ fn redo_replays_what_the_operation_actually_did() {
 /// A WSL folder sends no change notifications (#804): Arke's own delete, rename and new folder
 /// still show at once, because the list is read again when the operation finishes.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
 fn operations_in_a_wsl_folder_update_the_list_without_events(cx: &mut TestAppContext) {
     let wsl = r"\\wsl.localhost\Ubuntu\home";
     let fs = FakeFs::new();
@@ -1086,6 +1184,7 @@ fn operations_in_a_wsl_folder_update_the_list_without_events(cx: &mut TestAppCon
 /// Where change notifications work, a finished operation does not read the folder again: the
 /// watcher shows the result (no extra work on local disks).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn operations_in_a_local_folder_do_not_relist(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let here = Path::new(r"C:\w");

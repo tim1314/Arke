@@ -49,7 +49,10 @@ pub fn target_name(url: &RemoteUrl) -> String {
 }
 
 /// Where versions before 0.12.3 saved a password: by host alone.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only Credential Manager has passwords saved so")
+)]
 fn host_target_name(host: &str) -> String {
     format!("{TARGET_PREFIX}{host}")
 }

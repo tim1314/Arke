@@ -46,6 +46,7 @@ fn different_programs_make_different_groups_in_first_seen_order() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn files_in_different_folders_are_not_grouped() {
     let groups = open_groups(&paths(&[r"C:\v\a.mp4", r"C:\w\b.mp4"]), by_extension);
     assert_eq!(groups, [paths(&[r"C:\v\a.mp4"]), paths(&[r"C:\w\b.mp4"])]);
@@ -112,6 +113,7 @@ fn the_one_call() -> Vec<PathBuf> {
 
 /// Menu > Open on three selected files: one call to the shell with all three.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn menu_open_hands_all_selected_files_over_at_once(cx: &mut TestAppContext) {
     let (fs, shell) = three_videos();
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\v");
@@ -126,6 +128,7 @@ fn menu_open_hands_all_selected_files_over_at_once(cx: &mut TestAppContext) {
 
 /// Enter on three selected files does the same.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn enter_opens_all_selected_files_at_once(cx: &mut TestAppContext) {
     let (fs, shell) = three_videos();
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\v");

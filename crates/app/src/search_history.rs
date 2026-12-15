@@ -374,6 +374,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
     fn servers_and_relative_paths_are_not_recorded() {
         assert!(recordable(Path::new(r"C:\Users")));
         assert!(recordable(Path::new(r"\\nas\share\x")));

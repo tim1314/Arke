@@ -521,6 +521,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows ShellNew registrations")]
     fn reads_each_kind_of_registration() {
         let found = scan(&machine());
         let types: Vec<(&str, &str, &NewFill)> = found

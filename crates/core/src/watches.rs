@@ -377,6 +377,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn volume_keys_ignore_case_and_verbatim_prefixes() {
         assert_eq!(volume_key(Path::new(r"e:\photos")).as_deref(), Some("E:"));
         assert_eq!(
@@ -392,6 +393,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn releasing_a_volume_closes_only_its_watches_and_rearming_reopens_them() {
         let registry = Registry::default();
         let usb = Arc::new(Counts::default());
@@ -426,6 +428,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn watches_started_while_released_wait_for_rearm() {
         let registry = Registry::default();
         let counts = Arc::new(Counts::default());
@@ -437,6 +440,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn a_removed_volume_is_not_reopened_and_dropped_watches_are_gone() {
         let registry = Registry::default();
         let counts = Arc::new(Counts::default());

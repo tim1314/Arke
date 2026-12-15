@@ -44,6 +44,7 @@ use super::scope::Scope;
 use super::{Explorer, ExplorerEvent, FocusFilter, GoUp};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
@@ -535,8 +536,8 @@ impl Explorer {
             .into_any_element()
     }
 
-    /// Empty title bar between controls: drags the window and maximizes on double click (the
-    /// system handles both through the caption hit test); right click opens the window menu.
+    /// Empty title bar between controls: drags the window and maximizes on double click
+    /// (`chrome::ChromeExt::caption_area`); right click opens the window menu.
     ///
     /// Only ever a sibling of controls: the system asks GPUI about the topmost window control
     /// area under the pointer, so a drag area around a control would take its clicks.
@@ -548,7 +549,7 @@ impl Explorer {
             .id(id)
             .flex_none()
             .h_full()
-            .window_control_area(gpui::WindowControlArea::Drag)
+            .caption_area(gpui::WindowControlArea::Drag)
             // Click on empty title bar space ends path editing (not consumed, so the window still
             // drags).
             .on_mouse_down(

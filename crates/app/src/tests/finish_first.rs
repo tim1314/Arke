@@ -140,6 +140,7 @@ fn a_failure_without_a_window_opens_one(cx: &mut TestAppContext) {
 /// A name taken in the destination, found after the last window closed, is asked about in a new
 /// window instead of dropping the copy.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_question_without_a_window_opens_one(cx: &mut TestAppContext) {
     // Held back in the queue until the window is gone.
     crate::op_queue::set_paused(true);

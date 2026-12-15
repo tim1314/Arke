@@ -1,7 +1,6 @@
 [package]
 name = "arke-core"
 description = "Platform-independent directory model, sorting, filtering and indexing for Arke"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -50,6 +49,10 @@ features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ]
+
+# A file's first bytes are read without the kernel reading far ahead of them; see fs.rs
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies.windows]
 # The thumbnail memory benchmark reads the process's peak private bytes

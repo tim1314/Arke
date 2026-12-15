@@ -1,11 +1,15 @@
-//! Settings > About > Report a problem: collects version, Windows build, main settings and recent log
-//! lines into text that can be copied, saved, or used to open a prefilled GitHub issue.
+//! Settings > About > Report a problem: collects version, Windows build, how Arke is installed, its
+//! memory, main settings, the security software, the drives and recent log lines into text that
+//! can be copied, saved, or used to open a prefilled GitHub issue.
 //!
+//! - What describes the PC (install, memory, security software, drives) is read only while the
+//!   report is prepared, see `diagnostics`.
 //! - Opening an issue needs a GitHub account; without one, copy or save and send it another way.
 //! - Personal details are taken out first (`arke_core::scrub`): the profile folder becomes
 //!   `%USERPROFILE%`, the account and computer names `<user>` and `<pc>`, servers `<server>`, and
 //!   by default the names of files and folders `***`. The card shows the exact text that is copied
-//!   or saved; saving it as a file is the way to edit it before sending.
+//!   or saved; saving it as a file is the way to edit it before sending. Of one too long to paste
+//!   on GitHub, the copy leaves out the oldest log lines, and the card says so.
 //! - The URL only carries environment and settings (GitHub limits URL length). The full report goes
 //!   to the clipboard for the user to paste.
 //! - Log reading, file writes and clipboard access run on background threads.
@@ -24,9 +28,15 @@ use crate::build_info;
 use crate::settings::{Settings, SettingsStore};
 use crate::theme;
 
+mod diagnostics;
+
 /// Most bytes of recent log to include (a few minutes of a busy session; the issue URL keeps
-/// fewer, see `issue_url`). The log files hold 512 KB each.
+/// fewer, see `issue_url`, and so may the clipboard, [`to_paste`]). The log files hold 512 KB each.
 const LOG_BYTES: usize = 128 * 1024;
+
+/// Most characters of a report copied to be pasted (#1584). GitHub turns away an issue of more than
+/// 65,536; the rest is for the form's other fields and what the reporter writes.
+const MAX_PASTE: usize = 55_000;
 
 /// Where a report can also be sent, for people without a GitHub account.
 const SUPPORT_EMAIL: &str = "service@koimsurai.com";
@@ -43,6 +53,8 @@ pub(crate) struct ReportDraft {
     include_log: bool,
     /// `None` before the card was first opened.
     text: Option<String>,
+    /// How many characters it has: past [`MAX_PASTE`] the copy is shorter than the text.
+    length: usize,
     /// Bumped by every refresh so an older preparation can't overwrite a newer one.
     generation: u64,
     loading: bool,
@@ -54,9 +66,18 @@ impl Default for ReportDraft {
             mask_names: true,
             include_log: true,
             text: None,
+            length: 0,
             generation: 0,
             loading: false,
         }
+    }
+}
+
+impl ReportDraft {
+    fn ready(&mut self, text: String) {
+        self.length = text.chars().count();
+        self.text = Some(text);
+        self.loading = false;
     }
 }
 
@@ -78,7 +99,11 @@ fn identity() -> arke_core::scrub::Identity {
 
 /// The report as sent: composed, then scrubbed. Runs on a background thread.
 fn prepare(s: &Settings, with_log: bool, mask_names: bool) -> String {
-    arke_core::scrub::scrub(&compose(s, with_log, true), &identity(), mask_names)
+    arke_core::scrub::scrub(
+        &compose(s, with_log, true, mask_names),
+        &identity(),
+        mask_names,
+    )
 }
 
 /// Why copying or saving the report failed.
@@ -97,15 +122,41 @@ enum ReportError {
 
 impl gpui::Global for ReportNote {}
 
-/// Version, Windows build and language.
+/// Version, system and language.
 fn environment() -> String {
-    let windows = crate::platform::sys::windows_version()
-        .map_or_else(String::new, |(a, b, c)| format!("{a}.{b} (build {c})"));
+    let label = if cfg!(target_os = "linux") {
+        "System"
+    } else {
+        "Windows"
+    };
     format!(
-        "- Arke: {}\n- Windows: {windows}\n- Locale: {}\n",
+        "- Arke: {}\n- {label}: {}\n- Installed from: {}\n- Locale: {}\n",
         build_info::describe(),
+        system_version(),
+        installed_from(crate::update::package_manager()),
         &*rust_i18n::locale()
     )
+}
+
+/// Where this copy came from, so a report about a package made elsewhere can be told apart: the
+/// package manager that owns it, or Arke's own download, which updates itself.
+fn installed_from(manager: Option<crate::update::PackageManager>) -> &'static str {
+    manager.map_or("Arke's download (updates itself)", |manager| manager.name())
+}
+
+/// The system's version for the report and the issue form's version field: Windows' build, or on
+/// Linux the distribution, kernel, desktop and session (`Ubuntu 24.04.1 LTS, kernel
+/// 6.8.0-45-generic, GNOME on Wayland`). Reads files on Linux: background thread.
+fn system_version() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        arke_platform::linux::os_release::describe()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        crate::platform::sys::windows_version()
+            .map_or_else(String::new, |(a, b, c)| format!("{a}.{b} (build {c})"))
+    }
 }
 
 /// Main settings, excluding paths, recent folders and accounts.
@@ -196,20 +247,35 @@ fn recent_log() -> String {
     log_tail(&previous, &current, LOG_BYTES)
 }
 
-/// Full report text. Runs on a background thread, except for the issue URL, which leaves out what
-/// needs reading (`with_registry`).
-fn compose(s: &Settings, with_log: bool, with_registry: bool) -> String {
+/// Full report text. Runs on a background thread; `with_registry` false leaves out what needs
+/// reading the system (the registry, the drives, the security software), as the tests do.
+/// `mask_names` hides volume labels, as the scrub that follows hides file names.
+fn compose(s: &Settings, with_log: bool, with_registry: bool, mask_names: bool) -> String {
+    use std::fmt::Write as _;
+    let mut environment = environment();
+    if with_registry {
+        environment.push_str(&diagnostics::environment_lines());
+    }
     let mut out = format!(
         "## {}\n\n{}\n## {}\n\n{}\n## {}\n\n{}",
         t!("report.environment"),
-        environment(),
+        environment,
         t!("report.settings"),
         settings_summary(s),
         t!("report.shell"),
         shell_integration(s, with_registry)
     );
+    if with_registry {
+        let _ = write!(
+            out,
+            "\n## {}\n\n{}\n## {}\n\n{}",
+            t!("report.security"),
+            diagnostics::security_section(),
+            t!("report.disks"),
+            diagnostics::disks_section(mask_names)
+        );
+    }
     if with_log {
-        use std::fmt::Write as _;
         let _ = write!(
             out,
             "\n## {}\n\n```\n{}\n```\n",
@@ -218,6 +284,81 @@ fn compose(s: &Settings, with_log: bool, with_registry: bool) -> String {
         );
     }
     out
+}
+
+/// Where the log's lines begin in a report's `lines`: past its heading, an empty line and the
+/// fence. The end when there is no log.
+fn log_start(lines: &[&str]) -> usize {
+    let heading = format!("## {}", t!("report.log"));
+    let at = lines.iter().position(|line| *line == heading);
+    at.map_or(lines.len(), |at| (at + 3).min(lines.len()))
+}
+
+/// A log line kept however old it is: a crash, or the panic before it.
+fn says_crash(line: &str) -> bool {
+    line.starts_with("[crash]") || line.contains("] panic (thread ")
+}
+
+/// `report` (already scrubbed) with no more than `max` characters, for the clipboard: the oldest
+/// log lines go, whole, but for those that tell of a crash, with a "…" where some are missing.
+/// What comes before the log stays as it is.
+fn to_paste(report: &str, max: usize) -> std::borrow::Cow<'_, str> {
+    /// Marks where lines are missing.
+    const GAP: &str = "…";
+    if report.chars().count() <= max {
+        return report.into();
+    }
+    let lines: Vec<&str> = report.lines().collect();
+    // With its line break.
+    let size = |line: &str| line.chars().count() + 1;
+    let start = log_start(&lines);
+    // The closing fence, which stays.
+    let end = lines[start..]
+        .iter()
+        .rposition(|line| *line == "```")
+        .map_or(lines.len(), |at| start + at);
+    let fixed: usize = lines[..start]
+        .iter()
+        .chain(&lines[end..])
+        .map(|l| size(l))
+        .sum();
+    let mut room = max.saturating_sub(fixed + size(GAP));
+    let mut kept = vec![false; end - start];
+    // The crashes first, the newest before the others, each with the gap that may follow it.
+    for (at, line) in lines[start..end].iter().enumerate().rev() {
+        let needs = size(line) + size(GAP);
+        if says_crash(line) && needs <= room {
+            room -= needs;
+            kept[at] = true;
+        }
+    }
+    for (at, line) in lines[start..end].iter().enumerate().rev() {
+        if kept[at] {
+            continue;
+        }
+        if size(line) > room {
+            break;
+        }
+        room -= size(line);
+        kept[at] = true;
+    }
+    let mut out = String::with_capacity(report.len().min(max * 2));
+    let mut put = |line: &str| {
+        out.push_str(line);
+        out.push('\n');
+    };
+    lines[..start].iter().for_each(|line| put(line));
+    let mut in_gap = false;
+    for (line, kept) in lines[start..end].iter().zip(kept) {
+        if kept {
+            put(line);
+        } else if !in_gap {
+            put(GAP);
+        }
+        in_gap = !kept;
+    }
+    lines[end..].iter().for_each(|line| put(line));
+    out.into()
 }
 
 /// Everything but letters, digits and `-_.~` is escaped in a URL query value.
@@ -235,21 +376,21 @@ fn encode(text: &str) -> String {
 /// GitHub turns away longer new-issue URLs.
 const MAX_URL: usize = 7_500;
 
-/// New-issue URL on the bug report form, filled in: version, Windows and build in their fields,
-/// and in Log the report itself (already scrubbed) with as many of the latest log lines as the URL
-/// can hold. The whole report is on the clipboard as well.
+/// New-issue URL on the bug report form, filled in: version, system (the form's Windows field) and
+/// build in their fields, and in Log the report itself (already scrubbed) with as many of the
+/// latest log lines as the URL can hold. The whole report is on the clipboard as well. Reads files
+/// on Linux: background thread.
 pub(super) fn issue_url(repo: &str, report: &str) -> String {
-    let windows = crate::platform::sys::windows_version()
-        .map_or_else(String::new, |(a, b, c)| format!("{a}.{b} (build {c})"));
+    let windows = system_version();
     let arch = if cfg!(target_arch = "aarch64") {
         "ARM64"
     } else {
         "x64"
     };
+    // No title: the reporter names the problem (a prefix made every report read as a bug).
     let url = |log: &str| {
         format!(
-            "https://github.com/{repo}/issues/new?template=bug_report.yml&title={}&version={}&windows={}&arch={}&log={}",
-            encode(&t!("report.default_title")),
+            "https://github.com/{repo}/issues/new?template=bug_report.yml&version={}&windows={}&arch={}&log={}",
             encode(build_info::VERSION),
             encode(&windows),
             arch,
@@ -259,11 +400,7 @@ pub(super) fn issue_url(repo: &str, report: &str) -> String {
     // Drop the oldest log lines (right after the log heading and its fence) until it fits; the
     // newest stay.
     let lines: Vec<&str> = report.lines().collect();
-    let heading = format!("## {}", t!("report.log"));
-    let log_start = lines
-        .iter()
-        .position(|l| *l == heading)
-        .map_or(lines.len(), |i| i + 3);
+    let log_start = log_start(&lines);
     // A long log (it can hold 128 KB) starts past the lines that can't fit even unencoded, so
     // the loop below doesn't encode the whole report again for every five lines.
     let mut budget = MAX_URL;
@@ -293,6 +430,12 @@ pub(super) fn issue_url(repo: &str, report: &str) -> String {
     }
 }
 
+/// New-issue URL on the idea form: an idea needs no version, log or settings, so nothing is filled
+/// in or copied.
+pub(super) fn idea_url(repo: &str) -> String {
+    format!("https://github.com/{repo}/issues/new?template=feature_request.yml")
+}
+
 /// Prepares the report again in the background (card opened, an option changed, Refresh).
 fn refresh_draft(cx: &mut App) {
     let mut d = draft(cx);
@@ -310,8 +453,7 @@ fn refresh_draft(cx: &mut App) {
             cx.update(|cx| {
                 let mut d = draft(cx);
                 if d.generation == generation {
-                    d.text = Some(text);
-                    d.loading = false;
+                    d.ready(text);
                     cx.set_global(d);
                 }
             });
@@ -332,6 +474,8 @@ fn text_to_send(cx: &App) -> (Option<String>, bool, bool) {
 pub(super) enum ReportAction {
     /// Copy the report; with a repository, also open a new issue there.
     Copy(Option<&'static str>),
+    /// Open the idea form in the repository (no report).
+    Suggest(&'static str),
     /// Copy the support address.
     CopyEmail,
     /// Save the report to Downloads.
@@ -343,13 +487,14 @@ impl Workspace {
     pub(super) fn report(&mut self, action: ReportAction, cx: &mut Context<Self>) {
         match action {
             ReportAction::Copy(repo) => self.copy_report(repo, cx),
+            ReportAction::Suggest(repo) => open_url(&idea_url(repo), cx),
             ReportAction::CopyEmail => self.copy_support_email(cx),
             ReportAction::Save => self.save_report(cx),
         }
     }
 
-    /// Copies the full report to the clipboard, then, with `repo`, opens a new issue there filled
-    /// in with it ([`issue_url`]).
+    /// Copies the report to the clipboard, as long as can be pasted on GitHub ([`to_paste`]), then,
+    /// with `repo`, opens a new issue there filled in with it ([`issue_url`]).
     fn copy_report(&mut self, repo: Option<&'static str>, cx: &mut Context<Self>) {
         let settings = SettingsStore::global(cx).read(cx).settings.clone();
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
@@ -357,6 +502,7 @@ impl Workspace {
         let (tx, rx) = flume::bounded::<(Result<String, ReportError>, Option<String>)>(1);
         crate::explorer::spawn_thread("report-copy", move || {
             let text = shown.unwrap_or_else(|| prepare(&settings, with_log, mask));
+            let text = to_paste(&text, MAX_PASTE);
             let result = shell
                 .set_clipboard_text(&text)
                 .map(|()| t!("report.copied").into_owned())
@@ -483,6 +629,14 @@ pub(super) fn report_card(
                 cx.emit(SettingsEvent::Report(ReportAction::Copy(Some(repo))));
             }),
         ));
+        actions = actions.child(button(
+            "report-idea",
+            t!("report.github_idea"),
+            false,
+            cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
+                cx.emit(SettingsEvent::Report(ReportAction::Suggest(repo)));
+            }),
+        ));
     }
     actions = actions.child(button(
         "report-copy",
@@ -577,6 +731,12 @@ pub(super) fn report_card(
         .clone()
         .filter(|_| !d.loading)
         .unwrap_or_else(|| t!("report.preview_loading").into_owned());
+    // Of a long report, the copy is shorter than what is shown and saved.
+    let what = if d.length > MAX_PASTE && !d.loading {
+        t!("report.what_cut")
+    } else {
+        t!("report.what")
+    };
     let body = div()
         .flex()
         .flex_col()
@@ -585,7 +745,7 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(t!("report.what").to_string()),
+                .child(what.into_owned()),
         )
         .child(options)
         .child(crate::scrollbar::nested(
@@ -599,7 +759,7 @@ pub(super) fn report_card(
                 .py(theme::s_8())
                 .rounded(theme::r_8())
                 .bg(theme::wash())
-                .font_family(theme::MONO_FONT)
+                .font_family(theme::mono_font())
                 .text_size(theme::fs_12())
                 .text_color(theme::text_muted())
                 .child(SharedString::from(preview)),
@@ -646,8 +806,7 @@ impl Workspace {
         let mut d = draft(cx);
         // Newer than any preparation still running.
         d.generation += 1;
-        d.text = Some(text);
-        d.loading = false;
+        d.ready(text);
         cx.set_global(d);
     }
 }
@@ -668,14 +827,24 @@ pub(super) fn check_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_URL, compose, encode, issue_url, log_tail};
+    use super::{
+        MAX_PASTE, MAX_URL, compose, encode, installed_from, issue_url, log_tail, to_paste,
+    };
+    use crate::update::PackageManager;
     use rust_i18n::t;
+
+    #[test]
+    fn a_report_names_where_arke_was_installed_from() {
+        assert_eq!(installed_from(Some(PackageManager::Aur)), "AUR");
+        assert_eq!(installed_from(Some(PackageManager::Apt)), "APT");
+        assert_eq!(installed_from(None), "Arke's download (updates itself)");
+    }
 
     #[test]
     fn issue_urls_are_encoded_and_short_enough() {
         // Multi-byte UTF-8 is percent-encoded byte by byte.
         assert_eq!(encode("a b/中"), "a%20b%2F%E4%B8%AD");
-        let report = compose(&crate::settings::Settings::default(), false, false);
+        let report = compose(&crate::settings::Settings::default(), false, false, true);
         assert!(
             report.contains(", start Home\n"),
             "the start location (#116)"
@@ -684,10 +853,22 @@ mod tests {
             report.contains(", per-folder views true\n"),
             "whether folders remember their views (#124)"
         );
+        assert!(
+            report.contains("\n- Installed from: "),
+            "where Arke came from"
+        );
         let url = issue_url("me/arke-releases", &report);
-        assert!(url.starts_with(
-            "https://github.com/me/arke-releases/issues/new?template=bug_report.yml&title="
-        ));
+        assert!(
+            url.starts_with(
+                "https://github.com/me/arke-releases/issues/new?template=bug_report.yml&version="
+            ),
+            "the bug form, with no title: {url}"
+        );
+        assert_eq!(
+            super::idea_url("me/arke-releases"),
+            "https://github.com/me/arke-releases/issues/new?template=feature_request.yml",
+            "an idea carries no report"
+        );
         assert!(url.contains(&format!("&version={}", encode(crate::build_info::VERSION))));
         assert!(url.contains("&arch=x64") || url.contains("&arch=ARM64"));
         assert!(
@@ -724,6 +905,59 @@ mod tests {
         let url = issue_url("me/arke", &report);
         assert!(url.len() <= MAX_URL, "{}", url.len());
         assert!(url.contains(&encode("line number 2999 ")));
+    }
+
+    fn report_of(log: &[String]) -> String {
+        format!(
+            "## Environment\n\n- Arke: x\n\n## {}\n\n```\n{}\n```\n",
+            t!("report.log"),
+            log.join("\n")
+        )
+    }
+
+    /// What is copied fits a GitHub issue (#1584): counted in characters, not bytes, whole lines
+    /// cut from the oldest on, the sections before the log and any crash kept.
+    #[test]
+    fn a_copied_report_fits_a_github_issue() {
+        let mut lines: Vec<String> = (0..3000)
+            .map(|i| format!(r"[2026-12-15T00:00:00Z INFO  arke] 第 {i} 行 C:\使用者\文件\報告"))
+            .collect();
+        lines[40] = "[crash] exception 0xC0000005 at 0x1 in module arke.exe+0x1".into();
+        lines[41] = "[crash] called from arke.exe+0x2".into();
+        let report = report_of(&lines);
+        let copied = to_paste(&report, MAX_PASTE);
+        let length = copied.chars().count();
+        assert!(length <= MAX_PASTE, "{length}");
+        // Filled up to a line's length, though it is more bytes than that.
+        assert!(
+            length > MAX_PASTE - 60 && copied.len() > MAX_PASTE,
+            "{length}"
+        );
+        let log = format!("```\n…\n{}\n{}\n…\n[2026", lines[40], lines[41]);
+        assert!(copied.contains(&log), "{}", &copied[..400]);
+        assert!(copied.starts_with("## Environment\n\n- Arke: x\n\n"));
+        assert!(copied.ends_with(&format!("{}\n```\n", lines[2999])));
+        let whole = copied.lines().filter(|l| l.starts_with("[2026"));
+        assert!(
+            whole
+                .into_iter()
+                .all(|l| lines.iter().any(|line| line == l))
+        );
+
+        // One that fits is copied as it is shown and saved.
+        let short = report_of(&lines[..100]);
+        assert_eq!(to_paste(&short, MAX_PASTE), short);
+    }
+
+    /// Crashes over and over don't make it too long either: the newest of them stay.
+    #[test]
+    fn many_crashes_are_cut_too() {
+        let lines: Vec<String> = (0..2000)
+            .map(|i| format!("[crash] exception {i} in module arke.exe, called from far away"))
+            .collect();
+        let copied = to_paste(&report_of(&lines), MAX_PASTE).into_owned();
+        assert!(copied.chars().count() <= MAX_PASTE);
+        assert!(copied.contains("exception 1999 ") && !copied.contains("exception 0 "));
     }
 
     /// A long log is cut from the oldest lines: the report's sections and the newest lines stay.

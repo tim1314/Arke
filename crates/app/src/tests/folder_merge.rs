@@ -133,6 +133,7 @@ fn merges_and_asks_only_inside(cx: &mut TestAppContext, linked: bool) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_pasted_onto_its_name_merges_and_asks_only_inside(cx: &mut TestAppContext) {
     merges_and_asks_only_inside(cx, false);
 }
@@ -140,6 +141,7 @@ fn a_folder_pasted_onto_its_name_merges_and_asks_only_inside(cx: &mut TestAppCon
 /// The case of #713: what has the name is a junction to a folder. It used to be a row of its own
 /// with Replace greyed out.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_pasted_onto_a_link_to_a_folder_merges_into_it(cx: &mut TestAppContext) {
     merges_and_asks_only_inside(cx, true);
 }
@@ -174,11 +176,13 @@ fn nothing_to_ask(cx: &mut TestAppContext, linked: bool) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_merge_without_conflicts_inside_asks_nothing(cx: &mut TestAppContext) {
     nothing_to_ask(cx, false);
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_merge_into_a_link_without_conflicts_inside_asks_nothing(cx: &mut TestAppContext) {
     nothing_to_ask(cx, true);
 }

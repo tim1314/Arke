@@ -24,10 +24,11 @@ pub(super) struct HomeView {
     _events: Subscription,
 }
 
-/// The favorites as the sidebar's tiles show them: same list and order, a name of its own first
-/// (#259), otherwise the place's (mapped drives keep their custom name) or the folder's; same icons.
+/// The favorites as the sidebar's tiles show them (or would, shown as a list): same list and order,
+/// a name of its own first (#259), otherwise the place's (mapped drives keep their custom name) or
+/// the folder's; same icons.
 fn sidebar_favorites(places: &[crate::shell::Place], cx: &mut App) -> Vec<Favorite> {
-    super::sidebar::favorite_tiles(places, cx)
+    super::sidebar::home_favorites(places, cx)
 }
 
 /// The Home row at the top of the sidebar.
@@ -328,12 +329,12 @@ impl Workspace {
         match event {
             HomeEvent::PlaceMenu { path, position } => {
                 let items = self.tree_menu(path, 0, cx);
-                self.open_sidebar_menu(*position, items, cx);
+                self.open_folder_menu(*position, items, false, window, cx);
                 return;
             }
             HomeEvent::FavoriteMenu { path, position } => {
                 let items = self.folder_menu(path, super::sidebar::MenuFor::HomeFavorite, cx);
-                self.open_sidebar_menu(*position, items, cx);
+                self.open_folder_menu(*position, items, false, window, cx);
                 return;
             }
             HomeEvent::FileMenu { path, position } => {
@@ -348,7 +349,8 @@ impl Workspace {
             }
             // Home's favorites are the sidebar's: reordering them on Home saves the same order.
             HomeEvent::MoveFavorite { path, to } => {
-                self.move_pin(path, crate::settings::PinSlot::Tile(*to), cx);
+                let slot = SettingsStore::global(cx).read(cx).settings.home_slot(*to);
+                self.move_pin(path, slot, cx);
                 return;
             }
             HomeEvent::Search { scope, text } => {

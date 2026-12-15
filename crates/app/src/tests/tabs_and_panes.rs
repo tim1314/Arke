@@ -3,6 +3,7 @@
 use super::*;
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn tabs_open_switch_and_close(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two")]);
@@ -63,6 +64,7 @@ fn tabs_open_switch_and_close(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two")]);
@@ -128,6 +130,7 @@ fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
 /// in the other side of the tab, which splits first when it isn't; with the tab already split, the
 /// other side goes there and no tab or third pane is made.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_opens_in_the_other_pane_from_its_command_and_menu(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two"), file("a.txt", 1)]);
@@ -186,6 +189,59 @@ fn a_folder_opens_in_the_other_pane_from_its_command_and_menu(cx: &mut TestAppCo
         );
         assert_eq!(panes[0].read(cx).display_path(), Some(Path::new(r"C:\t")));
     });
+}
+
+/// A pane whose folder Arke deletes from the other side of a split goes up to the nearest folder
+/// still there, as File Explorer does, instead of keeping a list that can't change any more.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_pane_whose_folder_is_deleted_goes_up(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![dir("a"), file("x.txt", 1)]);
+    fs.insert_dir(r"C:\t\a", vec![dir("b")]);
+    fs.insert_many(r"C:\t\a\b", 1);
+    let (ws, cx) = setup_workspace(cx, Arc::clone(&fs), r"C:\t");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\t"));
+    first.update(cx, |_, cx| {
+        cx.emit(ExplorerEvent::OpenInSplit {
+            path: PathBuf::from(r"C:\t\a\b"),
+        });
+    });
+    cx.run_until_parked();
+    let second = ws.update(cx, |ws, _| ws.pane_views()[1].clone());
+    wait_until(cx, &second, "the other side", loaded(r"C:\t\a\b"));
+
+    // The left side deletes "a", which holds the folder the right side shows.
+    fs.remove_dir(Path::new(r"C:\t\a"));
+    first.update(cx, |_, cx| {
+        cx.emit(ExplorerEvent::PathsGone(vec![PathBuf::from(r"C:\t\a")]));
+    });
+    wait_until(cx, &second, "up to C:\\t", loaded(r"C:\t"));
+    ws.update(cx, |ws, _| {
+        assert_eq!(ws.pane_views().len(), 2, "still split");
+    });
+    assert_eq!(
+        second.update(cx, |v, _| v.error.clone()),
+        None,
+        "no error left"
+    );
+}
+
+/// The folder shown is deleted by another program: its watcher says so, the list is read again,
+/// and the pane goes up to the nearest folder still there.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folder_deleted_by_another_program_is_left(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![dir("a")]);
+    fs.insert_dir(r"C:\t\a", vec![dir("b")]);
+    fs.insert_many(r"C:\t\a\b", 1);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\t\a\b");
+    wait_until(cx, &view, "load", loaded(r"C:\t\a\b"));
+    fs.remove_dir(Path::new(r"C:\t\a"));
+    fs.emit(Path::new(r"C:\t\a\b"), &arke_core::fs::WatchEvent::Rescan);
+    wait_until(cx, &view, "up to C:\\t", loaded(r"C:\t"));
 }
 
 #[gpui::test]
@@ -338,6 +394,7 @@ fn home_and_settings_live_in_tabs(cx: &mut TestAppContext) {
 /// selected); with Shift too, the new tab comes to the front. Ctrl+click alone still selects
 /// (#291).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn ctrl_double_click_opens_a_folder_in_a_new_tab(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
     let fs = FakeFs::new();

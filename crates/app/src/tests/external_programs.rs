@@ -59,6 +59,7 @@ fn paste_one(view: &Entity<Explorer>, cx: &mut VisualTestContext, shell: &FakeSh
 /// of copying in Arke; a move goes to it only when its arguments have `{op}`, and a setting that
 /// can't be used leaves the job to Arke.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn copies_go_to_the_external_copy_program_when_set(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![file("a.txt", 1)]);
@@ -116,6 +117,7 @@ fn copies_go_to_the_external_copy_program_when_set(cx: &mut TestAppContext) {
 /// item every time (it toggles its own preview, so Space again closes it), and Arke's stays
 /// closed.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn space_goes_to_the_external_preview_program_when_set(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![file("a b.txt", 10)]);
@@ -192,6 +194,7 @@ const PIPE_LINE: &str = r"pipe:\\.\pipe\arke-test-tool Toggle|{file}";
 /// The pipe form of the preview setting writes one line to the pipe, as the item's path, and
 /// starts nothing; Space again writes again (the program toggles).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn space_writes_to_the_preview_pipe_without_starting_a_program(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![file("a b.txt", 10)]);
@@ -225,6 +228,7 @@ fn space_writes_to_the_preview_pipe_without_starting_a_program(cx: &mut TestAppC
 /// No pipe (the program isn't running): its fallback command line starts it, and without one
 /// Arke's Quick Look opens, as for a program that doesn't start.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn space_starts_the_fallback_when_the_pipe_is_missing(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", vec![file("a b.txt", 10)]);
@@ -285,6 +289,7 @@ fn rest(cx: &mut VisualTestContext) {
 /// open writes it to the pipe, once the selection rests (arrowing through several items sends
 /// the last one); nothing is sent with the message empty or once Space closed the preview (#145).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_selection_change_is_told_to_the_open_preview_program(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(

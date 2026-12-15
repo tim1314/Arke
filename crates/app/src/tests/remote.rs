@@ -526,11 +526,11 @@ fn copying_from_a_phone_downloads_nothing_and_pasting_downloads_with_progress() 
     assert!(matches!(result, Ok(OpOutcome::Done)), "{result:?}");
     assert!(undo.is_none());
     assert_eq!(
-        std::fs::read(dest.join(r"DCIM\a.jpg")).unwrap(),
+        std::fs::read(dest.join("DCIM").join("a.jpg")).unwrap(),
         b"jpeg bytes"
     );
     assert_eq!(
-        std::fs::read(dest.join(r"DCIM\Camera\c.jpg")).unwrap(),
+        std::fs::read(dest.join("DCIM").join("Camera").join("c.jpg")).unwrap(),
         b"camera bytes"
     );
     assert_eq!(
@@ -578,13 +578,19 @@ fn a_moved_folder_with_a_link_in_it_stays() {
         std::fs::create_dir(tmp.join(folder)).unwrap();
         std::fs::write(tmp.join(folder).join("a.txt"), "a").unwrap();
     }
-    let made = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(tmp.join(r"linked\link"))
-        .arg(tmp.join("plain"))
-        .output()
-        .unwrap();
-    assert!(made.status.success(), "junction");
+    let link = tmp.join("linked").join("link");
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(tmp.join("plain"))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "junction");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(tmp.join("plain"), &link).unwrap();
     let (url, remotes) = crate::remote_shell::tests::server(&root, &tmp.join("cache"));
     let inner = Arc::new(FakeShell::default());
     let shell =
@@ -608,7 +614,9 @@ fn a_moved_folder_with_a_link_in_it_stays() {
     };
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].path, tmp.join("linked"));
-    assert!(root.join(r"linked\a.txt").is_file() && root.join(r"plain\a.txt").is_file());
+    assert!(
+        root.join("linked").join("a.txt").is_file() && root.join("plain").join("a.txt").is_file()
+    );
     assert_eq!(
         inner.ops(),
         [FileOp::Delete {
@@ -648,4 +656,55 @@ fn a_folder_changed_outside_arke_is_relisted_where_it_shows(cx: &mut TestAppCont
     wait_until(cx, &view, "relisted", |v| {
         !names(v).contains(&"moved".to_owned())
     });
+}
+
+/// A remote file its server sends on to another server (#381, #1404) asks before going there:
+/// "Go there" allows that server for the location from now on (in the settings, and for the
+/// connection), and opens the file again; nothing is opened before.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_file_sent_to_another_server_asks_before_going_there(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 3)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    let file = PathBuf::from("https://u@nas.example.com/files/a.txt");
+    let cdn = "https://cdn.example.net:443".to_owned();
+    view.update(cx, |v, cx| {
+        v.redirect_ask = Some((file.clone(), cdn.clone()));
+        cx.notify();
+    });
+    wait_until(cx, &view, "asks", |v| v.confirm_title().is_some());
+    view.update(cx, |v, _| {
+        assert_eq!(v.confirm_title(), Some(t!("redirect.title").into_owned()));
+        assert_eq!(
+            v.confirm_body(),
+            Some(t!("redirect.body", name = "a.txt", host = "cdn.example.net").into_owned())
+        );
+        assert_eq!(v.confirm_ok_label(), Some(t!("redirect.go").into_owned()));
+    });
+    assert!(
+        shell.opened.lock().is_empty(),
+        "nothing opened before the answer"
+    );
+
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "opened again", |_| {
+        shell.opened.lock().contains(&file)
+    });
+    let saved = cx.update(|_, cx| {
+        SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .dav_redirects
+            .clone()
+    });
+    assert_eq!(
+        saved["https://u@nas.example.com"],
+        std::slice::from_ref(&cdn)
+    );
+    let url = arke_core::remote::RemoteUrl::from_path(&file).unwrap();
+    let remotes = view.update(cx, |v, _| Arc::clone(&v.services.remotes));
+    assert_eq!(remotes.redirects_allowed(&url), [cdn]);
 }

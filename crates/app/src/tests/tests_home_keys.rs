@@ -141,6 +141,7 @@ const RECENT_B: &str = "b.txt";
 /// #696: a recent file's menu has "Remove from recent files": the row goes at once, its shortcut
 /// is taken off the list through the shell, and the other file stays.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_recent_file_is_removed_from_the_recent_files(cx: &mut TestAppContext) {
     let (ws, shell, cx) = window(cx);
     key(cx, "end");
@@ -176,6 +177,7 @@ fn a_recent_file_is_removed_from_the_recent_files(cx: &mut TestAppContext) {
 /// the next section at an edge) and the recent files as a column; Tab still goes to the sidebar
 /// and back, to the card it was on.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn arrows_move_between_the_home_cards(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     assert_eq!(stop(&ws, cx), "list0", "the page has the keyboard");
@@ -250,6 +252,7 @@ fn arrows_move_between_the_home_cards(cx: &mut TestAppContext) {
 /// Enter opens the card under the ring, in double-click mode too (the click setting is about
 /// the mouse): a recent file opens, a favorite opens its folder in the tab.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn enter_opens_the_home_card(cx: &mut TestAppContext) {
     let (ws, shell, cx) = window(cx);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
@@ -276,6 +279,7 @@ fn enter_opens_the_home_card(cx: &mut TestAppContext) {
 /// With nothing picked and no ring showing (Home opened with the mouse), the first key only
 /// brings the ring up on the first card; Enter doesn't open a card the user couldn't see picked.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_first_key_shows_the_ring(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     key(cx, "enter");
@@ -292,6 +296,7 @@ fn the_first_key_shows_the_ring(cx: &mut TestAppContext) {
 /// Shift+F10 (or the Menu key) opens the card's menu, the one its right click opens, and Esc
 /// closes it back on the card.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shift_f10_opens_the_home_cards_menu(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     let menu = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
@@ -322,6 +327,7 @@ fn at(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
 /// first section goes back to the sidebar. When the mouse moved after Tab came in, so the ring
 /// isn't on screen, the next Tab shows the first card instead of walking past it (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn tab_enters_the_home_page_on_favorites(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     key(cx, "shift-tab");
@@ -370,6 +376,7 @@ fn tab_enters_the_home_page_on_favorites(cx: &mut TestAppContext) {
 /// sidebar, and Shift+Tab walks them back: a round visits more than two stops, and the arrow keys
 /// still move inside a section (#322).
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn tab_walks_the_home_sections_then_leaves_the_page(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     // The ring is up on the first card.
@@ -419,6 +426,7 @@ fn tab_walks_the_home_sections_then_leaves_the_page(cx: &mut TestAppContext) {
 /// the order is saved (the sidebar's), the ring stays on the card and a screen reader is told
 /// where it went. Home and End go to the first or last place; a recent file doesn't move.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shift_alt_arrows_move_a_favorite_card(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     let p = |s: &str| PathBuf::from(s);
@@ -472,6 +480,7 @@ fn shift_alt_arrows_move_a_favorite_card(cx: &mut TestAppContext) {
 /// #836: in rows of cards, Shift+Alt+Up and Down move a favorite to where Up and Down alone take
 /// the keyboard, a row up or down, not one place.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn shift_alt_up_and_down_move_a_card_a_row(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     let p = |s: &str| PathBuf::from(s);
@@ -532,6 +541,7 @@ fn drive_root_window(
 /// keyboard on the drive that was left, which a screen reader reads out. The key and the button do
 /// the same.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn up_in_a_drive_root_opens_home_on_that_drive(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = drive_root_window(cx);
     assert!(cx.debug_bounds("home-path-row").is_none(), "a folder shows");
@@ -559,6 +569,7 @@ fn up_in_a_drive_root_opens_home_on_that_drive(cx: &mut TestAppContext) {
 /// #878: nothing is above Home, so Alt+Up there leaves it as it is, rather than going back to the
 /// drive it was opened from.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn up_on_home_stays_on_home(cx: &mut TestAppContext) {
     let (_ws, _shell, cx) = drive_root_window(cx);
     key(cx, "alt-up");

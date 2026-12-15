@@ -427,6 +427,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
     fn finds_the_server_of_unc_paths() {
         assert_eq!(
             server_of(Path::new(r"\\nas\share\docs")),
@@ -461,6 +462,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
     fn bare_server_paths_are_recognized() {
         assert_eq!(bare_server(Path::new(r"\\192.0.2.10")), Some("192.0.2.10"));
         assert_eq!(bare_server(Path::new(r"\\nas\")), Some("nas"));
@@ -528,6 +530,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows error codes")]
     fn network_errors_get_the_right_button() {
         let kind =
             |code: i32, network: bool| describe(&io::Error::from_raw_os_error(code), network).1;

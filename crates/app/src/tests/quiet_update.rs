@@ -425,6 +425,7 @@ fn switching_the_channel_drops_a_download_it_doesnt_offer(cx: &mut TestAppContex
 /// A download left from before a restart waits again, unless the channel no longer offers it or
 /// automatic updates were turned off.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_download_from_before_a_restart_waits_again(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
@@ -652,6 +653,7 @@ fn nothing_goes_in_without_a_background_download(cx: &mut TestAppContext) {
 /// Started in the background at sign-in (after Windows restarted), an update waiting from before
 /// goes in about a minute later instead of half an hour.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn after_a_background_start_it_goes_in_soon(cx: &mut TestAppContext) {
     update_quiet::mark_resident(true, true);
     let host = fake_host_app(cx);

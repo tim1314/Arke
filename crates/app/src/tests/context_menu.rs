@@ -71,6 +71,7 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
 /// Shortcuts to folders open inside Arke; shortcuts to files go to the default app. The menu has
 /// "Open file location" (select the target in its folder) and "Open with...".
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows shortcuts")]
 fn shortcuts_to_folders_open_inside_arke(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\s", vec![file("app.lnk", 1), file("Work.lnk", 1)]);
@@ -129,6 +130,7 @@ fn shortcuts_to_folders_open_inside_arke(cx: &mut TestAppContext) {
 /// app" dialog (the one with "Always") off the UI thread. Folders and multi-selections don't
 /// offer "Open with".
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn open_with_opens_choose_another_app_for_one_file(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -172,6 +174,7 @@ fn open_with_opens_choose_another_app_for_one_file(cx: &mut TestAppContext) {
 /// are kept, click again to undo) and "Free up space", run in the background. Not shown outside
 /// cloud folders.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn cloud_folders_offer_keep_and_free_up_space(cx: &mut TestAppContext) {
     use crate::shell::CloudPin;
     const PINNED: u32 = 0x8_0000;
@@ -322,6 +325,7 @@ fn pinned_shell_commands_show_in_the_main_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 #[expect(
     clippy::too_many_lines,
     clippy::redundant_closure_for_method_calls,
@@ -474,13 +478,13 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     assert_eq!(labels.first(), Some(&format!("{} ›", t!("menu.new"))));
     cx.simulate_keystrokes("escape");
 
-    // Keyboard: Shift+F10 opens the menu; Down x6 then Enter runs the sixth enabled item (after
-    // "Add to shelf"). Cut, copy, rename and delete are in the icon row, and the keyboard uses
-    // their shortcuts.
+    // Keyboard: Shift+F10 opens the menu; Down x7 then Enter runs the seventh enabled item (after
+    // "Add to favorites" and "Add to shelf"). Cut, copy, rename and delete are in the icon row,
+    // and the keyboard uses their shortcuts.
     *shell.clipboard_text.lock() = None;
     cx.simulate_keystrokes("home down shift-f10");
     assert!(menu_labels(&view, cx).is_some());
-    cx.simulate_keystrokes("down down down down down down enter");
+    cx.simulate_keystrokes("down down down down down down down enter");
     wait_shell("copy path", || shell.clipboard_text.lock().is_some());
     assert_eq!(
         shell.clipboard_text.lock().as_deref(),
@@ -551,6 +555,7 @@ fn hidden_menu_items_leave_the_context_menu(cx: &mut TestAppContext) {
 /// User-added apps appear in a file's "Open with" submenu, by name (#821), and in a folder's menu
 /// as "Open with <app>" rows; they disappear once removed.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn custom_open_with_programs_show_in_the_menu(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let fs = FakeFs::new();
@@ -602,6 +607,7 @@ fn custom_open_with_programs_show_in_the_menu(cx: &mut TestAppContext) {
 /// it), then "Choose another app". The keyboard lands on the first app, and Enter opens the
 /// file with it, off the UI thread.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn open_with_lists_the_types_apps_when_it_opens(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\ow", vec![file("a.txt", 1)]);

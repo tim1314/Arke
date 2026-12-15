@@ -453,6 +453,7 @@ mod tests {
     /// The icons Windows gives its own folders (a resource id in a library of its own) are told
     /// apart from icons the user picked.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn windows_own_folder_icons_are_told_apart() {
         let windows = Path::new(r"C:\WINDOWS");
         let imageres = Path::new(r"C:\Windows\System32\imageres.dll");

@@ -160,6 +160,32 @@ fn a_first_run_starts_on_the_welcome_page_and_enter_gets_started(cx: &mut TestAp
     assert!(cx.debug_bounds("welcome-tip").is_none());
 }
 
+/// A first run opened on a folder (`arke <folder>`, another program's request) keeps that
+/// folder: the welcome page opens in a tab of its own beside it, and Get started closes that tab
+/// instead of turning the folder's into Home.
+#[gpui::test]
+fn a_first_run_on_a_folder_keeps_the_folder(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    // What `open_explorer_window` does for a window opened on a folder asked for.
+    cx.update(|_, cx| ws.update(cx, |ws, _| ws.mark_opened_on_folder()));
+    let folder_tab = tab_names(cx);
+    assert_eq!(folder_tab.len(), 1);
+    first_run(cx);
+    assert!(shown(cx), "the welcome page still opens");
+    assert_eq!(
+        tab_names(cx),
+        [
+            folder_tab.clone(),
+            vec![t!("onboarding.welcome").into_owned()]
+        ]
+        .concat(),
+        "in a tab beside the folder"
+    );
+    press(cx, "enter");
+    assert!(!shown(cx));
+    assert_eq!(tab_names(cx), folder_tab, "the folder is still there");
+}
+
 /// The recommended values change nothing outside Arke: folders stay with File Explorer, no
 /// Start menu shortcut and no start at sign-in unless ticked; Quick access pins are all ticked.
 #[gpui::test]
@@ -187,7 +213,7 @@ fn the_recommended_values_leave_windows_alone(cx: &mut TestAppContext) {
         t!("welcome.sum_source"),
         t!("welcome.sum_look"),
         t!("welcome.sum_connect"),
-        t!("welcome.sum_pins"),
+        t!(crate::onboarding::SUM_PINS),
     ] {
         assert!(
             cells.iter().any(|c| c.starts_with(&format!("{title}: "))),
@@ -196,7 +222,7 @@ fn the_recommended_values_leave_windows_alone(cx: &mut TestAppContext) {
     }
     let takeover = screen
         .with_role("RadioButton")
-        .find(|n| n.label() == t!("onboarding.takeover_off"))
+        .find(|n| n.label() == t!(crate::onboarding::KEEP_TITLE))
         .expect("the folder handling choices are read");
     assert_eq!(
         takeover.toggled(),
@@ -336,7 +362,13 @@ fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
     first_run(cx);
     click(cx, "welcome-customize");
     let before = chosen(cx);
-    click(cx, "welcome-takeover-2");
+    // The most it offers: with Win+E on Windows, folders alone elsewhere.
+    if cfg!(windows) {
+        click(cx, "welcome-takeover-2");
+    } else {
+        assert!(cx.debug_bounds("welcome-takeover-2").is_none(), "no Win+E");
+        click(cx, "welcome-takeover-1");
+    }
     click(cx, "welcome-autostart");
     click(cx, "welcome-start-menu");
     assert_eq!(chosen(cx), before, "nothing until Get started");
@@ -348,7 +380,8 @@ fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
 
     click(cx, "welcome-start-bottom");
     let s = settings(cx);
-    assert!(s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running);
+    assert!(s.open_folders_in_arke && s.keep_running);
+    assert_eq!(s.win_e_opens_arke, cfg!(windows));
     assert!(s.autostart && s.start_menu && s.start_menu_offered);
 }
 

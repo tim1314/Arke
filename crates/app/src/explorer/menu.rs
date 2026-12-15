@@ -23,7 +23,8 @@
 //! - `windows_menu.rs`: the Windows menu under "Show more options" and pinned commands;
 //! - `new_types.rs`: the file types under a folder's "New";
 //! - `open_with.rs`: a file's "Open with" submenu and the apps it lists;
-//! - `archive.rs`: compressing and extracting.
+//! - `archive.rs`: compressing and extracting;
+//! - `side.rs`: the submenus of the sidebar's and Home's own menus.
 
 use rust_i18n::t;
 use std::cell::RefCell;
@@ -52,6 +53,7 @@ mod new_types;
 mod open_with;
 mod parts;
 mod render;
+mod side;
 mod windows_menu;
 use access::own_access;
 pub(crate) use access::{Cues, assign_access};
@@ -60,7 +62,8 @@ use access::{button_key, button_text_access, drawn_text};
 pub(crate) use archive::Archives;
 pub(crate) use parts::ShellMenuEvent;
 use render::footer_start;
-pub(crate) use render::{access_key_text, access_text};
+pub(crate) use render::{access_key_text, access_text, submenu_chevron};
+pub(crate) use side::{SideMenu, SideRow, SideRows};
 #[cfg(test)]
 use windows_menu::entry_pin;
 pub(crate) use windows_menu::pin_is_submenu;
@@ -114,6 +117,26 @@ static NEXT_MENU: AtomicU64 = AtomicU64::new(1);
 fn next_request() -> u64 {
     static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
     NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The row that opens a folder in the system's file manager: File Explorer on Windows, the
+/// desktop's own on Linux. Its access key stays File Explorer's (`access.open_explorer`).
+pub(crate) fn open_in_file_manager_label() -> std::borrow::Cow<'static, str> {
+    if cfg!(target_os = "linux") {
+        t!("menu.open_in_file_manager")
+    } else {
+        t!("menu.open_in_explorer")
+    }
+}
+
+/// The row that shows an item in the system's file manager, as
+/// [`open_in_file_manager_label`].
+pub(crate) fn reveal_in_file_manager_label() -> std::borrow::Cow<'static, str> {
+    if cfg!(target_os = "linux") {
+        t!("menu.reveal_in_file_manager")
+    } else {
+        t!("menu.reveal_in_explorer")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +203,8 @@ pub(crate) enum MenuCommand {
     ClearHistory,
     Refresh,
     ViewDetails,
+    /// The List view (#364).
+    ViewList,
     /// Icons view at the folder's icon size.
     ViewIcons,
     ViewColumns,
@@ -189,6 +214,18 @@ pub(crate) enum MenuCommand {
     SortBy(arke_core::SortColumn),
     /// Background menu "Sort by": ascending (`true`) or descending.
     SortDirection(bool),
+    /// "Sort by": where folders go in this folder (#309).
+    FolderOrder(crate::settings::FolderOrder),
+    /// "Group by": not grouped.
+    GroupOff,
+    /// "Group by": grouped by this column, or by the sort's (`None`, #402).
+    GroupBy(Option<arke_core::SortColumn>),
+    /// "Group by": folders as a group of their own, on or off (#995).
+    FoldersOwnGroup,
+    /// A group's header: collapse every group (#489).
+    CollapseAllGroups,
+    /// A group's header: expand every group (#489).
+    ExpandAllGroups,
     RevealInExplorer,
     MoreOptions,
     /// Pin or unpin (the current folder if nothing is selected). Goes to the tiles if one is free,
@@ -229,6 +266,10 @@ pub(crate) enum MenuCommand {
     GoToLinkTarget,
     /// Column header menu: show or hide a Details column.
     ToggleColumn(crate::prefs::Col),
+    /// Column header menu: size the column right-clicked to fit its content (#1398).
+    FitColumn(crate::prefs::Col),
+    /// Column header menu: size every column to fit its content.
+    FitColumns,
     /// Column header menu: put the columns back in their default order.
     ResetColumnOrder,
     /// Folder on the network: add to or remove from whole-PC search. Local folder: exclude or
@@ -246,6 +287,8 @@ pub(crate) enum MenuCommand {
     CopyText,
     /// The preview's text menu: select all of the text.
     SelectAllText,
+    /// Row of a submenu of the sidebar's or Home's own menu, which the window runs (`side.rs`).
+    Side(usize),
 }
 
 /// An app listed under "Open with": one the user added in Settings › Context menu.
@@ -297,6 +340,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Compress => Icon::Zip,
         C::Refresh => Icon::Refresh,
         C::ViewDetails => Icon::ViewList,
+        C::ViewList => Icon::ViewFlow,
         C::ViewIcons => Icon::ViewGrid,
         C::ViewColumns => Icon::ViewColumns,
         C::ViewPhotos => Icon::ViewPhotos,
@@ -783,6 +827,15 @@ pub(crate) struct ContextMenu {
     /// the Windows menu comes in) is told of a hover that nobody made, and "More options" opened
     /// by itself (#601).
     pointer_moved: bool,
+    /// A submenu of the sidebar's or Home's own menu, whose first level is drawn there
+    /// (`side.rs`).
+    side: Option<SideMenu>,
+    /// Arke commands the menu has rows for under other names (the window's own rows, which run
+    /// there): Windows' rows for them are left out, as for the ones in `entries`.
+    covers: Vec<MenuCommand>,
+    /// A menu of the window's, drawn whole here (`side.rs`): the window keeps its keys, since
+    /// this pane may be under a page.
+    by_window: bool,
 }
 
 /// A pane's context menu through its life: made on a right press, shown on the release, and
@@ -880,6 +933,9 @@ impl ContextMenu {
             scrolls: RefCell::default(),
             hover_task: None,
             pointer_moved: false,
+            side: None,
+            covers: Vec::new(),
+            by_window: false,
         }
     }
 

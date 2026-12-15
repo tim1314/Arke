@@ -27,6 +27,9 @@ pub(crate) fn access_text(label: SharedString, access: Option<Access>, cues: Cue
     let Some(access) = access else {
         return label.into_any_element();
     };
+    if hides_trailing_key(access, cues, &rust_i18n::locale()) {
+        return label.into_any_element();
+    }
     let (text, at) = drawn_text(label, access);
     let end = at + access.key.len_utf8();
     if !cues.shown() || text.get(at..end).is_none() {
@@ -43,6 +46,18 @@ pub(crate) fn access_text(label: SharedString, access: Option<Access>, cues: Cue
     StyledText::new(text)
         .with_highlights([(at..end, underline)])
         .into_any_element()
+}
+
+/// Whether a row keeps its plain words, without its key: outside Windows, a key that isn't a
+/// letter of a Western label (File Explorer's X after "Show in File Manager") trails it as `(X)`
+/// only once the keys are shown, so a menu opened with the mouse keeps the plain words, as no
+/// file manager there writes keys after them. Chinese, Japanese and Korean write every key that
+/// way and keep it.
+fn hides_trailing_key(access: Access, cues: Cues, locale: &str) -> bool {
+    cfg!(not(windows))
+        && access.at.is_none()
+        && !cues.shown()
+        && !super::access::writes_key_after(locale)
 }
 
 /// [`button_key`] drawn as a small muted letter beside the top of the icon button's icon, like a
@@ -70,11 +85,34 @@ fn key_badge(key: char, enabled: bool, command: MenuCommand) -> AnyElement {
 impl Explorer {
     /// While a menu is open, what stays in its own window: its keys and focus, and closing on a
     /// press anywhere in the window. Its levels are drawn in windows of their own
-    /// (`render_menu_popup`), opened from here as levels open.
+    /// (`render_menu_popup`), opened from here as levels open. A submenu of the sidebar's or
+    /// Home's menu is drawn by the window instead (`render_side_menu`).
     pub(in crate::explorer) fn render_context_menu(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let side = (self.context_menu.open.as_ref())
+            .is_some_and(|menu| menu.side.is_some() || menu.by_window);
+        (!side).then(|| self.render_menu_keys(cx)).flatten()
+    }
+
+    /// What an open menu of the window's that this pane draws whole (`open_whole_side_menu`)
+    /// keeps in the window, drawn by the window: this pane may be under a page.
+    pub(crate) fn render_window_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.context_menu
+            .open
+            .as_ref()
+            .filter(|menu| menu.by_window)?;
+        self.render_menu_keys(cx)
+    }
+
+    /// Whether a menu of the window's that this pane draws whole is open.
+    pub(crate) fn window_menu_open(&self) -> bool {
+        (self.context_menu.open.as_ref()).is_some_and(|menu| menu.by_window)
+    }
+
+    /// The open menu's element in its window: its keys, focus and rows for a screen reader.
+    pub(super) fn render_menu_keys(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_menu_popups(cx);
         let menu = self.context_menu.open.as_ref()?;
         Some(
@@ -183,9 +221,16 @@ impl Explorer {
             Some(parent) => {
                 let key = parent * LEVEL_STRIDE + path[parent];
                 let geometry = Rc::downgrade(&menu.geometry);
+                let row: Rc<dyn Fn() -> Option<gpui::Bounds<Pixels>>> =
+                    match menu.side.as_ref().filter(|_| parent == 0) {
+                        Some(side) => Rc::clone(&side.row),
+                        None => {
+                            Rc::new(move || geometry.upgrade()?.borrow().rows.get(&key).copied())
+                        }
+                    };
                 crate::popup::Anchor::Beside {
                     parent: Rc::downgrade(&menu.popups[parent].state),
-                    row: Rc::new(move || geometry.upgrade()?.borrow().rows.get(&key).copied()),
+                    row,
                     pad: theme::s_4(),
                 }
             }
@@ -943,7 +988,7 @@ fn row_mark(icon: Option<MenuIcon>, glyph: Option<Icon>, checked: bool) -> gpui:
 }
 
 /// Chevron at the right of submenu rows; points left when the submenu opens to the left.
-fn submenu_chevron(left: bool) -> impl IntoElement {
+pub(crate) fn submenu_chevron(left: bool) -> impl IntoElement {
     svg()
         .path(Icon::ChevronRight.path())
         .size(theme::icon())
@@ -978,5 +1023,23 @@ mod tests {
         assert!(pin_at_rest(true, 1));
         assert!(pin_at_rest(true, 2));
         assert!(!pin_at_rest(false, 1));
+    }
+
+    /// A key after a Western label waits for the keyboard outside Windows; one under a letter of
+    /// it, and the CJK form, are drawn as before.
+    #[test]
+    fn a_trailing_key_waits_for_the_keyboard_outside_windows() {
+        use super::{Access, Cues, hides_trailing_key};
+        let after = Access { key: 'X', at: None };
+        let inside = Access {
+            key: 'F',
+            at: Some(8),
+        };
+        let mouse = Cues::opened(false, false);
+        let keyboard = Cues::opened(true, false);
+        assert_eq!(hides_trailing_key(after, mouse, "en"), cfg!(not(windows)));
+        assert!(!hides_trailing_key(after, keyboard, "en"));
+        assert!(!hides_trailing_key(after, mouse, "zh-TW"));
+        assert!(!hides_trailing_key(inside, mouse, "en"));
     }
 }

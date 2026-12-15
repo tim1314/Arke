@@ -186,6 +186,7 @@ fn only_the_process_start_window_is_a_cold_start(cx: &mut TestAppContext) {
 /// A restored session whose active tab isn't the first: the cold start is timed on the tab that
 /// is shown. The first tab may only be drawn hours later, when it is clicked.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_cold_start_is_timed_on_the_tab_shown(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\a", 3);

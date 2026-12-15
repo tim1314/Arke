@@ -15,6 +15,12 @@ fn open_folder(
 ) -> (Arc<FakeShell>, Entity<Explorer>, &mut VisualTestContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", have);
+    // A file the clipboard lists: there, so pasting it copies it (one not there takes the
+    // clipboard's data object, #678).
+    fs.insert_dir(
+        r"C:\other",
+        vec![Entry::new("x.txt", EntryKind::File, 1, None, 0)],
+    );
     let shell = Arc::new(FakeShell::default());
     *shell.clock.lock() = Some(NOW);
     apply_to_fake_fs(&fs, &shell);
@@ -29,6 +35,7 @@ fn filled(shell: &FakeShell) -> Vec<(PathBuf, NewFill)> {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_picture_is_pasted_as_a_png_and_selected(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![file("a.txt", 1)]);
     let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
@@ -87,6 +94,7 @@ fn a_bitmap_is_pasted_as_a_png(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn text_is_pasted_as_a_utf8_txt(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("héllo 世界".into()));
@@ -134,6 +142,7 @@ fn a_taken_name_is_numbered(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn files_on_the_clipboard_still_paste_files(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
     // Files and text together, as some programs copy them: the files win.
@@ -178,6 +187,7 @@ fn an_empty_clipboard_offers_no_paste_and_makes_nothing(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn undo_removes_the_pasted_file(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("x".into()));

@@ -1297,7 +1297,7 @@ pub(super) fn code_view(
         area.overflow_scroll().flex().items_start()
     };
     area.track_scroll(scroll)
-        .font_family(theme::MONO_FONT)
+        .font_family(theme::mono_font())
         .text_size(font)
         .line_height(line_h)
         .when(large, |d| d.py(theme::s_12()))

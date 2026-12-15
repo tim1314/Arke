@@ -23,9 +23,13 @@ struct State {
     delays: HashMap<PathBuf, Duration>,
     hung: HashSet<PathBuf>,
     crashing: HashSet<PathBuf>,
+    failing: HashMap<PathBuf, io::ErrorKind>,
     contents: HashMap<PathBuf, Vec<u8>>,
     links: HashMap<PathBuf, PathBuf>,
     watchers: Vec<(PathBuf, bool, Weak<WatchCallback>)>,
+    /// Whether names match whatever their case ([`Fs::folds_case`]); yes if unset, as the fake
+    /// finds items whatever their case, the way Windows does.
+    folds_case: Option<bool>,
 }
 
 /// In-memory [`Fs`] with configurable delays, hangs and manual watch events.
@@ -40,6 +44,12 @@ impl FakeFs {
     /// Creates an empty file system (no directories).
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// Sets whether every folder matches names whatever their case ([`Fs::folds_case`]), as on
+    /// Windows, or as written, as on Linux.
+    pub fn set_folds_case(&self, folds: bool) {
+        self.state.lock().folds_case = Some(folds);
     }
 
     #[track_caller]
@@ -147,6 +157,17 @@ impl FakeFs {
         self.state.lock().crashing.insert(path.into());
     }
 
+    /// Makes listing and watching `path` fail with `kind` (a drive that is offline, or that the
+    /// user may not list), until [`Self::stop_failing`].
+    pub fn fail(&self, path: impl Into<PathBuf>, kind: io::ErrorKind) {
+        self.state.lock().failing.insert(path.into(), kind);
+    }
+
+    /// `path` can be listed and watched again after [`Self::fail`].
+    pub fn stop_failing(&self, path: &Path) {
+        self.state.lock().failing.remove(path);
+    }
+
     /// Unblocks reads hung on `path` by [`Self::hang`].
     pub fn release(&self, path: &Path) {
         self.state.lock().hung.remove(path);
@@ -215,6 +236,12 @@ impl FakeFs {
             std::thread::sleep(delay);
         }
     }
+
+    /// Fails as configured by `fail`.
+    fn check_failing(&self, path: &Path) -> io::Result<()> {
+        let failing = self.state.lock().failing.get(path).copied();
+        failing.map_or(Ok(()), |kind| Err(kind.into()))
+    }
 }
 
 impl Fs for FakeFs {
@@ -263,6 +290,7 @@ impl Fs for FakeFs {
         Self::guard("read_dir", path);
         self.read_dir_calls.fetch_add(1, Ordering::SeqCst);
         self.block_on(path);
+        self.check_failing(path)?;
         let listed = self.state.lock().dirs.get(path).cloned();
         if let Some(entries) = listed {
             return Ok(Box::new(entries.into_iter().map(Ok)));
@@ -310,8 +338,13 @@ impl Fs for FakeFs {
         (*listed != *name).then(|| listed.to_string())
     }
 
+    fn folds_case(&self, _folder: &Path) -> bool {
+        self.state.lock().folds_case.unwrap_or(true)
+    }
+
     fn watch(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
         Self::guard("watch", path);
+        self.check_failing(path)?;
         let cb = Arc::new(on_event);
         self.state
             .lock()

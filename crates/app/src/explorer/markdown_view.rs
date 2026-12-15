@@ -17,9 +17,6 @@ use super::preview::{MdImage, MdImages, TextSelect, select_runs, text_piece};
 use crate::assets::Icon;
 use crate::theme::{self, UiFont as _};
 
-/// Code font (the text and code previews use the same).
-const MONO: &str = theme::MONO_FONT;
-
 /// One Markdown document, with the pictures read from its folder (#554), its text selectable on
 /// `select`'s surface. `large` is Quick Look: bigger text and more room between blocks.
 pub(super) fn markdown(
@@ -230,7 +227,7 @@ impl Layout<'_> {
                 div()
                     .px(theme::s_12())
                     .py(theme::s_8())
-                    .font_family(MONO)
+                    .font_family(theme::mono_font())
                     .text_size(
                         if self.large {
                             theme::fs_13()
@@ -411,7 +408,7 @@ fn text_run(len: usize, style: Style, weight: FontWeight, tone: Tone) -> TextRun
         weight
     });
     if style.code {
-        font.family = SharedString::from(MONO);
+        font.family = theme::mono_font();
     }
     if style.emph {
         font.style = FontStyle::Italic;

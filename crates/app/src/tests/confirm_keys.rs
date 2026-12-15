@@ -66,12 +66,34 @@ fn cancelled(view: &Entity<Explorer>, shell: &FakeShell, cx: &mut VisualTestCont
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn it_opens_on_the_confirm_button_and_space_confirms(cx: &mut TestAppContext) {
     let (view, shell, cx) = folder(cx);
     ask_purge(&view, cx);
     assert_eq!(on(&view, cx), Some("confirm-ok"));
     space(cx);
     purged_a(&view, &shell, cx);
+}
+
+/// Shift of Shift+Delete still held when Enter comes (#1609).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn enter_confirms_while_shift_is_held(cx: &mut TestAppContext) {
+    let (view, shell, cx) = folder(cx);
+    ask_purge(&view, cx);
+    cx.simulate_keystrokes("shift-enter");
+    purged_a(&view, &shell, cx);
+}
+
+/// ... but not with Ctrl or Alt, which make another command of it.
+#[gpui::test]
+fn enter_with_ctrl_or_alt_presses_nothing(cx: &mut TestAppContext) {
+    let (view, shell, cx) = folder(cx);
+    ask_purge(&view, cx);
+    cx.simulate_keystrokes("ctrl-enter alt-enter ctrl-shift-enter");
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.confirm_title().is_some()));
+    assert!(shell.ops().is_empty());
 }
 
 /// The key combination that deleted for real: Explorer cancels here.
@@ -109,6 +131,7 @@ fn shift_tab_then_enter_cancels(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn left_after_right_goes_back_to_confirm(cx: &mut TestAppContext) {
     let (view, shell, cx) = folder(cx);
     ask_purge(&view, cx);
@@ -133,6 +156,7 @@ fn n_cancels_on_the_confirm_button(cx: &mut TestAppContext) {
 
 /// ... and Y on Cancel confirms.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn y_confirms_on_the_cancel_button(cx: &mut TestAppContext) {
     let (view, shell, cx) = folder(cx);
     ask_purge(&view, cx);

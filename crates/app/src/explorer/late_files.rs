@@ -137,9 +137,17 @@ fn is_locked(path: &Path) -> bool {
 }
 
 /// Whether a program has the file open for writing.
+#[cfg(not(target_os = "linux"))]
 fn is_written(path: &Path) -> bool {
     const FILE_SHARE_READ: u32 = 1;
     is_refused(path, FILE_SHARE_READ)
+}
+
+/// Whether a program has the file open for writing: Linux doesn't refuse an open for it, but
+/// tells who has the file open how.
+#[cfg(target_os = "linux")]
+fn is_written(path: &Path) -> bool {
+    arke_platform::linux::open_files::is_being_written(path)
 }
 
 /// Whether how another program has the file open keeps it from being read while `share` is
@@ -155,7 +163,7 @@ fn is_refused(path: &Path, share: u32) -> bool {
         .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
 }
 
-/// Not told here; the size no longer changing has to do.
+/// Never here: locks are advisory, so a file open elsewhere can still be read.
 #[cfg(not(windows))]
 fn is_refused(_: &Path, _: u32) -> bool {
     false

@@ -22,10 +22,16 @@ fn the_folder_we_came_from_stays_selected_while_sizes_re_sort_the_list(cx: &mut 
     wait_until(cx, &view, "sizes", |v| !v.folder_sizes_computing());
 
     // Into d05 and back up.
+    let d05 = root.join("d05");
     view.update(cx, |v, cx| {
-        v.navigate(root.join("d05"), NavKind::New, cx);
+        v.navigate(d05.clone(), NavKind::New, cx);
     });
-    wait_until(cx, &view, "d05", loaded(r"C:\sz\d05"));
+    wait_until(
+        cx,
+        &view,
+        "d05",
+        loaded(d05.to_str().expect("a UTF-8 path")),
+    );
     cx.simulate_keystrokes("alt-up");
     wait_until(cx, &view, "back up", loaded(r"C:\sz"));
     wait_until(cx, &view, "sizes again", |v| !v.folder_sizes_computing());

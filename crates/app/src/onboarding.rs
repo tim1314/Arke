@@ -244,7 +244,7 @@ impl Item {
             Self::ShowExtensions(_) => t!("settings.show_extensions"),
             Self::ExtensionColumn(_) => column(t!("col.extension")),
             Self::TypeColumn(_) => column(t!("col.type")),
-            Self::AttributesColumn(_) => column(t!("col.attributes")),
+            Self::AttributesColumn(_) => column(crate::prefs::attributes_title()),
             Self::FullDates(_) => t!("settings.dates"),
             Self::DecimalSizes(_) => t!("settings.size_units"),
             Self::FolderSizes(_) => t!("settings.folder_sizes"),
@@ -289,6 +289,7 @@ impl Item {
             Self::View(ViewMode::Icons) => t!("settings.view_icons"),
             Self::View(ViewMode::Columns) => t!("settings.view_columns"),
             Self::View(ViewMode::Photos) => t!("settings.view_photos"),
+            Self::View(ViewMode::List) => t!("view.list"),
             Self::FullDates(full) => crate::prefs::dates_label(full),
             Self::DecimalSizes(true) => t!("settings.size_units_decimal"),
             Self::DecimalSizes(false) => t!("settings.size_units_binary"),
@@ -329,10 +330,55 @@ fn sort_name(by: SortBy) -> Cow<'static, str> {
         SortBy::Size => t!("col.size"),
         SortBy::Created => t!("col.created"),
         SortBy::Extension => t!("col.extension"),
-        SortBy::Attributes => t!("col.attributes"),
+        SortBy::Attributes => crate::prefs::attributes_title(),
         SortBy::Dimensions => t!("col.dimensions"),
     }
 }
+
+/// The name of [`Takeover::Off`]: File Explorer, or whichever file manager the desktop has.
+pub(crate) const KEEP_TITLE: &str = if cfg!(windows) {
+    "onboarding.takeover_off"
+} else {
+    "onboarding.takeover_off_linux"
+};
+
+/// The folders the first run brings into the favorites, and where from: File Explorer's Quick
+/// access, or on Linux the file manager's bookmarks (GTK's, which GNOME Files, Caja, Nemo and
+/// Thunar share): `(title, description, reading, failed, summary, summary line)`.
+const fn pins_keys() -> [&'static str; 6] {
+    if cfg!(windows) {
+        [
+            "onboarding.pins_title",
+            "onboarding.pins_desc",
+            "onboarding.pins_reading",
+            "onboarding.pins_failed",
+            "welcome.sum_pins",
+            "welcome.pins_sub",
+        ]
+    } else {
+        [
+            "onboarding.pins_title_linux",
+            "onboarding.pins_desc_linux",
+            "onboarding.pins_reading_linux",
+            "onboarding.pins_failed_linux",
+            "welcome.sum_pins_linux",
+            "welcome.pins_sub_linux",
+        ]
+    }
+}
+
+/// The pins section's title ([`pins_keys`]).
+pub(crate) const PINS_TITLE: &str = pins_keys()[0];
+/// Its description.
+pub(crate) const PINS_DESC: &str = pins_keys()[1];
+/// While the pins are read.
+pub(crate) const PINS_READING: &str = pins_keys()[2];
+/// When they can't be.
+pub(crate) const PINS_FAILED: &str = pins_keys()[3];
+/// The section's name in the welcome page's summary.
+pub(crate) const SUM_PINS: &str = pins_keys()[4];
+/// The summary's line under the folders' names (`%{names}`).
+pub(crate) const PINS_SUB: &str = pins_keys()[5];
 
 /// How Arke takes over from File Explorer (the page's third section). The same three switches as
 /// Settings › Integration, with the same rules: taking over needs Arke to keep running in the
@@ -350,6 +396,13 @@ pub(crate) enum Takeover {
 
 impl Takeover {
     pub(crate) const ALL: [Self; 3] = [Self::Off, Self::Folders, Self::FoldersAndWinE];
+
+    /// The choices the page offers: Win+E and the File Explorer icon are Windows' own.
+    pub(crate) const OFFERED: &'static [Self] = if cfg!(windows) {
+        &Self::ALL
+    } else {
+        &[Self::Off, Self::Folders]
+    };
 
     /// What the settings have now.
     pub(crate) const fn of(s: &Settings) -> Self {

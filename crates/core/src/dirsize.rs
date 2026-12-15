@@ -913,6 +913,7 @@ mod tests {
     /// categories, space on disk, folders, each folder inside, for the drive and a folder on it,
     /// whatever the letter case; links don't count, nor does anything outside the folder.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn usage_from_the_file_table_matches_a_walk() {
         use crate::journal::{FakeJournal, LISTED_ROOT, Listed};
         let item = |parent: u32, name: &str, dir: bool, size: u64| Listed {
@@ -1017,6 +1018,7 @@ mod tests {
     /// still walked as before: nothing in it is counted twice, and the count matches a walk
     /// (#827).
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn cloud_folders_in_the_file_table_count_once() {
         use crate::journal::FakeJournal;
         const CLOUD_DIR: u32 = 0x10 | 0x400 | 0x40_0000;
@@ -1048,6 +1050,7 @@ mod tests {
     /// count of the profiles folder or the drive walks them, so what can be read counts and the
     /// rest makes it "at least"; a count inside one is left to a walk. Any letter case.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn hidden_profiles_are_walked_from_the_file_table() {
         use crate::journal::{FakeJournal, LISTED_ROOT, Listed};
         let item = |parent: u32, name: &str, dir: bool, size: u64| Listed {
@@ -1128,6 +1131,7 @@ mod tests {
     /// Several roots in one pass count the same as walking each one alone, each into its own
     /// group; an unreadable root makes only its group partial; no roots start nothing.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn usage_of_many_matches_walking_each_root() {
         let fs = FakeFs::new();
         fs.insert_dir(r"C:\a", vec![file("a.mp4", 5000), dir("x")]);
@@ -1163,6 +1167,7 @@ mod tests {
 
     /// The pass reports what is counted so far while it runs, never more than the end result.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn usage_of_many_reports_progress() {
         let fs = FakeFs::new();
         fs.insert_dir(r"C:\a", vec![file("f", 10), dir("slow")]);
@@ -1225,6 +1230,7 @@ mod tests {
     /// A walker that panics (a bug, a driver's) doesn't hang the count nor take it down: what
     /// it was listing counts as unread, the rest is counted; even when every walker panics.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn a_panicking_walker_leaves_a_partial_count() {
         let fs = FakeFs::new();
         fs.insert_dir(r"C:\q", vec![dir("bad"), dir("good")]);
@@ -1244,6 +1250,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn usage_counts_files_folders_and_space_on_disk() {
         let fs = FakeFs::new();
         let placeholder = 0x40_0000;
@@ -1302,6 +1309,7 @@ mod tests {
     /// below each (files directly in the root belong to none of them); the walk reports as it
     /// goes.
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn space_splits_by_category_and_by_folder() {
         let fs = FakeFs::new();
         fs.insert_dir(
@@ -1372,6 +1380,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn sums_nested_files_and_skips_links() {
         let fs = FakeFs::new();
         fs.insert_dir(r"C:\s", vec![dir("a"), file("top.txt", 10)]);
@@ -1392,6 +1401,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn tree_walk_reports_subfolders_on_the_way() {
         let fs = FakeFs::new();
         let at = |s| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
@@ -1440,10 +1450,10 @@ mod tests {
     fn real_fs_walk_matches_listing() {
         let tmp_dir = tempfile::tempdir().unwrap();
         let root = tmp_dir.path().to_path_buf();
-        std::fs::create_dir_all(root.join(r"a\b")).unwrap();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
         std::fs::write(root.join("one"), [0u8; 10]).unwrap();
-        std::fs::write(root.join(r"a\two"), [0u8; 200]).unwrap();
-        std::fs::write(root.join(r"a\b\three"), [0u8; 3000]).unwrap();
+        std::fs::write(root.join("a/two"), [0u8; 200]).unwrap();
+        std::fs::write(root.join("a/b/three"), [0u8; 3000]).unwrap();
         let cancel = AtomicBool::new(false);
         let real = crate::fs::RealFs;
         let size = dir_size(&real, &root, &cancel).unwrap();

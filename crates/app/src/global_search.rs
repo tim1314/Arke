@@ -4,6 +4,8 @@
 //! - Indexes local fixed drives (no network or removable drives), stored at
 //!   `%LOCALAPPDATA%\Arke\index.bin`.
 //! - The walk runs on a background thread at lowest I/O priority (`THREAD_MODE_BACKGROUND_BEGIN`).
+//!   A hard disk is walked by one thread, depth first, one partition after the other
+//!   ([`root_drives`], #1329).
 //! - Core logic is in `arke_core::index_service`; this module handles toggling, status and
 //!   dispatching queries.
 //! - With the optional background service (`arke-indexd`) installed, NTFS drives update live from
@@ -23,7 +25,7 @@ use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use arke_core::Fs;
-use arke_core::index::{IndexHit, ItemSink};
+use arke_core::index::{IndexHit, ItemSink, RootDrive};
 use arke_core::index_query::{self as iq, NameMatch};
 use arke_core::index_service::{IndexOptions, IndexService, IndexStatus};
 use arke_core::journal::Journal;
@@ -143,7 +145,8 @@ pub(crate) struct GlobalSearch {
     enabled: bool,
     service: Option<Arc<IndexService>>,
     pub(crate) status: IndexStatus,
-    /// Whether the background service is installed (`None`: not asked yet)
+    /// Whether the background service is installed (`None`: not asked yet, or a system without
+    /// one)
     pub(crate) service_installed: Option<bool>,
     /// The installed service's version when it isn't this Arke's (its program was copied at
     /// install and stays as it was when Arke updates): Settings offers to update it.
@@ -340,8 +343,17 @@ impl GlobalSearch {
             };
             let roots = without_skipped(roots, &skipped_drives);
             log::info!("global search index roots: {roots:?}");
+            // Only real drives are asked about their disks; the fake ones in tests have none.
+            let drives = if real {
+                root_drives(&roots, crate::platform::sys::drive_seeks, |root| {
+                    shell.drive_key(root)
+                })
+            } else {
+                Vec::new()
+            };
             let options = local_index_options(
                 roots,
+                drives,
                 cache,
                 installed.then(|| {
                     Arc::new(crate::platform::sys::SearchServiceJournal::new()) as Arc<dyn Journal>
@@ -362,7 +374,10 @@ impl GlobalSearch {
             };
             let stored = this.update(cx, |this, cx| {
                 this.service = Some(service);
-                this.service_installed = Some(installed);
+                // Only Windows and Linux have the service to offer; elsewhere nothing asks about
+                // it, so the search panel shows no button to install it.
+                this.service_installed =
+                    (cfg!(windows) || cfg!(target_os = "linux")).then_some(installed);
                 this.service_outdated = outdated;
                 this.refresh_status(cx);
             });
@@ -450,6 +465,9 @@ impl GlobalSearch {
             let cache = cache_dir.map(|dir| dir.join(net_cache_name(&root, target.as_deref())));
             let options = IndexOptions {
                 roots: vec![root],
+                // A share: what is behind it is the server's, and each listing waits on the
+                // network more than on its disks.
+                drives: Vec::new(),
                 cache,
                 // Each listing waits on the server: several at once, but few enough that the NAS
                 // still answers everyone else.
@@ -636,15 +654,16 @@ impl GlobalSearch {
         }))
     }
 
-    /// Install or remove the background service (UAC prompt). Restarts indexing afterwards to use
-    /// (or stop using) the journal.
+    /// Install or remove the background service (Windows: UAC's prompt, Linux: `pkexec`'s).
+    /// Restarts indexing afterwards to use (or stop using) the journal.
     pub(crate) fn set_service(&mut self, install: bool, cx: &mut Context<Self>) {
         // It installs into Program Files and the service list; a portable copy writes nothing
         // outside its folder (#345).
-        if self.service_busy || crate::paths::is_portable() {
+        if self.service_busy || crate::paths::is_portable() || service_from_config() {
             return;
         }
-        // Single binary: the service is `arke.exe --indexd …` (copied to Program Files on install).
+        // Single binary: the service is `arke --indexd …` (Windows copies it to Program Files on
+        // install; Linux uses a package's program where it is, copies another).
         let Ok(exe) = std::env::current_exe() else {
             return;
         };
@@ -653,11 +672,11 @@ impl GlobalSearch {
         let (tx, rx) = flume::bounded::<bool>(1);
         crate::explorer::spawn_thread("index-service-setup", move || {
             let args = if install {
-                let Some(sid) = crate::platform::sys::current_user_sid() else {
+                let Some(user) = crate::platform::sys::search_service_user() else {
                     let _ = tx.send(false);
                     return;
                 };
-                format!("--indexd install --user {sid}")
+                format!("--indexd install --user {user}")
             } else {
                 "--indexd uninstall".to_string()
             };
@@ -670,7 +689,7 @@ impl GlobalSearch {
                     );
                     false
                 }
-                // e.g. the user declined the UAC prompt
+                // e.g. the user declined UAC's or pkexec's prompt
                 Err(err) => {
                     log::info!(
                         "background service {} not done: {err}",
@@ -705,6 +724,21 @@ impl GlobalSearch {
             service.rebuild();
         }
     }
+
+    /// Drives came, went or were unlocked: one the index had to be built without may be readable
+    /// now. Looks in the background.
+    pub(crate) fn drives_changed(&self) {
+        if let Some(service) = &self.service {
+            service.drives_changed();
+        }
+    }
+}
+
+/// Whether the system's configuration turns the service on or off, not Arke (NixOS): no install
+/// or remove button, a line saying how instead. Looked at once.
+pub(crate) fn service_from_config() -> bool {
+    static FROM_CONFIG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FROM_CONFIG.get_or_init(crate::platform::sys::search_service_from_config)
 }
 
 /// The oldest service program that still does everything this Arke needs from it. The service
@@ -888,17 +922,20 @@ impl Drop for CancelOnDrop {
 /// benchmark builds exactly what the app builds.
 pub(crate) fn local_index_options(
     roots: Vec<PathBuf>,
+    drives: Vec<RootDrive>,
     cache: Option<PathBuf>,
     journal: Option<Arc<dyn Journal>>,
     can_build: Arc<dyn Fn() -> bool + Send + Sync>,
     skip_build_dirs: bool,
     excluded: Vec<PathBuf>,
 ) -> IndexOptions {
-    // Half the cores (max 8) so indexing doesn't saturate small machines.
+    // Half the cores (max 8) so indexing doesn't saturate small machines. Drives with a seek
+    // penalty get one thread each instead (`drives`, #1329).
     let threads =
         (std::thread::available_parallelism().map_or(4, std::num::NonZero::get) / 2).clamp(1, 8);
     IndexOptions {
         roots,
+        drives,
         cache,
         threads,
         thread_init: Arc::new(crate::platform::sys::lower_io_priority),
@@ -913,6 +950,27 @@ pub(crate) fn local_index_options(
         max_items: None,
         incremental: false,
     }
+}
+
+/// The drive each of `roots` is on, for how a walk lists it (#1329): a drive that `seeks` says
+/// is a hard disk is walked by one thread of its own, and the partitions of one physical disk
+/// (`disk`: [`Shell::drive_key`]) one after the other; the others share the walk's threads.
+/// Asks each drive once (no disk access, microseconds); background thread.
+pub(crate) fn root_drives(
+    roots: &[PathBuf],
+    seeks: impl Fn(&std::path::Path) -> bool,
+    disk: impl Fn(&std::path::Path) -> String,
+) -> Vec<RootDrive> {
+    roots
+        .iter()
+        .map(|root| {
+            if seeks(root) {
+                RootDrive::Seeking(disk(root))
+            } else {
+                RootDrive::Parallel
+            }
+        })
+        .collect()
 }
 
 /// Drops the drives the user excluded in settings.
@@ -1242,6 +1300,34 @@ mod tests {
     }
     use std::path::Path;
 
+    /// #1329: hard disks are named by their physical disk, so two partitions of one disk walk
+    /// one after the other; a drive without a seek penalty isn't asked which disk it is on.
+    #[test]
+    fn hard_disks_are_named_by_their_physical_disk() {
+        let roots: Vec<PathBuf> = [r"C:\", r"D:\", r"E:\", r"F:\"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let seeks = |root: &Path| !root.starts_with(r"C:\");
+        let disk = |root: &Path| {
+            assert!(!root.starts_with(r"C:\"), "the SSD isn't asked");
+            if root.starts_with(r"F:\") {
+                "disk2".to_owned()
+            } else {
+                "disk1".to_owned()
+            }
+        };
+        assert_eq!(
+            root_drives(&roots, seeks, disk),
+            [
+                RootDrive::Parallel,
+                RootDrive::Seeking("disk1".into()),
+                RootDrive::Seeking("disk1".into()),
+                RootDrive::Seeking("disk2".into()),
+            ]
+        );
+    }
+
     /// A drive letter mapped to another share gets another cache (its old index is another
     /// share's); a `\\server\share` location keeps the name it always had.
     #[test]
@@ -1261,6 +1347,7 @@ mod tests {
     /// A share opened both through its mapped drive and as `\\server\share` (both added
     /// automatically) is walked once; so is a folder inside another location.
     #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
     fn each_share_is_indexed_once() {
         let p = PathBuf::from;
         let unc = |root: &Path| {
@@ -1288,6 +1375,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
     fn local_folders_can_be_excluded_only_where_they_were_excluded() {
         let p = PathBuf::from;
         let mut st = crate::settings::Settings {
@@ -1316,6 +1404,7 @@ mod tests {
     /// A `subst` drive is a folder of another drive, and a volume can have more than one letter:
     /// each volume is indexed once (a `subst` drive used to be walked a second time).
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
     fn each_volume_is_indexed_once() {
         let p = PathBuf::from;
         let table = |root: &Path| {
@@ -1352,6 +1441,7 @@ mod tests {
 
     /// The real DOS device table: a fixed drive maps to a volume device, never to a folder.
     #[test]
+    #[cfg_attr(not(windows), ignore = "the DOS device table is Windows only")]
     fn the_system_drive_is_a_volume() {
         let device = crate::platform::sys::dos_device('C').expect("C: exists");
         assert!(

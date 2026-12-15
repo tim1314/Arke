@@ -73,6 +73,7 @@ fn shell_with(places: &[(&str, KnownFolder)]) -> Arc<FakeShell> {
 /// is read for them at all); a folder merely named like one doesn't. In the icons view they don't
 /// show the pictures they hold (#324), and one the user gave an icon of their own keeps it.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_user_s_known_folders_get_their_own_icon_where_they_are(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -168,6 +169,7 @@ fn the_user_s_known_folders_get_their_own_icon_where_they_are(cx: &mut TestAppCo
 /// and a folder Windows doesn't read a `desktop.ini` for keep what they showed before. Windows'
 /// own icons are never loaded.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini and Windows paths")]
 fn desktop_ini_tells_windows_own_folders_apart(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let dir = r"C:\old915\Users\bob";

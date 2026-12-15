@@ -1018,7 +1018,8 @@ impl BackupStore for FileBackup {
     }
 }
 
-#[cfg(test)]
+// Registry keys, `C:\` commands and junctions: only Windows has what these tests describe.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
