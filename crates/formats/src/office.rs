@@ -687,11 +687,15 @@ impl DocParser<'_> {
     }
 
     /// The picture just read joins the paragraph, at the size the document lays it out at.
+    /// A drawing that names no picture at all (a shape, a text box) joins nothing: it isn't one.
     fn finish_image(&mut self) {
         let Some(drawing) = self.drawing.take() else {
             return;
         };
-        let image = drawing.rel.as_deref().and_then(|rel| self.picture(rel));
+        let Some(rel) = drawing.rel else {
+            return;
+        };
+        let image = self.picture(&rel);
         let (width, height) = drawing
             .extent
             .map_or((0, 0), |(cx, cy)| (px_of_emu(cx), px_of_emu(cy)));
@@ -3479,7 +3483,8 @@ mod tests {
                 run("before"),
                 run("after")
             ),
-            // The drawing's text box text is skipped, and the drawing shows as an image.
+            // The drawing's text box text is skipped, and a drawing that names no picture shows
+            // nothing.
             r#"<w:p><w:r><w:drawing><wp:inline xmlns:wp="x"><w:txbxContent><w:p><w:r><w:t>hidden</w:t></w:r></w:p></w:txbxContent></wp:inline></w:drawing></w:r></w:p>"#.to_owned(),
             r"<w:p/><w:p/><w:p/>".to_owned(),
             r"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>new page</w:t><w:tab/><w:t>x</w:t></w:r></w:p>".to_owned(),
@@ -3498,19 +3503,12 @@ mod tests {
         assert!(matches!(&b[1], Block::Paragraph(s) if text(s) == "before"));
         assert_eq!(b[2], Block::PageBreak);
         assert!(matches!(&b[3], Block::Paragraph(s) if text(s) == "after"));
-        assert_eq!(
-            b[4],
-            Block::Image {
-                image: None,
-                width: 0,
-                height: 0
-            }
-        );
-        // Three blank paragraphs collapse to one; trailing blanks go.
-        assert_eq!(b[5], Block::Paragraph(Vec::new()));
-        assert_eq!(b[6], Block::PageBreak);
-        assert!(matches!(&b[7], Block::Paragraph(s) if text(s) == "new page    x"));
-        assert_eq!(b.len(), 8);
+        // The drawing's paragraph, empty, and three blank paragraphs collapse to one; trailing
+        // blanks go.
+        assert_eq!(b[4], Block::Paragraph(Vec::new()));
+        assert_eq!(b[5], Block::PageBreak);
+        assert!(matches!(&b[6], Block::Paragraph(s) if text(s) == "new page    x"));
+        assert_eq!(b.len(), 7);
     }
 
     /// A body paragraph holding one DrawingML picture: the picture `rel` names, laid out at
