@@ -358,6 +358,18 @@ pub(crate) use super::windows::icons::video_thumbnail_why as make_video_thumbnai
 pub(crate) use super::windows::icons::cloud_thumbnail as make_cloud_thumbnail;
 #[cfg(all(windows, not(test)))]
 pub(crate) use super::windows::pdf::render_page as render_pdf_page;
+
+// A picture Windows itself draws: a metafile (EMF), which the image decoder doesn't know. RGBA8
+// pixels, their size, and nothing where it isn't one.
+#[cfg(windows)]
+pub(crate) fn rasterize_metafile(emf: &[u8], max_side: u32) -> Option<(u32, u32, Vec<u8>)> {
+    arke_platform::windows::metafile::rasterize(emf, max_side)
+        .map(|image| (image.width(), image.height(), image.into_raw()))
+}
+#[cfg(not(windows))]
+pub(crate) fn rasterize_metafile(_emf: &[u8], _max_side: u32) -> Option<(u32, u32, Vec<u8>)> {
+    None
+}
 // A video's or audio file's details (frame size, length, bitrate) from the system's property
 // handlers, which `thumb_host.rs` also keeps out of Arke's process.
 #[cfg(all(windows, not(test)))]

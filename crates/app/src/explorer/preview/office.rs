@@ -184,10 +184,10 @@ fn decode_pictures(pictures: &[Vec<u8>]) -> Vec<Option<MdImage>> {
             if pixels >= DOC_IMAGE_PIXELS {
                 return None;
             }
-            let photo = arke_core::thumbs::decode_photo(bytes, DOC_IMAGE_SIDE).ok()?;
-            let (width, height) = (photo.image.width, photo.image.height);
+            let picture = decode_picture(bytes)?;
+            let (width, height) = (picture.width, picture.height);
             pixels += u64::from(width) * u64::from(height);
-            let image = crate::media::to_render_image(photo.image)?;
+            let image = crate::media::to_render_image(picture)?;
             Some(MdImage {
                 image,
                 width,
@@ -195,6 +195,20 @@ fn decode_pictures(pictures: &[Vec<u8>]) -> Vec<Option<MdImage>> {
             })
         })
         .collect()
+}
+
+/// One document picture, decoded at [`DOC_IMAGE_SIDE`]: the image decoder's own, or for a
+/// metafile (EMF), which it knows not, Windows' drawing of it.
+fn decode_picture(bytes: &[u8]) -> Option<arke_core::thumbs::Thumbnail> {
+    if let Ok(photo) = arke_core::thumbs::decode_photo(bytes, DOC_IMAGE_SIDE) {
+        return Some(photo.image);
+    }
+    let (width, height, rgba) = crate::platform::sys::rasterize_metafile(bytes, DOC_IMAGE_SIDE)?;
+    Some(arke_core::thumbs::Thumbnail {
+        width,
+        height,
+        rgba,
+    })
 }
 
 /// Reads an Office file on a background thread (`sheet` picks a workbook's sheet).

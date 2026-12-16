@@ -32,6 +32,7 @@ pub mod long_path;
 pub mod media_info;
 pub mod menu;
 pub mod menu_parts;
+pub mod metafile;
 pub mod net;
 pub mod open_together;
 pub mod open_with;
