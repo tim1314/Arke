@@ -22,7 +22,7 @@ exclude = ["third_party"]
 [workspace.package]
 # Arke's version. Only the crates that use it take it (`arke-app` and `arke-indexd`): a crate with a
 # version is rebuilt, with everything that depends on it, each time the version changes.
-version = "0.13.1"
+version = "0.13.2"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-only"
@@ -266,3 +266,6 @@ accesskit_windows = { path = "third_party/accesskit_windows" }
 # The COMPOUND_TEXT decoder of GPUI's X11 input method client: it read only UTF-8 segments and
 # zed-xim panicked on the rest, so typing Chinese with ibus on X11 ended Arke.
 xim-ctext = { path = "third_party/xim-ctext" }
+# The matcher of nucleo: a substring that ends a name with a non-ASCII char in it was not found
+# (#1648). Drop this once a nucleo-matcher after 0.3.1 has the fix.
+nucleo-matcher = { path = "third_party/nucleo-matcher" }

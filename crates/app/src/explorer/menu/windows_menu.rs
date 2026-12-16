@@ -49,8 +49,8 @@ impl ContextMenu {
         find(&self.entries, command).or_else(|| find(&self.source, command))
     }
 
-    /// Arke's rows that Windows' rows may repeat: the menu's, and the ones it [covers] under
-    /// other names.
+    /// Arke's rows that Windows' rows may repeat: the menu's, and the ones it [covers] without
+    /// having them.
     ///
     /// [covers]: ContextMenu::covers
     pub(super) fn ours(&self) -> std::borrow::Cow<'_, [MenuEntry]> {
@@ -286,8 +286,7 @@ impl ContextMenu {
     }
 
     pub(super) fn sync_pinned(&mut self, pinned: &[String]) {
-        // The sidebar's and Home's menus draw their own first level, with no pinned rows.
-        let Some(slot) = self.shell_slot.filter(|_| self.side.is_none()) else {
+        let Some(slot) = self.shell_slot else {
             return;
         };
         let start = slot - self.pinned_rows;

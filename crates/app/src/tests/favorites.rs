@@ -246,6 +246,88 @@ fn removing_a_favorite_from_its_menu_can_be_undone(cx: &mut TestAppContext) {
     );
 }
 
+/// Undo puts a favorite back exactly as it was, removed from its own menu in the sidebar: a file
+/// is still a file, the place in the list or on the tiles is the old one, and tiles that were
+/// Windows' default folders are still those, not a list of their own.
+#[gpui::test]
+fn a_favorite_undone_from_the_sidebar_is_as_it_was(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "places", |v| !v.places.is_empty());
+    let cases = [
+        (
+            "a file in the list",
+            Some(vec![p("a")]),
+            vec![p("d"), p("f.txt"), p("c")],
+            "pin-row-1",
+        ),
+        (
+            "a folder in the list, under the default tiles",
+            None,
+            vec![p("c"), p("d")],
+            "pin-row-0",
+        ),
+        ("a default tile", None, Vec::new(), "tile-slot-0"),
+    ];
+    for (what, tiles, list, selector) in cases {
+        change(cx, move |st| {
+            st.favorites = tiles;
+            st.favorite_files = list.iter().filter(|f| **f == p("f.txt")).cloned().collect();
+            st.pinned = list;
+        });
+        refresh(cx);
+        let before = current(cx);
+        side_menus::right_click(cx, selector);
+        side_menus::pick(cx, &t!("sidebar.remove_favorite"));
+        refresh(cx);
+        let gone = current(cx);
+        assert!(
+            gone.pinned != before.pinned || gone.favorites != before.favorites,
+            "{what} went"
+        );
+        let at = bounds(cx, "toast-notice-action-0").center();
+        click(cx, at);
+        let now = current(cx);
+        assert_eq!(now.favorite_files, before.favorite_files, "{what}");
+        assert_eq!(now.pinned, before.pinned, "{what}");
+        assert_eq!(now.favorites, before.favorites, "{what}");
+    }
+}
+
+/// "Remove from favorites" in the file list's menu offers the same Undo: a folder comes back in
+/// its slot with its name, and a file is still opened as a file.
+#[gpui::test]
+fn removing_a_favorite_from_the_file_list_can_be_undone(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![dir("a"), dir("b"), file("f.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a"), p("b")]);
+        st.pinned = vec![p("f.txt"), p("d")];
+        st.favorite_files = vec![p("f.txt")];
+        st.favorite_names
+            .insert(crate::place_names::key(&p("a")), "Work".into());
+    });
+    let before = current(cx);
+    for (row, removed) in [(0, p("a")), (2, p("f.txt"))] {
+        right_click(&view, cx, Some(row));
+        run_command(&view, cx, MenuCommand::TogglePin);
+        refresh(cx);
+        assert!(!current(cx).is_pinned(&removed, &[]), "{removed:?} went");
+        assert!(drawn(cx, "toast-notice-action-0"), "Undo for {removed:?}");
+        let at = bounds(cx, "toast-notice-action-0").center();
+        click(cx, at);
+        let now = current(cx);
+        assert_eq!(now.favorites, before.favorites);
+        assert_eq!(now.pinned, before.pinned);
+        assert_eq!(now.favorite_names, before.favorite_names);
+        assert_eq!(now.favorite_files, before.favorite_files);
+    }
+}
+
 /// The Favorites heading's "Add back default folders ›" lists Windows' own folders that aren't
 /// favorites any more, where Windows has them, and adds one back; with all of them favorites the
 /// row isn't there (#1081).
@@ -487,6 +569,25 @@ fn a_long_name_stays_on_its_tile(cx: &mut TestAppContext) {
         assert!(drawn(cx, slot), "{slot} is a tile");
     }
     assert!(!drawn(cx, "favorite-row-1"), "not a row");
+}
+
+/// #1672: a name of the sidebar's list that is cut off has its whole name on hover, as a tile has
+/// its path; a name that fits has no tooltip.
+#[gpui::test]
+fn a_cut_off_name_in_the_sidebar_shows_whole_on_hover(cx: &mut TestAppContext) {
+    const LONG_ROW: &str = "Quarterly reports for the board of directors and its committees 2026";
+    let (_ws, cx) = window(cx);
+    change(cx, |st| st.pinned = vec![p(LONG_ROW), p("a")]);
+    refresh(cx);
+    let cut = bounds(cx, &format!("sidebar {LONG_ROW}"));
+    hover_for_tooltip(cx, cut.center());
+    assert!(drawn(cx, "tooltip-card"), "the whole name, on hover");
+    cx.simulate_mouse_move(point(px(900.), px(600.)), None, Modifiers::none());
+    refresh(cx);
+    assert!(!drawn(cx, "tooltip-card"), "gone with the pointer");
+    let fits = bounds(cx, "sidebar a");
+    hover_for_tooltip(cx, fits.center());
+    assert!(!drawn(cx, "tooltip-card"), "a name that fits has none");
 }
 
 /// #1045: F2 right after clicking a favorite renames the favorite, as File Explorer renames the
@@ -1279,12 +1380,20 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
         ]),
         "a list row"
     );
-    // A folder in the tree: under the favorite `C:\w` (see above).
-    assert_eq!(
-        menu(cx, "sidebar d"),
-        with(&["sidebar.add_favorite"]),
-        "a folder in the tree"
-    );
+    // A folder in the tree: under the favorite `C:\w` (see above). It is the folder itself, not a
+    // link to it, so it has the list's row of buttons, Copy among them: nearest the pointer, so last
+    // here, where the menu opens upward.
+    let copy = t!("menu.copy").into_owned();
+    let mut in_tree = with(&["sidebar.add_favorite"]);
+    in_tree.retain(|row| *row != copy);
+    in_tree.extend(drawn_rows(&[
+        "-",
+        "menu.cut",
+        "menu.copy",
+        "menu.rename",
+        "menu.delete",
+    ]));
+    assert_eq!(menu(cx, "sidebar d"), in_tree, "a folder in the tree");
     open_home(cx, false);
     refresh(cx);
     assert_eq!(

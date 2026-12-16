@@ -1370,6 +1370,59 @@ fn touchpad_swipes_go_back_and_forward(cx: &mut TestAppContext) {
     assert_eq!(at(cx), Some(p(r"C:\b")), "the setting is off");
 }
 
+/// #1635: a precision touchpad's swipe comes through Direct Manipulation as pixels, between a
+/// start and an end: fingers right go back, left go forward, once per gesture. A short one
+/// doesn't count, nor one mostly down the list that drifts sideways.
+#[gpui::test]
+fn precision_touchpad_swipes_go_back_and_forward(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point, px};
+    let fs = FakeFs::new();
+    for dir in [r"C:\a", r"C:\b"] {
+        fs.insert_many(dir, 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "a", loaded(r"C:\a"));
+    view.update(cx, |e, cx| e.navigate(p(r"C:\b"), NavKind::New, cx));
+    wait_until(cx, &view, "b", loaded(r"C:\b"));
+    let at = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.update(cx, |e, _| e.display_path().map(Path::to_path_buf))
+    };
+    // One gesture: a start, `count` steps of (x, y) pixels, an end, as the ARM test machine's
+    // touchpad sends them (steps of 30 to 70 px).
+    let gesture = |cx: &mut VisualTestContext, x: f32, y: f32, count: usize| {
+        let event = |delta: (f32, f32), touch_phase| ScrollEvent {
+            position: point(px(400.), px(300.)),
+            delta: ScrollDelta::Pixels(point(px(delta.0), px(delta.1))),
+            touch_phase,
+            ..ScrollEvent::default()
+        };
+        cx.simulate_event(event((x, y), TouchPhase::Started));
+        for _ in 1..count {
+            cx.simulate_event(event((x, y), TouchPhase::Moved));
+        }
+        cx.simulate_event(event((0., 0.), TouchPhase::Ended));
+        cx.run_until_parked();
+    };
+    gesture(cx, 30., 0., 2);
+    assert_eq!(at(cx), Some(p(r"C:\b")), "a short swipe doesn't count");
+    gesture(cx, 45., 2., 8);
+    assert_eq!(
+        at(cx),
+        Some(p(r"C:\a")),
+        "fingers right: back, one step only"
+    );
+    gesture(cx, -45., -2., 8);
+    assert_eq!(at(cx), Some(p(r"C:\b")), "fingers left: forward");
+    gesture(cx, 20., 60., 10);
+    assert_eq!(
+        at(cx),
+        Some(p(r"C:\b")),
+        "scrolling down the list while drifting sideways"
+    );
+}
+
 /// Home where the tab starts, as when Arke takes File Explorer's Home over: nothing comes
 /// before it in the history.
 fn start_on_home(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {

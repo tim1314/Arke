@@ -622,7 +622,11 @@ fn app_main(mut args: Args) {
         if bench.is_none() {
             let (pending_tx, pending_rx) = flume::bounded(1);
             explorer::spawn_thread("update-cleanup", move || {
-                let _ = pending_tx.send(update::clean_up_old());
+                let pending = update::clean_up_old();
+                if pending.is_some() {
+                    update_quiet::probe_install_folder();
+                }
+                let _ = pending_tx.send(pending);
             });
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {

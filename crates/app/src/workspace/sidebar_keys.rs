@@ -265,7 +265,7 @@ impl SidebarKeys {
 
 impl Workspace {
     /// Whether the sidebar can take the keyboard (shown, not collapsed to its icons).
-    fn sidebar_takes_keys(cx: &mut gpui::App) -> bool {
+    pub(super) fn sidebar_takes_keys(cx: &mut gpui::App) -> bool {
         // Not while it is collapsed, nor while it has nothing to show and isn't drawn.
         !crate::theme::sidebar_gone()
             && !crate::settings::SettingsStore::global(cx)

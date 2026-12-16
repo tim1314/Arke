@@ -147,6 +147,25 @@ fn every_command_is_named_in_every_language() {
     }
 }
 
+/// #1627: a web page's address in the "Go to folder" box opens in the browser too.
+#[gpui::test]
+fn a_web_address_in_the_palette_opens_in_the_browser(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    let tabs = ws.read_with(cx, |ws, _| ws.tab_views().count());
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    cx.simulate_input("https://example.com/a?b=1");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let opened = cx.update(|_, cx| crate::workspace::update_page::opened_urls_for_test(cx));
+    assert_eq!(opened, ["https://example.com/a?b=1"]);
+    ws.read_with(cx, |ws, _| {
+        assert!(ws.palette.open.is_none());
+        assert_eq!(ws.tab_views().count(), tabs, "no tab for it");
+    });
+}
+
 #[gpui::test]
 fn ctrl_shift_p_searches_commands_and_enter_runs_one(cx: &mut TestAppContext) {
     let (ws, cx) = start(cx);

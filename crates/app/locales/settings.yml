@@ -1010,6 +1010,18 @@ report.what_cut:
   fr: "Voici exactement ce qui est enregistré. C'est plus long que ce qu'accepte GitHub : la copie omet donc les lignes les plus anciennes du journal. Le nom de votre compte, votre dossier de profil et les noms de serveurs sont remplacés ; enregistrez-le dans un fichier pour le modifier avant de l'envoyer."
   ko: "저장하는 내용은 정확히 이 내용입니다. GitHub 이슈에 쓸 수 있는 길이를 넘어서 복사할 때는 가장 오래된 로그 줄이 빠집니다. 계정 이름, 프로필 폴더, 서버 이름은 바뀌어 들어갑니다. 보내기 전에 수정하려면 파일로 저장하세요."
   th: "ระบบจะบันทึกเนื้อหานี้ตามที่เห็นเท่านั้น เนื้อหายาวเกินกว่าที่ GitHub รับได้ การคัดลอกจึงตัดบรรทัดบันทึกที่เก่าที่สุดออก ชื่อบัญชี โฟลเดอร์โปรไฟล์ และชื่อเซิร์ฟเวอร์ของคุณจะถูกแทนที่ บันทึกเป็นไฟล์เพื่อแก้ไขก่อนส่งได้"
+report.paste_hint:
+  en: "The GitHub form gets only the most useful log lines. The complete report is on the clipboard: press Ctrl+V in the form's Log box to replace them. If it is too long, drag the saved file in."
+  zh-TW: "GitHub 表單只會填入最有用的記錄。完整內容在剪貼簿裡：在表單的 Log 欄按 Ctrl+V 取代；太長的話，把存好的檔案拖進去。"
+  zh-CN: "GitHub 表单里只会填入最有用的日志。完整内容在剪贴板里：在表单的 Log 框按 Ctrl+V 替换；太长的话，把保存的文件拖进去。"
+  de: "Das GitHub-Formular erhält nur die nützlichsten Protokollzeilen. Der vollständige Bericht liegt in der Zwischenablage: Drücken Sie Strg+V im Feld „Log“, um sie zu ersetzen. Ist er zu lang, ziehen Sie die gespeicherte Datei hinein."
+  es: "El formulario de GitHub recibe solo las líneas de registro más útiles. El informe completo está en el portapapeles: pulse Ctrl+V en el cuadro Log para sustituirlas. Si es demasiado largo, arrastre el archivo guardado."
+  pt-BR: "O formulário do GitHub recebe apenas as linhas de log mais úteis. O relatório completo está na área de transferência: pressione Ctrl+V na caixa Log para substituí-las. Se for longo demais, arraste o arquivo salvo para lá."
+  ja: "GitHub のフォームには、特に役立つログの行だけが入ります。完全なレポートはクリップボードにあります。フォームの Log 欄で Ctrl+V を押すと置き換えられます。長すぎる場合は、保存したファイルをドラッグしてください。"
+  ru: "В форму GitHub попадают только самые полезные строки журнала. Полный отчет находится в буфере обмена: нажмите Ctrl+V в поле Log, чтобы заменить их. Если он слишком длинный, перетащите в форму сохраненный файл."
+  fr: "Le formulaire GitHub ne reçoit que les lignes de journal les plus utiles. Le rapport complet est dans le presse-papiers : appuyez sur Ctrl+V dans la zone Log pour les remplacer. S'il est trop long, faites glisser le fichier enregistré."
+  ko: "GitHub 양식에는 가장 유용한 로그 줄만 채워집니다. 전체 보고서는 클립보드에 있으니 양식의 Log 칸에서 Ctrl+V를 눌러 바꾸세요. 너무 길면 저장한 파일을 끌어다 놓으세요."
+  th: "แบบฟอร์ม GitHub จะมีเฉพาะบรรทัดบันทึกที่มีประโยชน์ที่สุด รายงานฉบับเต็มอยู่ในคลิปบอร์ด กด Ctrl+V ในช่อง Log เพื่อแทนที่ ถ้ายาวเกินไป ให้ลากไฟล์ที่บันทึกไว้เข้าไป"
 report.github:
   en: Report a problem on GitHub
   zh-TW: 在 GitHub 回報問題

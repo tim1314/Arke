@@ -864,7 +864,7 @@ impl Explorer {
                     .text_color(theme::text_subtle())
                     .child(t!("search.index_enable_tip").to_string()),
             )
-            .child(
+            .child(Self::own_press(
                 crate::components::Button::new(
                     "scope-enable-index",
                     t!("scope.enable").into_owned(),
@@ -877,7 +877,8 @@ impl Explorer {
                     GlobalSearch::enable(cx);
                     this.run_global(cx);
                 })),
-            )
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -915,7 +916,7 @@ impl Explorer {
         let mut row = div().mt(theme::s_8()).flex().gap(theme::s_8());
         for (target, id, label) in targets {
             let target = *target;
-            row = row.child(
+            row = row.child(Self::own_press(
                 crate::components::Button::new(*id, label.to_string())
                     .icon(target.icon())
                     .size(crate::components::ButtonSize::Regular)
@@ -924,7 +925,8 @@ impl Explorer {
                         this.set_scope(target, cx);
                         this.keep_filter_focus(window, cx);
                     })),
-            );
+                cx,
+            ));
         }
         Some(row.into_any_element())
     }
