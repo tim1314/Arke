@@ -795,6 +795,7 @@ settings.flat_view:
   ru: "Плоский список"
   fr: "Vue à plat"
   ko: "평면 보기"
+  th: "มุมมองแบบแบน"
 settings.flat_view_desc:
   en: "In Details view, click once to open every folder below in place; click again for all folders above all files"
   zh-TW: "詳細資料檢視中，點一次展開下面所有資料夾；再點一次把所有資料夾排在上面、全部檔案排在下面"
@@ -806,6 +807,7 @@ settings.flat_view_desc:
   ru: "В виде «Таблица» один клик раскрывает все вложенные папки, второй — все папки сверху, все файлы ниже"
   fr: "En affichage Détails, un clic ouvre tous les sous-dossiers ; un autre place tous les dossiers en haut et tous les fichiers en bas"
   ko: "자세히 보기에서 한 번 클릭하면 아래의 모든 폴더가 펼쳐지고, 다시 클릭하면 모든 폴더가 위에, 모든 파일이 아래에 표시됩니다"
+  th: "ในมุมมองรายละเอียด คลิกหนึ่งครั้งเพื่อเปิดโฟลเดอร์ทั้งหมดด้านล่าง คลิกอีกครั้งเพื่อให้โฟลเดอร์ทั้งหมดอยู่ด้านบนและไฟล์ทั้งหมดอยู่ด้านล่าง"
 settings.context_menu:
   en: Context menu
   zh-TW: 右鍵選單

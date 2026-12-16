@@ -114,6 +114,7 @@ ctx.flat_expand:
   ru: "Плоский список: раскрыть все"
   fr: "Vue à plat : tout développer"
   ko: "평면 보기: 모두 펼치기"
+  th: "มุมมองแบบแบน: ขยายทั้งหมด"
 ctx.flat_flat:
   en: "Flat view: folders above, files below"
   zh-TW: "平面檢視：資料夾在上、檔案在下"
@@ -125,6 +126,7 @@ ctx.flat_flat:
   ru: "Плоский список: папки сверху, файлы ниже"
   fr: "Vue à plat : dossiers en haut, fichiers en bas"
   ko: "평면 보기: 폴더를 위에, 파일을 아래에"
+  th: "มุมมองแบบแบน: โฟลเดอร์ด้านบน ไฟล์ด้านล่าง"
 ctx.flat_off:
   en: "Flat view: off"
   zh-TW: "平面檢視：關閉"
@@ -136,6 +138,7 @@ ctx.flat_off:
   ru: "Плоский список: выключить"
   fr: "Vue à plat : désactivée"
   ko: "평면 보기: 끄기"
+  th: "มุมมองแบบแบน: ปิด"
 ctx.view_icons:
   en: Large icons (Ctrl+Shift+2)
   zh-TW: 大圖示（Ctrl+Shift+2）

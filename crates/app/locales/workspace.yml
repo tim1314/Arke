@@ -2092,6 +2092,7 @@ cmd.toggle_flat:
   ru: "Плоский список"
   fr: "Vue à plat"
   ko: "평면 보기"
+  th: "มุมมองแบบแบน"
 cmd.quick_look:
   en: Quick Look
   zh-TW: 快速預覽

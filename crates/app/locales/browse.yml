@@ -1202,6 +1202,7 @@ quick_search.title:
   ru: "Быстрый поиск"
   fr: "Recherche rapide"
   ko: "빠른 검색"
+  th: "ค้นหาด่วน"
 quick_search.placeholder:
   en: Search this folder and its subfolders
   zh-TW: 搜尋這個資料夾和它的子資料夾
@@ -1213,6 +1214,7 @@ quick_search.placeholder:
   ru: "Искать в этой папке и подпапках"
   fr: "Rechercher dans ce dossier et ses sous-dossiers"
   ko: "이 폴더와 하위 폴더에서 검색"
+  th: "ค้นหาในโฟลเดอร์นี้และโฟลเดอร์ย่อย"
 view.flat_desc:
   en: "Click once: every folder below opens in place. Again: all folders above all files"
   zh-TW: "點一次：展開下面所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1224,6 +1226,7 @@ view.flat_desc:
   ru: "Один клик: все вложенные папки раскрываются. Ещё раз: все папки сверху, все файлы ниже"
   fr: "Un clic : tous les sous-dossiers s'ouvrent. Encore un : tous les dossiers en haut, tous les fichiers en bas"
   ko: "한 번 클릭: 아래의 모든 폴더가 펼쳐집니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
+  th: "คลิกหนึ่งครั้ง: เปิดโฟลเดอร์ทั้งหมดด้านล่าง คลิกอีกครั้ง: โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง"
 view.flat_expanded_desc:
   en: "Every folder is open. Click again: all folders above all files"
   zh-TW: "已展開所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1235,6 +1238,7 @@ view.flat_expanded_desc:
   ru: "Все папки раскрыты. Ещё раз: все папки сверху, все файлы ниже"
   fr: "Tous les dossiers sont ouverts. Encore un clic : tous les dossiers en haut, tous les fichiers en bas"
   ko: "모든 폴더가 펼쳐져 있습니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
+  th: "โฟลเดอร์ทั้งหมดเปิดอยู่ คลิกอีกครั้ง: โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง"
 view.flat_flat_desc:
   en: "All folders above, every file below. Click again: back to the normal list"
   zh-TW: "所有資料夾在上、全部檔案在下；再點一次恢復一般清單"
@@ -1246,6 +1250,7 @@ view.flat_flat_desc:
   ru: "Все папки сверху, все файлы ниже. Ещё раз: обычный список"
   fr: "Tous les dossiers en haut, tous les fichiers en bas. Encore un clic : retour à la liste normale"
   ko: "모든 폴더가 위에, 모든 파일이 아래에. 다시 클릭: 일반 목록으로"
+  th: "โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง คลิกอีกครั้ง: กลับไปยังรายการปกติ"
 sel.count:
   en: "%{count} selected"
   zh-TW: 已選取 %{count} 個
