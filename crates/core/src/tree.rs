@@ -176,8 +176,8 @@ fn push_flat_by_name<'a>(
 /// A sorted listing's entries by name: its folder run and file run merged (a listing with
 /// folders among files is already in that order).
 fn in_name_order(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
-    let split = entries.partition_point(|e| e.is_dir_like());
-    let mixed = entries[split..].iter().any(|e| e.is_dir_like());
+    let split = entries.partition_point(Entry::is_dir_like);
+    let mixed = entries[split..].iter().any(Entry::is_dir_like);
     let (dirs, file_run) = entries.split_at(split);
     let (mut i, mut j, mut plain) = (0, 0, 0);
     std::iter::from_fn(move || {

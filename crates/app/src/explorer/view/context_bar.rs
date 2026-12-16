@@ -443,7 +443,7 @@ impl Explorer {
                         if this.view_mode != ViewMode::Details {
                             this.view_details(&ViewDetails, w, cx);
                         }
-                        this.flat_cycle(cx);
+                        Self::flat_cycle(cx);
                     }),
                 )
             })

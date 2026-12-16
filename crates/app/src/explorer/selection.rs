@@ -183,11 +183,11 @@ impl Explorer {
         // Grouped by a date, folders go into the date sections only outside column view.
         self.ensure_sorted(cx);
         self.icons.recenter |= mode == ViewMode::Icons;
-        if mode != ViewMode::Details {
-            self.tree_clear();
-        } else {
+        if mode == ViewMode::Details {
             // Flat view lists nothing while another view shows; fill what it missed.
             self.flat_fill(cx);
+        } else {
+            self.tree_clear();
         }
         if mode != ViewMode::Columns {
             // Stops the parent column's watch, also in a tab not drawn right now.

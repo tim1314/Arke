@@ -364,9 +364,8 @@ impl Explorer {
     /// Ctrl+wheel over the list. Returns whether the event was used (so the list doesn't scroll).
     fn on_zoom_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
         let notches = match event.delta {
-            ScrollDelta::Lines(p) => p.y,
             // A page wheel arrives in detents (see gpui-fast's page scrolling), one per notch.
-            ScrollDelta::Pages(p) => p.y,
+            ScrollDelta::Lines(p) | ScrollDelta::Pages(p) => p.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
         };
         self.zoom_by_notches(notches, cx)

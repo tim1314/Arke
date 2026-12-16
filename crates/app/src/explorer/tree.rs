@@ -33,7 +33,7 @@ use rust_i18n::t;
 
 use super::{AppEvent, Explorer, ToggleFlat, ToggleTree, ViewMode};
 use crate::assets::Icon;
-use crate::settings::SettingsStore;
+use crate::settings::{Settings, SettingsStore};
 use crate::theme;
 
 /// Expanded folders (and the column view's parent column) with at most this many items resort
@@ -104,6 +104,12 @@ struct Restore {
 }
 
 /// A tab's tree state.
+// A tree has one flag per independent choice (shown, flat, its first stage, saved expansions);
+// grouping them into enums would obscure what each one means.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per independent choice"
+)]
 pub(super) struct Tree {
     /// The setting is on.
     enabled: bool,
@@ -697,13 +703,17 @@ impl Explorer {
 
     /// Cycles flat view for every tab: off → every folder expanded in place → all folders above
     /// all files → off.
+    #[expect(
+        clippy::unused_self,
+        reason = "the signature is the event listener's, which passes the Explorer"
+    )]
     pub(super) fn toggle_flat(&mut self, _: &ToggleFlat, _: &mut Window, cx: &mut Context<Self>) {
-        self.flat_cycle(cx);
+        Self::flat_cycle(cx);
     }
 
     /// Cycles flat view, as the view switcher's flat segment does.
-    pub(super) fn flat_cycle(&mut self, cx: &mut Context<Self>) {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.cycle_flat_view(), cx));
+    pub(super) fn flat_cycle(cx: &mut Context<Self>) {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(Settings::cycle_flat_view, cx));
     }
 
     /// The setting changed.
@@ -979,10 +989,10 @@ impl Explorer {
     /// busy folder reports changes faster than the list can be put together, and rebuilding it
     /// for each would keep the UI thread busy forever.
     fn flat_settle_later(&mut self, cx: &mut Context<Self>) {
+        const PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
         if self.tree.flat_settle_task.is_some() {
             return;
         }
-        const PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
         self.tree.flat_settle_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PAUSE).await;
             let _ = this.update(cx, |this, cx| {
@@ -993,7 +1003,6 @@ impl Explorer {
         }));
     }
 
-    /// Collects the folders below the folder shown that flat view hasn't expanded yet.
     // ───────────────────────── Saved workspaces (#760) ─────────────────────────
 
     /// The folders expanded in the Details list, by row name (`sub\deeper`), parents first: what
@@ -1143,6 +1152,10 @@ impl Explorer {
     }
 
     /// A listing, change or failure for the expanded folder `rel`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one branch per kind of listing event, kept together"
+    )]
     pub(super) fn handle_tree_io(
         &mut self,
         node_id: u64,
@@ -1245,7 +1258,10 @@ impl Explorer {
             // Stale: an earlier listing of this folder.
             _ => return,
         };
-        self.tree.incomplete = (self.tree.incomplete as i64 + incomplete_delta).max(0) as usize;
+        let incomplete = i64::try_from(self.tree.incomplete)
+            .unwrap_or(i64::MAX)
+            .saturating_add(incomplete_delta);
+        self.tree.incomplete = usize::try_from(incomplete.max(0)).unwrap_or(usize::MAX);
         if !removed_children.is_empty() {
             self.drop_expansions(&removed_children);
         }
@@ -1453,7 +1469,7 @@ fn flat_list<'a>(
     if sort.is_name_descending() {
         // The name order reversed, each block: folders above files, longest name first.
         let mut flat = core_tree::flatten_flat_by_name(top, expansion);
-        let split = flat.entries.partition_point(|e| e.is_dir_like());
+        let split = flat.entries.partition_point(Entry::is_dir_like);
         flat.entries[..split].reverse();
         flat.entries[split..].reverse();
         return flat;
@@ -1461,7 +1477,7 @@ fn flat_list<'a>(
     let flat = core_tree::flatten_flat(top, expansion);
     // Folders above files, each block in the tab's order: the sort spec may put files first
     // (or mix them), but flat view keeps its own lay-out.
-    let split = flat.entries.partition_point(|e| e.is_dir_like());
+    let split = flat.entries.partition_point(Entry::is_dir_like);
     let (folders, files) = flat.entries.split_at(split);
     let mut entries = service::resort(folders, sort);
     entries.extend(service::resort(files, sort));

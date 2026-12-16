@@ -8,8 +8,9 @@
 //! Jobs may block (a listing on a slow network share does): the pool only bounds how many run at
 //! once, it never runs a job on the thread that queued it.
 
+use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long an idle thread waits for more work before it ends.
@@ -54,7 +55,7 @@ impl Pool {
 
     /// Queues `job`: an idle thread takes it, or a new thread starts (up to the bound).
     pub(crate) fn execute(&self, job: Job) {
-        let mut state = self.0.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.0.state.lock();
         state.queue.push_back(job);
         // A worker for every job no waiting one will take: more jobs than idle workers means
         // some would wait for a worker that is running a long job (a hung listing blocked the
@@ -68,11 +69,7 @@ impl Pool {
                 .spawn(move || run(&inner));
             if let Err(err) = spawned {
                 log::error!("failed to start a pooled thread: {err}");
-                self.0
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .threads -= 1;
+                self.0.state.lock().threads -= 1;
             }
             return;
         }
@@ -84,32 +81,34 @@ impl Pool {
 
 /// One pool thread: runs queued jobs until the queue has been empty for [`KEEP`].
 fn run(inner: &Arc<Inner>) {
-    let mut state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
-        if let Some(job) = state.queue.pop_front() {
-            drop(state);
-            // A failing job must not take its thread down; the pool keeps running the rest.
-            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-            if ran.is_err() {
-                log::error!("a pooled job panicked");
+        // Takes a job, waiting for one while idle: the queue's lock is only held in here, never
+        // while a job runs.
+        let job = {
+            let mut state = inner.state.lock();
+            loop {
+                if let Some(job) = state.queue.pop_front() {
+                    drop(state);
+                    break job;
+                }
+                state.idle += 1;
+                let waited = inner.work.wait_for(&mut state, KEEP);
+                state.idle -= 1;
+                // Woken for a job (or one arrived just as the wait timed out): go take it.
+                if !state.queue.is_empty() {
+                    continue;
+                }
+                if waited.timed_out() {
+                    state.threads -= 1;
+                    drop(state);
+                    return;
+                }
             }
-            state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
-            continue;
-        }
-        state.idle += 1;
-        let (next, waited) = inner
-            .work
-            .wait_timeout(state, KEEP)
-            .unwrap_or_else(PoisonError::into_inner);
-        state = next;
-        state.idle -= 1;
-        // Woken for a job (or one arrived just as the wait timed out): go take it.
-        if !state.queue.is_empty() {
-            continue;
-        }
-        if waited.timed_out() {
-            state.threads -= 1;
-            return;
+        };
+        // A failing job must not take its thread down; the pool keeps running the rest.
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+        if ran.is_err() {
+            log::error!("a pooled job panicked");
         }
     }
 }

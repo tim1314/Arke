@@ -117,7 +117,7 @@ impl QuickSearch {
             input.set_placeholder(t!("quick_search.placeholder").into_owned(), cx);
             input
         });
-        let _input = cx.subscribe_in(&input, window, Self::on_input);
+        let input_subscription = cx.subscribe_in(&input, window, Self::on_input);
         window.focus(&input.focus_handle(cx), cx);
         let (tx, rx) = flume::unbounded::<SearchResults>();
         let service = SearchService::new(
@@ -126,7 +126,7 @@ impl QuickSearch {
                 let _ = tx.send(results);
             }),
         );
-        let _results = cx.spawn(async move |this, cx| {
+        let results_task = cx.spawn(async move |this, cx| {
             while let Ok(results) = rx.recv_async().await {
                 let _ = this.update(cx, |this, cx| {
                     if results.generation != this.service.current_gen() {
@@ -150,8 +150,8 @@ impl QuickSearch {
             menu: None,
             walking: false,
             focus,
-            _input,
-            _results,
+            _input: input_subscription,
+            _results: results_task,
         }
     }
 
@@ -180,7 +180,7 @@ impl QuickSearch {
         match event {
             InputEvent::Changed => self.restart(cx),
             InputEvent::Confirm => {
-                if let Some(ix) = self.cursor.or((!self.hits.is_empty()).then_some(0)) {
+                if let Some(ix) = self.cursor.or_else(|| (!self.hits.is_empty()).then_some(0)) {
                     self.open_hit(ix, cx);
                 }
             }
@@ -282,8 +282,7 @@ impl QuickSearch {
         let icon = crate::explorer::kind_icon(arke_core::filetype::file_kind(entry), theme::icon());
         let parent = Path::new(&*hit.rel)
             .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
         let chosen = self.cursor == Some(ix);
         let menu = self.menu.as_ref().is_some_and(|(m, _)| *m == ix);
         div()
@@ -334,12 +333,7 @@ impl QuickSearch {
     }
 
     /// The right-click menu of the hit: open it, or open its folder with it selected.
-    fn render_menu(
-        &self,
-        ix: usize,
-        at: Point<gpui::Pixels>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_menu(ix: usize, at: Point<gpui::Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
         let row = |id: &'static str,
                    icon: Icon,
                    label: String,
@@ -454,7 +448,7 @@ impl gpui::Render for QuickSearch {
                         )
                     })
                     .when(count > 0, |d| d.child(list))
-                    .children(menu.map(|(ix, at)| self.render_menu(ix, at, cx))),
+                    .children(menu.map(|(ix, at)| Self::render_menu(ix, at, cx))),
             )
     }
 }

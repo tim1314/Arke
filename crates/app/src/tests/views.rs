@@ -8,7 +8,7 @@ use super::*;
 use crate::explorer::{IconSize, ViewMode};
 use crate::folder_views::FolderViewStore;
 use crate::media::MediaKey;
-use crate::settings::SettingsStore;
+use crate::settings::{Settings, SettingsStore};
 
 fn sep(parts: &[&str]) -> String {
     parts.join(&arke_core::tree::SEP.to_string())
@@ -475,7 +475,7 @@ fn flat_view_lists_every_folder_and_file_below(cx: &mut TestAppContext) {
 fn flat_view_expands_everything_then_goes_flat(cx: &mut TestAppContext) {
     fn cycle(cx: &mut VisualTestContext) {
         cx.update(|_, cx| {
-            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.cycle_flat_view(), cx));
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(Settings::cycle_flat_view, cx));
         });
         cx.run_until_parked();
     }
@@ -533,7 +533,7 @@ fn flat_view_settles_once_per_wave(cx: &mut TestAppContext) {
     let subs: Vec<_> = (0..FOLDERS).map(|i| dir(&format!("d{i:03}"))).collect();
     fs.insert_dir(r"C:\w", subs);
     for i in 0..FOLDERS {
-        fs.insert_dir(&format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
+        fs.insert_dir(format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
     }
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
@@ -563,7 +563,7 @@ fn flat_view_updates_folders_past_the_watch_bound(cx: &mut TestAppContext) {
     let subs: Vec<_> = (0..FOLDERS).map(|i| dir(&format!("d{i:03}"))).collect();
     fs.insert_dir(r"C:\w", subs);
     for i in 0..FOLDERS {
-        fs.insert_dir(&format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
+        fs.insert_dir(format!(r"C:\w\d{i:03}"), vec![file("f.txt", 1)]);
     }
     let kept = Arc::clone(&fs);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");

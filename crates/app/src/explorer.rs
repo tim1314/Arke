@@ -1585,7 +1585,7 @@ impl Explorer {
                 // back to back would hold the UI thread for seconds: let the loop breathe while
                 // more are queued (with none left, receiving waits and yields anyway).
                 handled += 1;
-                if handled % 128 == 0 && !events_rx.is_empty() {
+                if handled.is_multiple_of(128) && !events_rx.is_empty() {
                     // Let the loop breathe while more are queued. A test's clock moves only when
                     // the test advances it, so there the loop just goes on.
                     #[cfg(not(test))]

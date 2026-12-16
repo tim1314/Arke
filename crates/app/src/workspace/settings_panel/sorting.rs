@@ -308,7 +308,7 @@ pub(super) fn flat_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
         Icon::ViewList,
         t!("settings.flat_view"),
         Some(t!("settings.flat_view_desc")),
-        switch("flat-view", p.s.flat_view_on(), |st| st.cycle_flat_view()),
+        switch("flat-view", p.s.flat_view_on(), Settings::cycle_flat_view),
     )
 }
 

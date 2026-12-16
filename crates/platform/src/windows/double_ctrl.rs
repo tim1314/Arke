@@ -79,6 +79,7 @@ fn run(stopped: &AtomicBool) {
     let hook =
         match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), module.map(Into::into), 0) }
         {
+            // SAFETY: the installed hook's handle is owned from here on; its `Drop` removes it.
             Ok(hook) => unsafe { Owned::new(hook) },
             Err(err) => {
                 log::warn!("double Ctrl hook: cannot install: {err}");
@@ -113,11 +114,13 @@ fn keep_responsive() {
         ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
         StateMask: 0,
     };
+    // SAFETY: the current thread's pseudo handle is always valid to pass to thread calls.
+    let thread = unsafe { GetCurrentThread() };
     // SAFETY: thread is this thread's pseudo handle; state is a valid
     // THREAD_POWER_THROTTLING_STATE of the size passed.
     let unthrottled = unsafe {
         SetThreadInformation(
-            GetCurrentThread(),
+            thread,
             ThreadPowerThrottling,
             (&raw const state).cast(),
             u32::try_from(std::mem::size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
@@ -127,9 +130,7 @@ fn keep_responsive() {
         log::debug!("double Ctrl hook: could not opt out of EcoQoS: {err}");
     }
     // SAFETY: thread is this thread's pseudo handle; only this thread changes.
-    if let Err(err) =
-        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) }
-    {
+    if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_PRIORITY_TIME_CRITICAL) } {
         log::debug!("double Ctrl hook: could not raise its priority: {err}");
     }
 }
