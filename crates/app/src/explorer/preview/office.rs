@@ -168,15 +168,25 @@ fn column_widths(book: &Workbook) -> Vec<f32> {
 /// Long side a document's picture is decoded at: the shape it is laid out in is at most a page
 /// wide, and Quick Look's page is narrower than this.
 const DOC_IMAGE_SIDE: u32 = 1200;
+/// Pixels decoded for one document's pictures (48 megapixels, about 190 MB in the atlas once
+/// drawn): a manual of screenshots stays far below it, a document of full-page photos stops here
+/// instead of taking all the memory, and the pictures past it show as placeholders.
+const DOC_IMAGE_PIXELS: u64 = 48 * 1000 * 1000;
 
 /// A document's pictures, decoded: a `None` for one that can't be (a format the decoder doesn't
-/// know, a damaged part), which shows as a placeholder.
+/// know, a damaged part, or one past the pixels the preview decodes), which shows as a
+/// placeholder.
 fn decode_pictures(pictures: &[Vec<u8>]) -> Vec<Option<MdImage>> {
+    let mut pixels = 0_u64;
     pictures
         .iter()
         .map(|bytes| {
+            if pixels >= DOC_IMAGE_PIXELS {
+                return None;
+            }
             let photo = arke_core::thumbs::decode_photo(bytes, DOC_IMAGE_SIDE).ok()?;
             let (width, height) = (photo.image.width, photo.image.height);
+            pixels += u64::from(width) * u64::from(height);
             let image = crate::media::to_render_image(photo.image)?;
             Some(MdImage {
                 image,

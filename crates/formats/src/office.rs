@@ -30,8 +30,9 @@ const MAX_SLIDE: u64 = 1024 * 1024;
 const MAX_SLIDES_TOTAL: u64 = 16 * 1024 * 1024;
 /// Largest embedded thumbnail read.
 const MAX_THUMBNAIL: u64 = 4 * 1024 * 1024;
-/// Pictures read from one document.
-const MAX_IMAGES: usize = 24;
+/// Pictures read from one document: a manual has one per step, so dozens are normal (their bytes
+/// are still capped by [`MAX_IMAGE_TOTAL`], and a flood of tiny parts is what this bound is for).
+const MAX_IMAGES: usize = 256;
 /// Decompressed bytes read from one picture.
 const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 /// Decompressed bytes read from all of a document's pictures together.
@@ -3512,15 +3513,18 @@ mod tests {
         assert_eq!(b.len(), 8);
     }
 
+    /// A body paragraph holding one DrawingML picture: the picture `rel` names, laid out at
+    /// `extent` (a `<wp:extent …/>`, or "" for none).
+    fn drawing(rel: &str, extent: &str) -> String {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:inline>{extent}<a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="{rel}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        )
+    }
+
     /// A picture shows where the body puts it, at the size the document lays it out at (EMU to
     /// pixels), read from the package once however often the body shows it.
     #[test]
     fn document_pictures_are_read() {
-        let drawing = |embed: &str, extent: &str| {
-            format!(
-                r#"<w:p><w:r><w:drawing><wp:inline>{extent}<a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="{embed}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
-            )
-        };
         let body = [
             para("Normal", &run("above")),
             drawing("rId5", r#"<wp:extent cx="914400" cy="457200"/>"#),
@@ -3570,6 +3574,41 @@ mod tests {
         // The text on either side is still its own block, in order.
         assert!(matches!(&doc.blocks[0], Block::Paragraph(s) if text(s) == "above"));
         assert!(matches!(doc.blocks.last(), Some(Block::Paragraph(s)) if text(s) == "below"));
+    }
+
+    /// A document of many pictures — an operations manual has one per step — reads them all: the
+    /// cap is for a flood of parts, not for dozens of screenshots.
+    #[test]
+    fn many_document_pictures_are_read() {
+        const N: usize = 40;
+        let body: String = (0..N).map(|i| drawing(&format!("rId{i}"), "")).collect();
+        let media: Vec<(String, String, Vec<u8>)> = (0..N)
+            .map(|i| {
+                (
+                    format!("rId{i}"),
+                    format!("word/media/image{i}.png"),
+                    format!("picture {i}").into_bytes(),
+                )
+            })
+            .collect();
+        let parts: Vec<(&str, &str, &[u8])> = media
+            .iter()
+            .map(|(id, name, bytes)| (id.as_str(), name.as_str(), bytes.as_slice()))
+            .collect();
+        let doc = read_document(Cursor::new(fixtures::docx_with_media(&body, &parts))).unwrap();
+        assert_eq!(doc.images.len(), N);
+        let shown: Vec<usize> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Image {
+                    image: Some(index), ..
+                } => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, (0..N).collect::<Vec<_>>());
+        assert_eq!(doc.images[N - 1], format!("picture {}", N - 1).into_bytes());
     }
 
     #[test]
