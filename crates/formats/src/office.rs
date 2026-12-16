@@ -49,6 +49,9 @@ const MAX_TEXT: usize = 200_000;
 const MAX_TABLE_ROWS: usize = 300;
 /// Characters kept per table or sheet cell.
 const MAX_CELL: usize = 500;
+/// Characters kept from a table read into a cell of another (a table in a table): a whole
+/// sub-table, not one cell of it, so a form's details aren't cut at a cell's bound.
+const MAX_NESTED_TABLE: usize = MAX_CELL * 4;
 /// Rows of a sheet shown.
 pub const SHEET_ROWS: u32 = 200;
 /// Columns of a sheet shown.
@@ -764,7 +767,7 @@ impl DocParser<'_> {
                     if !cell.is_empty() {
                         cell.push('\n');
                     }
-                    push_capped(cell, &text.join("\n"), MAX_CELL);
+                    push_capped(cell, &text.join("\n"), MAX_NESTED_TABLE);
                 } else if !table.rows.is_empty() {
                     self.push(Block::Table(table.rows));
                 }
@@ -3509,6 +3512,31 @@ mod tests {
         assert_eq!(b[5], Block::PageBreak);
         assert!(matches!(&b[6], Block::Paragraph(s) if text(s) == "new page    x"));
         assert_eq!(b.len(), 7);
+    }
+
+    /// A table in a cell keeps its text whole up to the wider bound sub-tables get: the bound of
+    /// one cell would cut a form's details table in half.
+    #[test]
+    fn a_table_in_a_cell_keeps_its_text() {
+        let line = "x".repeat(100);
+        let inner: String = (0..6)
+            .map(|_| format!("<w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr>", run(&line)))
+            .collect();
+        let body = format!(
+            "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:tbl>{inner}</w:tbl></w:tc></w:tr></w:tbl>",
+            run("label")
+        );
+        let doc = doc(&body);
+        let Block::Table(rows) = &doc.blocks[0] else {
+            panic!("a table expected, got {:?}", doc.blocks[0]);
+        };
+        let cell = &rows[0][1];
+        assert!(
+            cell.chars().count() > MAX_CELL,
+            "more than one cell's bound: {}",
+            cell.chars().count()
+        );
+        assert_eq!(cell.matches(&line).count(), 6, "every row of the sub-table");
     }
 
     /// A body paragraph holding one DrawingML picture: the picture `rel` names, laid out at
