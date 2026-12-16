@@ -1945,7 +1945,8 @@ const MENU_EDGE: f32 = 0.10;
 /// down, sigma 2, 22%) under an ambient one (6 px down, sigma 12, 24%), and no dark outline: the
 /// old 60% black ring under a 35% drop read as a black edge with a hard shadow, as on dialogs
 /// before #403. The lit inner edge ([`MENU_EDGE`]) is the 1 px translucent edge that separates
-/// gray from gray. The popup window leaves room for all of it (`popup::SHADOW_*`). The light
+/// gray from gray. The popup window is the menu itself, so the shadow's tail is cut at its edge
+/// (`popup::SHADOW_X`). The light
 /// theme's edge is a [`light_edge`] (16%, sigma 1.5), between a tooltip's and a dialog's, under one
 /// drop (12%, 3 px down, sigma 10).
 pub fn elev_menu() -> Vec<BoxShadow> {
@@ -2601,8 +2602,9 @@ mod tests {
     }
 
     /// Dark menus have no black outline (#798): a contact shadow under a wider ambient one, the
-    /// shape dialogs got in #403, and a faint lit inner edge. The popup window's room for the
-    /// shadow holds it: what its edge cuts off darkens by well under 1%.
+    /// shape dialogs got in #403, and a faint lit inner edge. The popup window is the menu
+    /// itself, so the shadow's tail is cut at its edge by design (nothing of the window shows
+    /// around it).
     #[test]
     fn dark_menus_have_soft_shadows_and_no_outline() {
         set_dark(true);
@@ -2623,13 +2625,6 @@ mod tests {
             );
             let edge = shadows.iter().find(|s| s.inset).expect("a lit inner edge");
             assert!(edge.color.a < 0.11, "gray={gray}: a faint edge");
-            for (room, top) in [
-                (crate::popup::SHADOW_TOP, true),
-                (crate::popup::SHADOW_X, false),
-            ] {
-                let cut = shadow_darkness(&drops, room, top);
-                assert!(cut < 0.01, "gray={gray}: {cut:.4} cut off {room} px out");
-            }
         }
         set_dark_gray(false);
     }
