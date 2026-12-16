@@ -58,12 +58,12 @@ arke-video = { path = "crates/video" }
 
 # SPIKE (spike/gpui-fast): gpui-fast instead of the gpui-pre snapshot. gpui-fast is a fork of
 # official GPUI 0.3.0 (zed-industries/gpui@f17d76b891), Apache-2.0, same D3D11 Windows backend.
-# Its crates are named `gpui`, `gpui_platform` and `gpui_windows` like upstream GPUI, so the
-# path dependency needs no package rename. The fork lives outside this repository; see
+# Its crates are named `gpui`, `gpui_platform` and `gpui_platform_windows` like upstream GPUI, so
+# the path dependency needs no package rename. The fork lives outside this repository; see
 # `third_party/README.md` for what Arke adds to it.
 gpui = { path = "../gpui-fast/crates/gpui" }
 gpui_platform = { path = "../gpui-fast/crates/gpui_platform" }
-gpui_windows = { path = "../gpui-fast/crates/gpui_windows" }
+gpui_platform_windows = { path = "../gpui-fast/crates/gpui_platform_windows" }
 
 windows = "0.62"
 # `#[implement]` expands to ::windows_core; keep in step with `windows`

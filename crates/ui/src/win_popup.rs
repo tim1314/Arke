@@ -88,12 +88,12 @@ pub(crate) fn move_popup(hwnd: isize, frame: ScreenRect) {
 
 /// Lets the mouse through popup window `hwnd` to Arke's window below it (a menu fading out).
 pub(crate) fn pass_mouse_through(hwnd: isize) {
-    gpui_windows::set_popup_mouse_passthrough(hwnd, true);
+    gpui_platform_windows::set_popup_mouse_passthrough(hwnd, true);
 }
 
 /// Makes only `area` of popup window `hwnd` (its client area's physical pixels, here the panel)
 /// take the mouse: presses and moves on the rest of it (the room around the panel for its
 /// shadow) go to the window below it, as if the popup weren't there.
 pub(crate) fn set_hit_area(hwnd: isize, area: ScreenRect) {
-    gpui_windows::set_popup_hit_area(hwnd, Some((area.left, area.top, area.right, area.bottom)));
+    gpui_platform_windows::set_popup_hit_area(hwnd, Some((area.left, area.top, area.right, area.bottom)));
 }

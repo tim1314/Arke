@@ -19,7 +19,7 @@ fn drop_virtual(
     inject(data);
     let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
     let at = point(bounds.left() + px(200.), bounds.top() + row * 6.);
-    let marker = vec![PathBuf::from(gpui_windows::VIRTUAL_DROP_ROOT)];
+    let marker = vec![PathBuf::from(gpui_platform_windows::VIRTUAL_DROP_ROOT)];
     cx.simulate_event(FileDropEvent::Entered {
         position: at,
         paths: ExternalPaths(marker.into()),
@@ -122,7 +122,7 @@ fn virtual_files_dropped_on_a_folder_row_land_in_it(cx: &mut TestAppContext) {
     let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
     // The first row, `sub`.
     let at = point(bounds.left() + px(60.), bounds.top() + row * 0.5);
-    let marker = vec![PathBuf::from(gpui_windows::VIRTUAL_DROP_ROOT)];
+    let marker = vec![PathBuf::from(gpui_platform_windows::VIRTUAL_DROP_ROOT)];
     cx.simulate_event(FileDropEvent::Entered {
         position: at,
         paths: ExternalPaths(marker.into()),
@@ -159,7 +159,7 @@ fn virtual_files_dropped_right_after_typing_land_in_the_folder(cx: &mut TestAppC
     inject(source.data());
     let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
     let at = point(bounds.left() + px(60.), bounds.top() + row * 0.5);
-    let marker = vec![PathBuf::from(gpui_windows::VIRTUAL_DROP_ROOT)];
+    let marker = vec![PathBuf::from(gpui_platform_windows::VIRTUAL_DROP_ROOT)];
     cx.simulate_event(FileDropEvent::Entered {
         position: at,
         paths: ExternalPaths(marker.into()),
@@ -355,11 +355,11 @@ fn files_on_disk_win_over_virtual_ones() {
     let mut both = FakeSource::new(vec![FakeItem::memory("a.txt", b"a")]);
     both.on_disk = Some(PathBuf::from(r"C:\real\a.txt"));
     assert_eq!(
-        gpui_windows::drop_paths(&both.data()),
+        gpui_platform_windows::drop_paths(&both.data()),
         Some(vec![PathBuf::from(r"C:\real\a.txt")])
     );
     let only = FakeSource::new(vec![FakeItem::memory("a.txt", b"a")]).data();
-    let paths = gpui_windows::drop_paths(&only).unwrap();
+    let paths = gpui_platform_windows::drop_paths(&only).unwrap();
     assert!(crate::platform::sys::is_virtual_drop(&paths), "{paths:?}");
     assert!(!crate::platform::sys::is_virtual_drop(&[PathBuf::from(
         r"C:\real\a.txt"
@@ -418,7 +418,7 @@ fn zip_folder_items_are_taken_like_a_drop() {
         ("2026", vec![(r"2026\photo.bin", photo)]),
     ] {
         let dragged = data_of(inner);
-        let paths = gpui_windows::drop_paths(&dragged);
+        let paths = gpui_platform_windows::drop_paths(&dragged);
         assert!(
             paths
                 .as_deref()

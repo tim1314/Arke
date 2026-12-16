@@ -17,7 +17,7 @@ unicode-segmentation.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Lets the mouse through a popup that is fading out (Arke's patch, see third_party/README.md)
-gpui_windows.workspace = true
+gpui_platform_windows.workspace = true
 
 # Popups find the monitors and their work areas themselves (win_popup.rs)
 [target.'cfg(windows)'.dependencies.windows]

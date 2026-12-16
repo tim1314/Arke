@@ -597,7 +597,7 @@ fn workspace_sources() -> Vec<(String, PathBuf)> {
 
 /// Whether `code` names the `windows` or `windows_core` crate (`windows::Win32::...`,
 /// `::windows::core::...`), not a module of that name (`platform::windows::...`) or another
-/// crate ending in it (`gpui_windows::...`).
+/// crate ending in it (`gpui_platform_windows::...`).
 fn names_windows_crate(code: &str) -> bool {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     ["windows::", "windows_core::"].iter().any(|needle| {

@@ -294,7 +294,7 @@ pub(crate) fn taskbar_app_id() -> &'static str {
 /// first window and the jump list.
 pub(crate) fn take_taskbar_identity() {
     app_id::set_for_process(taskbar_identity().0);
-    gpui_windows::set_destroy_handler(app_id::forget_window);
+    gpui_platform_windows::set_destroy_handler(app_id::forget_window);
 }
 
 /// What the UI thread is busy with, as GPUI's message loop marks it
@@ -302,15 +302,15 @@ pub(crate) fn take_taskbar_identity() {
 /// Any thread.
 pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
     use crate::ui_stall::UiWork;
-    let read = gpui_windows::ui_activity()?;
+    let read = gpui_platform_windows::ui_activity()?;
     Some(crate::ui_stall::UiSample {
         now_ms: read.now_ms,
         since_ms: read.since_ms,
         busy: read.work.map(|work| match work {
-            gpui_windows::UiWork::Message(message) => gpui_windows::message_name(message)
+            gpui_platform_windows::UiWork::Message(message) => gpui_platform_windows::message_name(message)
                 .map_or(UiWork::EventNumber(message), UiWork::Event),
-            gpui_windows::UiWork::Task(at) => UiWork::Task(at),
-            gpui_windows::UiWork::Event(name) => UiWork::Event(name),
+            gpui_platform_windows::UiWork::Task(at) => UiWork::Task(at),
+            gpui_platform_windows::UiWork::Event(name) => UiWork::Event(name),
         }),
     })
 }
@@ -344,13 +344,13 @@ pub(crate) fn pointer_is_touch_or_pen() -> bool {
 /// Whether dropped paths stand for virtual files (`virtual_drop.rs`): GPUI hands such a drop
 /// over as a marker path.
 pub(crate) fn is_virtual_drop(paths: &[PathBuf]) -> bool {
-    gpui_windows::is_virtual_drop(paths)
+    gpui_platform_windows::is_virtual_drop(paths)
 }
 
 /// Whether dropped paths stand for a drop for the shell (`shell_drop.rs`): a source that lists
 /// files but names none (#553). GPUI hands such a drop over as a marker path.
 pub(crate) fn is_shell_drop(paths: &[PathBuf]) -> bool {
-    gpui_windows::is_shell_drop(paths)
+    gpui_platform_windows::is_shell_drop(paths)
 }
 
 /// Hands the drop being handled to `dest`'s drop target in the shell, in the menu host, with the
@@ -363,7 +363,7 @@ pub(crate) fn drop_for_shell(
 ) -> Option<Result<(), ShellError>> {
     use crate::platform::DropEffect;
     use arke_platform::windows::shell_drop;
-    let data = gpui_windows::take_dropped_data_object()?;
+    let data = gpui_platform_windows::take_dropped_data_object()?;
     let marshaled = match shell_drop::marshal(&data) {
         Ok(marshaled) => marshaled,
         Err(error) => return Some(Err(error.into())),
@@ -386,7 +386,7 @@ pub(crate) fn take_virtual_drop() -> Option<Result<virtual_drop::VirtualDrop, Sh
     if let Some(data) = INJECTED_DROP.with(|d| d.borrow_mut().take()) {
         return Some(virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from));
     }
-    gpui_windows::take_dropped_data_object()
+    gpui_platform_windows::take_dropped_data_object()
         .map(|data| virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from))
 }
 
@@ -422,11 +422,11 @@ pub(crate) fn take_shown_drop_effect() -> Option<Option<crate::platform::DropEff
     SHOWN_DROP_EFFECT.with(std::cell::Cell::take)
 }
 
-fn gpui_drop_effect(effect: crate::platform::DropEffect) -> gpui_windows::DropEffect {
+fn gpui_drop_effect(effect: crate::platform::DropEffect) -> gpui_platform_windows::DropEffect {
     match effect {
-        crate::platform::DropEffect::Copy => gpui_windows::DropEffect::Copy,
-        crate::platform::DropEffect::Move => gpui_windows::DropEffect::Move,
-        crate::platform::DropEffect::Link => gpui_windows::DropEffect::Link,
+        crate::platform::DropEffect::Copy => gpui_platform_windows::DropEffect::Copy,
+        crate::platform::DropEffect::Move => gpui_platform_windows::DropEffect::Move,
+        crate::platform::DropEffect::Link => gpui_platform_windows::DropEffect::Link,
     }
 }
 
@@ -435,13 +435,13 @@ fn gpui_drop_effect(effect: crate::platform::DropEffect) -> gpui_windows::DropEf
 pub(crate) fn show_drop_effect(effect: Option<crate::platform::DropEffect>) {
     #[cfg(test)]
     SHOWN_DROP_EFFECT.with(|shown| shown.set(Some(effect)));
-    gpui_windows::set_drop_effect(effect.map(gpui_drop_effect));
+    gpui_platform_windows::set_drop_effect(effect.map(gpui_drop_effect));
 }
 
 /// Whether the source of the drag from another program under way allows `effect`; true when no
 /// such drag is under way.
 pub(crate) fn drop_allows(effect: crate::platform::DropEffect) -> bool {
-    gpui_windows::drop_allows(gpui_drop_effect(effect))
+    gpui_platform_windows::drop_allows(gpui_drop_effect(effect))
 }
 
 #[cfg(test)]
@@ -464,7 +464,7 @@ pub(crate) fn dropped_with_right_button() -> bool {
     if RIGHT_BUTTON_DROP.with(std::cell::Cell::get) {
         return true;
     }
-    gpui_windows::dragged_with_right_button()
+    gpui_platform_windows::dragged_with_right_button()
 }
 
 /// Sets this thread up to read another program's dropped data and write out its files
@@ -1376,7 +1376,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        let _modal = gpui_windows::begin_modal_drag();
+        let _modal = gpui_platform_windows::begin_modal_drag();
         fileops::drag_out(paths, offers, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
@@ -1399,7 +1399,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        let _modal = gpui_windows::begin_modal_drag();
+        let _modal = gpui_platform_windows::begin_modal_drag();
         fileops::drag_out_recycled(ids, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
@@ -1641,7 +1641,7 @@ impl Shell for WinShell {
     fn open_video(&self, path: &Path, max: (u32, u32)) -> Option<crate::video_host::VideoSession> {
         // An unknown adapter (no window has rendered yet) makes the host report an error, and
         // Quick Look shows the poster frame.
-        let adapter = gpui_windows::adapter_luid().unwrap_or(0);
+        let adapter = gpui_platform_windows::adapter_luid().unwrap_or(0);
         Some(crate::video_host::open(path, adapter, max))
     }
 

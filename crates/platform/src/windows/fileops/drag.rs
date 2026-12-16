@@ -19,7 +19,7 @@ use crate::windows::long_path;
 /// [`drag_data_object`]). The drop target picks copy, move or link.
 ///
 /// Call on the UI thread (GPUI has called OleInitialize) while the left button is down, with
-/// GPUI told the modal drag loop runs (`gpui_windows::begin_modal_drag`).
+/// GPUI told the modal drag loop runs (`gpui_platform_windows::begin_modal_drag`).
 /// Runs Windows' modal drag loop until drop or cancel; the window keeps repainting.
 /// Returns what the target did, or `None` if nothing was dropped. `image` is the
 /// precomputed drag image. `after_lost_press`: see the app's `Shell::drag_out`.

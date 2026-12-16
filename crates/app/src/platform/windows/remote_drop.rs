@@ -158,7 +158,7 @@ fn wait_handling_messages<T>(rx: &flume::Receiver<T>) -> Option<T> {
     /// How long before looking at `rx` again when no message comes.
     const TICK_MS: u32 = 30;
     // The drag runs inside a task of the app's: the card is made and kept up by others.
-    gpui_windows::run_tasks_in_nested_loop();
+    gpui_platform_windows::run_tasks_in_nested_loop();
     loop {
         match rx.try_recv() {
             Ok(value) => return Some(value),
