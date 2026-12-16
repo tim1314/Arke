@@ -49,9 +49,6 @@ const MAX_TEXT: usize = 200_000;
 const MAX_TABLE_ROWS: usize = 300;
 /// Characters kept per table or sheet cell.
 const MAX_CELL: usize = 500;
-/// Characters kept from a table read into a cell of another (a table in a table): a whole
-/// sub-table, not one cell of it, so a form's details aren't cut at a cell's bound.
-const MAX_NESTED_TABLE: usize = MAX_CELL * 4;
 /// Rows of a sheet shown.
 pub const SHEET_ROWS: u32 = 200;
 /// Columns of a sheet shown.
@@ -564,6 +561,10 @@ struct DocParser<'s> {
     /// How deep the reader is inside that drawing
     drawing_depth: usize,
     tables: Vec<TableBuild>,
+    /// Tables found in a table's cells, each at its own place (a slot filled when it ends,
+    /// in the order they started), shown after the table that holds them: a preview has no
+    /// tables in tables.
+    nested_tables: Vec<Option<Vec<Vec<String>>>>,
     in_ppr: bool,
     in_rpr: bool,
     in_numpr: bool,
@@ -645,7 +646,12 @@ impl DocParser<'_> {
                 self.drawing = Some(Drawing::default());
             }
             "Fallback" | "sectPr" | "txbxContent" if !empty => self.skip = 1,
-            "tbl" => self.tables.push(TableBuild::default()),
+            "tbl" => {
+                if !self.tables.is_empty() {
+                    self.nested_tables.push(None);
+                }
+                self.tables.push(TableBuild::default());
+            }
             "tr" => {
                 if let Some(table) = self.tables.last_mut() {
                     table.row = Some(Vec::new());
@@ -760,16 +766,27 @@ impl DocParser<'_> {
                 let Some(table) = self.tables.pop() else {
                     return;
                 };
-                if let Some(outer) = self.tables.last_mut() {
-                    // A table in a cell: its text goes into the outer cell.
-                    let text: Vec<String> = table.rows.iter().map(|r| r.join(" ")).collect();
-                    let cell = outer.cell.get_or_insert_default();
-                    if !cell.is_empty() {
-                        cell.push('\n');
+                if self.tables.is_empty() {
+                    if !table.rows.is_empty() {
+                        self.push(Block::Table(table.rows));
                     }
-                    push_capped(cell, &text.join("\n"), MAX_NESTED_TABLE);
-                } else if !table.rows.is_empty() {
-                    self.push(Block::Table(table.rows));
+                    // The tables of its cells follow it, each at its own place.
+                    for nested in std::mem::take(&mut self.nested_tables)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if !nested.is_empty() {
+                            self.push(Block::Table(nested));
+                        }
+                    }
+                } else if let Some(slot) = self
+                    .nested_tables
+                    .iter_mut()
+                    .rev()
+                    .find(|slot| slot.is_none())
+                    && !table.rows.is_empty()
+                {
+                    *slot = Some(table.rows);
                 }
             }
             _ => {}
@@ -942,6 +959,7 @@ fn parse_document(
         drawing: None,
         drawing_depth: 0,
         tables: Vec::new(),
+        nested_tables: Vec::new(),
         in_ppr: false,
         in_rpr: false,
         in_numpr: false,
@@ -3514,29 +3532,61 @@ mod tests {
         assert_eq!(b.len(), 7);
     }
 
-    /// A table in a cell keeps its text whole up to the wider bound sub-tables get: the bound of
-    /// one cell would cut a form's details table in half.
+    /// A table in a cell is shown after the table that holds it, whole: a preview has no tables
+    /// in tables, and one cell's bound would cut a form's details table in half.
     #[test]
-    fn a_table_in_a_cell_keeps_its_text() {
-        let line = "x".repeat(100);
-        let inner: String = (0..6)
-            .map(|_| format!("<w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr>", run(&line)))
-            .collect();
+    fn a_table_in_a_cell_is_shown_after_it() {
+        let inner = format!(
+            "<w:tbl>\
+             <w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{}</w:p></w:tc></w:tr>\
+             <w:tr><w:tc><w:p>{}</w:p></w:tc></w:tr>\
+             </w:tbl>",
+            run("inner a"),
+            run("inner b"),
+            run("inner c")
+        );
         let body = format!(
-            "<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:tbl>{inner}</w:tbl></w:tc></w:tr></w:tbl>",
-            run("label")
+            "<w:p>{}</w:p><w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc>{inner}</w:tc></w:tr></w:tbl>\
+             <w:p>{}</w:p>",
+            run("before"),
+            run("label"),
+            run("after")
         );
         let doc = doc(&body);
-        let Block::Table(rows) = &doc.blocks[0] else {
-            panic!("a table expected, got {:?}", doc.blocks[0]);
-        };
-        let cell = &rows[0][1];
-        assert!(
-            cell.chars().count() > MAX_CELL,
-            "more than one cell's bound: {}",
-            cell.chars().count()
+        let tables: Vec<&Vec<Vec<String>>> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Table(rows) => Some(rows),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tables.len(), 2, "{:?}", doc.blocks);
+        assert_eq!(
+            tables[0],
+            &[vec!["label".to_owned(), String::new()]],
+            "the form's own row, its details cell empty: {:?}",
+            doc.blocks
         );
-        assert_eq!(cell.matches(&line).count(), 6, "every row of the sub-table");
+        assert_eq!(
+            tables[1],
+            &[
+                vec!["inner a".to_owned(), "inner b".to_owned()],
+                vec!["inner c".to_owned()],
+            ],
+            "every row of the table in the cell"
+        );
+        // It comes after the table that holds it, before what follows that.
+        let kinds: Vec<char> = doc
+            .blocks
+            .iter()
+            .map(|b| match b {
+                Block::Paragraph(_) => 'p',
+                Block::Table(_) => 't',
+                _ => '?',
+            })
+            .collect();
+        assert_eq!(kinds, ['p', 't', 't', 'p']);
     }
 
     /// A body paragraph holding one DrawingML picture: the picture `rel` names, laid out at
