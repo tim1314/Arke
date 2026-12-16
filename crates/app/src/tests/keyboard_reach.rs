@@ -90,11 +90,11 @@ fn signature(cx: &mut VisualTestContext) -> String {
 #[derive(Debug, PartialEq)]
 struct Heard {
     /// The focused element and what is read of it: its name, its value and its states.
-    focus: Option<(accesskit::NodeId, String)>,
+    focus: Option<(gpui::accesskit::NodeId, String)>,
     /// The dialogs and menus open.
-    open: BTreeSet<accesskit::NodeId>,
+    open: BTreeSet<gpui::accesskit::NodeId>,
     /// The messages read out as they appear or change.
-    said: BTreeSet<(accesskit::NodeId, String)>,
+    said: BTreeSet<(gpui::accesskit::NodeId, String)>,
     windows: usize,
 }
 
@@ -186,18 +186,18 @@ fn menu_root(screen: &Screen) -> Option<Node<'_>> {
 }
 
 /// The ids of `root` and everything under it.
-fn ids(root: &Node<'_>) -> BTreeSet<accesskit::NodeId> {
+fn ids(root: &Node<'_>) -> BTreeSet<gpui::accesskit::NodeId> {
     std::iter::once(root.id())
         .chain(root.descendants().iter().map(Node::id))
         .collect()
 }
 
 /// The controls of `root` a keyboard must reach: each with the composite it is in, if any.
-fn controls_of<'a>(root: &Node<'a>) -> Vec<(Node<'a>, Option<accesskit::NodeId>)> {
+fn controls_of<'a>(root: &Node<'a>) -> Vec<(Node<'a>, Option<gpui::accesskit::NodeId>)> {
     fn walk<'a>(
         node: Node<'a>,
-        within: Option<accesskit::NodeId>,
-        out: &mut Vec<(Node<'a>, Option<accesskit::NodeId>)>,
+        within: Option<gpui::accesskit::NodeId>,
+        out: &mut Vec<(Node<'a>, Option<gpui::accesskit::NodeId>)>,
     ) {
         for child in node.children() {
             if disabled(&child) {
@@ -220,16 +220,16 @@ fn controls_of<'a>(root: &Node<'a>) -> Vec<(Node<'a>, Option<accesskit::NodeId>)
 }
 
 /// The focused node's id and its description.
-fn focus_now(cx: &mut VisualTestContext) -> Option<(accesskit::NodeId, String)> {
+fn focus_now(cx: &mut VisualTestContext) -> Option<(gpui::accesskit::NodeId, String)> {
     let screen = Screen::read(cx);
     screen.focused().map(|n| (n.id(), desc(&n)))
 }
 
 /// The keyboard focus as GPUI has it (not the active item under it).
-fn gpui_focus(screen: &Screen) -> Option<accesskit::NodeId> {
+fn gpui_focus(screen: &Screen) -> Option<gpui::accesskit::NodeId> {
     let key = screen.json()["gpui_focus"].as_str()?;
     let id = screen.json()["nodes"][key]["accesskit_id"].as_str()?;
-    id.parse().ok().map(accesskit::NodeId)
+    id.parse().ok().map(gpui::accesskit::NodeId)
 }
 
 /// How a surface is opened, from the shared window.
@@ -729,8 +729,8 @@ fn check(surface: &Surface, cx: &mut TestAppContext, setup: Setup) -> Vec<String
 
 /// A dialog's ids, and its controls by description with the composite each is in.
 type Opened = (
-    BTreeSet<accesskit::NodeId>,
-    Vec<(String, Option<accesskit::NodeId>)>,
+    BTreeSet<gpui::accesskit::NodeId>,
+    Vec<(String, Option<gpui::accesskit::NodeId>)>,
 );
 
 /// Opens it and gives the dialog's ids and controls, or says it didn't open.

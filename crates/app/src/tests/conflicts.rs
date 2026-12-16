@@ -499,7 +499,7 @@ fn tab_to(cx: &mut VisualTestContext, role: &str, name: &str) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_screen_reader_hears_every_choice(cx: &mut TestAppContext) {
     // The status line in the dialog: its text and which node it is.
-    fn said(cx: &mut VisualTestContext) -> Option<(String, accesskit::NodeId)> {
+    fn said(cx: &mut VisualTestContext) -> Option<(String, gpui::accesskit::NodeId)> {
         let screen = super::screen::Screen::read(cx);
         screen
             .with_role("Dialog")

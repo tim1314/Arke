@@ -229,8 +229,8 @@ impl<'a> Node<'a> {
         self.value
     }
 
-    pub(crate) fn id(&self) -> accesskit::NodeId {
-        accesskit::NodeId(
+    pub(crate) fn id(&self) -> gpui::accesskit::NodeId {
+        gpui::accesskit::NodeId(
             self.value["accesskit_id"]
                 .as_str()
                 .and_then(|id| id.parse().ok())
@@ -332,7 +332,7 @@ fn a_node_reads_its_facts_from_the_tree() {
     assert_eq!(screen.labels("ListBoxOption"), ["a", "b"]);
     let list = screen.named("Items");
     assert_eq!(list.source(), "list.rs:1");
-    assert_eq!(list.id(), accesskit::NodeId(11));
+    assert_eq!(list.id(), gpui::accesskit::NodeId(11));
     let labels = |nodes: Vec<Node<'_>>| {
         nodes
             .iter()

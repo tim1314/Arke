@@ -15,6 +15,7 @@ fn touch(cx: &mut VisualTestContext, id: u64, phase: TouchPhase, at: Point<Pixel
         position: at,
         predicted_position: None,
         force: None,
+        timestamp: None,
     });
 }
 

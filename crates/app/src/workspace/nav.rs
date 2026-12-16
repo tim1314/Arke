@@ -182,6 +182,8 @@ impl Workspace {
         // gesture starts.
         let (x, y, pixels) = match event.delta {
             ScrollDelta::Lines(d) => (d.x, d.y, false),
+            // A page wheel arrives in detents, one per notch (see gpui-fast's page scrolling).
+            ScrollDelta::Pages(d) => (d.x, d.y, false),
             ScrollDelta::Pixels(d) => (
                 f32::from(d.x) / SWIPE_LINE_PX,
                 f32::from(d.y) / SWIPE_LINE_PX,

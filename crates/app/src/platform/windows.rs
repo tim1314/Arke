@@ -297,22 +297,11 @@ pub(crate) fn take_taskbar_identity() {
     gpui_platform_windows::set_destroy_handler(app_id::forget_window);
 }
 
-/// What the UI thread is busy with, as GPUI's message loop marks it
-/// (`third_party/gpui-pre-windows/src/ui_activity.rs`); `None` while the mark is being changed.
-/// Any thread.
+/// What the UI thread is busy with. gpui-fast's Windows platform keeps no message-level mark
+/// (Arke added one to gpui-pre, `ui_activity.rs`), so there is nothing to report and the stall
+/// log doesn't start (see [`crate::ui_stall::start`]). Any thread.
 pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
-    use crate::ui_stall::UiWork;
-    let read = gpui_platform_windows::ui_activity()?;
-    Some(crate::ui_stall::UiSample {
-        now_ms: read.now_ms,
-        since_ms: read.since_ms,
-        busy: read.work.map(|work| match work {
-            gpui_platform_windows::UiWork::Message(message) => gpui_platform_windows::message_name(message)
-                .map_or(UiWork::EventNumber(message), UiWork::Event),
-            gpui_platform_windows::UiWork::Task(at) => UiWork::Task(at),
-            gpui_platform_windows::UiWork::Event(name) => UiWork::Event(name),
-        }),
-    })
+    None
 }
 
 /// Marks `window` as Arke's on the taskbar, so that pinned it starts a plain `arke.exe` (#589),

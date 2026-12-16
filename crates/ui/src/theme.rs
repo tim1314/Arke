@@ -96,7 +96,7 @@ pub fn set_font(name: &str) -> bool {
 pub(crate) fn ui_font_features() -> gpui::FontFeatures {
     static FEATURES: OnceLock<gpui::FontFeatures> = OnceLock::new();
     FEATURES
-        .get_or_init(|| gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)])))
+        .get_or_init(|| gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)]))
         .clone()
 }
 
@@ -2498,7 +2498,7 @@ mod tests {
     #[test]
     fn ui_font_sets_the_family_and_tabular_figures() {
         use gpui::Styled as _;
-        let tnum = [("tnum".to_owned(), 1)];
+        let tnum = [(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)];
         let mut el = gpui::div().ui_font();
         let style = el.text_style();
         assert_eq!(style.font_family, Some(ui_font()));

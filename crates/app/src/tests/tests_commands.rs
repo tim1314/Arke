@@ -564,7 +564,7 @@ fn backspace_is_recorded_as_a_key(cx: &mut TestAppContext) {
 
 /// The rows of the shortcuts list as a screen reader meets them: the node and name of each item
 /// of the list, in order; `None` when the page has no such list.
-fn shortcut_items(cx: &mut VisualTestContext) -> Option<Vec<(accesskit::NodeId, String)>> {
+fn shortcut_items(cx: &mut VisualTestContext) -> Option<Vec<(gpui::accesskit::NodeId, String)>> {
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let list = screen

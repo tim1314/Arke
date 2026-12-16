@@ -85,11 +85,11 @@ fn unnamed(tree: &Value) -> Vec<String> {
 }
 
 /// The node of the control named `name` (the first, in tree order).
-fn node_id(tree: &Value, name: &str) -> accesskit::NodeId {
+fn node_id(tree: &Value, name: &str) -> gpui::accesskit::NodeId {
     let node = nodes(tree)
         .find(|n| label(n) == name)
         .unwrap_or_else(|| panic!("no control named {name:?}"));
-    accesskit::NodeId(node["accesskit_id"].as_str().unwrap().parse().unwrap())
+    gpui::accesskit::NodeId(node["accesskit_id"].as_str().unwrap().parse().unwrap())
 }
 
 fn named<'a>(tree: &'a Value, name: &str) -> &'a Value {
@@ -196,7 +196,7 @@ fn every_control_is_named(cx: &mut TestAppContext) {
             });
             let Some(next) = next else { break };
             let name = label(next).to_owned();
-            let id = accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
+            let id = gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
             seen.insert(name.clone());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
             let after = tree(cx);
@@ -869,7 +869,7 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
             });
             let Some(next) = next else { break };
             seen.insert(label(next).to_owned());
-            let id = accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
+            let id = gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
         }
         let t = tree(cx);

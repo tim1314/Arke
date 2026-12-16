@@ -337,6 +337,7 @@ impl Explorer {
                     switch.on(&settings, grouped),
                     this.clone(),
                     mark(choice),
+                    &settings,
                 )),
                 _ => None,
             })
@@ -574,6 +575,7 @@ fn toggle_row(
     on: bool,
     this: gpui::WeakEntity<Explorer>,
     (claim, ring): Mark,
+    settings: &crate::settings::Settings,
 ) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
         ViewSwitch::GroupRows => ("vo-group-rows", t!("settings.group_rows"), None, None),

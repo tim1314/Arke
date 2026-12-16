@@ -44,10 +44,10 @@ const MAX_GAP_MS: u64 = 2_000;
 /// What the UI thread is busy with, in the platform's terms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
-    all(not(windows), not(test)),
+    not(test),
     expect(
         dead_code,
-        reason = "only Windows' GPUI says what the UI thread is busy with"
+        reason = "gpui-fast keeps no mark of what the UI thread is busy with"
     )
 )]
 pub(crate) enum UiWork {

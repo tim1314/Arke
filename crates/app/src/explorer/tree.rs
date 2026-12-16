@@ -918,6 +918,9 @@ impl Explorer {
                     }
                 }
             }
+            // Part of the tree is no longer watched: nothing is known to have changed, and
+            // relisting doesn't watch it again, so there is nothing to do here.
+            WatchEvent::Partial => {}
         }
         if !self.tree.relist.is_empty() {
             self.flat_settle_later(cx);

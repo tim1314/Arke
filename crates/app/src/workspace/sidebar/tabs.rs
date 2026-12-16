@@ -215,6 +215,11 @@ impl Sidebar {
                 self.tab_wheel.set(px(0.));
                 (lines.y < 0., usize::from(lines.y != 0.))
             }
+            // A page wheel arrives in detents, one per notch (see gpui-fast's page scrolling).
+            gpui::ScrollDelta::Pages(pages) => {
+                self.tab_wheel.set(px(0.));
+                (pages.y < 0., usize::from(pages.y != 0.))
+            }
             gpui::ScrollDelta::Pixels(p) => {
                 let row = theme::h_row_side();
                 let mut moved = self.tab_wheel.get() - p.y;
