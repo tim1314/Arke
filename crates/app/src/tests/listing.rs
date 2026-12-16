@@ -570,15 +570,20 @@ fn chinese_file_names_sort_without_panic(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\zh");
     wait_until(cx, &view, "load", loaded(r"C:\zh"));
-    assert_eq!(
-        view.update(cx, |v, _| names(v)),
-        [
-            "專案",
-            "報告_2.docx",
-            "報告_10.docx",
-            "報表_10.xlsx",
-            "照片.png"
-        ]
+    // The order of different names is Windows' collation for the user's language (pinyin
+    // order puts 報表 before 報告 in Chinese; English collation the other way), so only what
+    // every language orders the same way is asserted: the folder comes first, every item is
+    // kept, and numbers in one name go 2 before 10.
+    let shown = view.update(cx, |v, _| names(v));
+    assert_eq!(shown.len(), 5, "{shown:?}");
+    assert_eq!(shown[0], "專案", "folders first: {shown:?}");
+    for name in ["報表_10.xlsx", "報告_2.docx", "報告_10.docx", "照片.png"] {
+        assert!(shown.iter().any(|n| n == name), "{name} kept: {shown:?}");
+    }
+    let pos = |name: &str| shown.iter().position(|n| n == name).unwrap_or_default();
+    assert!(
+        pos("報告_2.docx") < pos("報告_10.docx"),
+        "natural order: {shown:?}"
     );
 }
 

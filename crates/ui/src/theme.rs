@@ -96,7 +96,9 @@ pub fn set_font(name: &str) -> bool {
 pub(crate) fn ui_font_features() -> gpui::FontFeatures {
     static FEATURES: OnceLock<gpui::FontFeatures> = OnceLock::new();
     FEATURES
-        .get_or_init(|| gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)]))
+        .get_or_init(|| {
+            gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)])
+        })
         .clone()
 }
 

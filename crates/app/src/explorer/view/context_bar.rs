@@ -762,6 +762,14 @@ impl Explorer {
         let room = path + info + tools;
         let share = self.path_bar_share();
         let layout = fold::row_layout(room, share, &parts);
+        // The bar's width this frame, at once: the crumbs fit to it, not to the last frame's, so a
+        // resize or a fold never leaves them a frame behind (#528, #538).
+        if !layout.squeezed {
+            let (info_width, tools_width) = parts.widths(&layout);
+            self.path_bar
+                .slot
+                .set(px((room - info_width.ceil() - tools_width.ceil()).max(0.)));
+        }
         // Once per change: the row draws on every hover.
         let seen = (path, info, tools, share, layout);
         if log::log_enabled!(target: "arke::fold", log::Level::Debug)

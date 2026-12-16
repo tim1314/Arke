@@ -196,7 +196,8 @@ fn every_control_is_named(cx: &mut TestAppContext) {
             });
             let Some(next) = next else { break };
             let name = label(next).to_owned();
-            let id = gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
+            let id =
+                gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
             seen.insert(name.clone());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
             let after = tree(cx);
@@ -869,7 +870,8 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
             });
             let Some(next) = next else { break };
             seen.insert(label(next).to_owned());
-            let id = gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
+            let id =
+                gpui::accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
         }
         let t = tree(cx);

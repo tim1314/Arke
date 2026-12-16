@@ -138,5 +138,8 @@ pub(crate) fn pass_mouse_through(hwnd: isize) {
 /// take the mouse: presses and moves on the rest of it (the room around the panel for its
 /// shadow) go to the window below it, as if the popup weren't there.
 pub(crate) fn set_hit_area(hwnd: isize, area: ScreenRect) {
-    gpui_platform_windows::set_popup_hit_area(hwnd, Some((area.left, area.top, area.right, area.bottom)));
+    gpui_platform_windows::set_popup_hit_area(
+        hwnd,
+        Some((area.left, area.top, area.right, area.bottom)),
+    );
 }
