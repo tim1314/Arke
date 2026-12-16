@@ -724,16 +724,16 @@ impl Explorer {
         // The view options button: padding, the view's icon, a gap and the chevron.
         let view = theme::s_6() * 2. + theme::icon() + theme::s_2() + theme::icon_sm();
         let parts = RowParts {
-            // Padding, Details, List, Icons, Columns and Photos, the chevron, 2 px apart; View
-            // options alone in a split pane or with the switcher hidden.
+            // Padding, Details, Flat, List, Icons, Columns and Photos, the chevron, 2 px apart;
+            // View options alone in a split pane or with the switcher hidden.
             switcher: f32::from(
                 (if self.pane.split || !bar.shows(Item::View) {
                     view
                 } else {
                     theme::s_2() * 2.
-                        + theme::scaled_px(28.) * 5.
+                        + theme::scaled_px(28.) * 6.
                         + theme::s_20()
-                        + theme::s_2() * 5.
+                        + theme::s_2() * 6.
                 }) + fixed,
             ),
             view: f32::from(view + fixed),
