@@ -4,9 +4,10 @@
 //! window (`WindowKind::AnchoredPopup`, see `third_party/README.md`) owned by the window the menu
 //! belongs to. A popup is never activated and never takes focus: keys still go to that window,
 //! which keeps the menu's key context and actions, and a text box keeps editing. The panel is
-//! drawn as before (rounded, shadow, fade), and the window is exactly its size: nothing of the
-//! window shows around it (see [`SHADOW_X`]). It can reach past the main window, up to the edge
-//! of the monitor's work area, like a Windows menu.
+//! drawn as before (rounded, shadow, fade) with room around it for the shadow, and the window is
+//! sized to it. Only the panel takes the mouse: a press on the room for the shadow acts on what is
+//! below it, as beside a Windows menu. It can reach past the main window, up to the edge of the
+//! monitor's work area, like a Windows menu.
 //!
 //! Placement is done in physical screen pixels, so monitors with different scales line up:
 //! - at a point (a right-click): below and right of it, flipped up or left only where it doesn't
@@ -36,15 +37,17 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, div, point, px, size,
 };
 
-/// Room around a panel for its shadow: none. The window is exactly the panel, so nothing of a
-/// window shows around a menu (no surface, border or shadow tail behind it): its shadow is cut
-/// at its own edge. A window with room for the shadow showed on Windows as a second surface
-/// behind the menu.
-pub(crate) const SHADOW_X: f32 = 0.;
-/// Room above the panel (see [`SHADOW_X`]).
-pub(crate) const SHADOW_TOP: f32 = 0.;
-/// Room below the panel (see [`SHADOW_X`]).
-pub(crate) const SHADOW_BOTTOM: f32 = 0.;
+/// Room around a panel for its shadow. Menus use `theme::elev_menu`, whose widest layer in the
+/// dark theme is 6 px down with sigma 12 (#798), and the tab ghost `theme::elev_float` (at most
+/// 3 px down, sigma 6). The margins hold the visible part of a menu's shadow, about two sigmas
+/// past the panel on every side once its offset is counted: what they cut off of its tail darkens
+/// by well under 1%. Only the panel takes the mouse (`os_popup::set_hit_area`), so the larger room
+/// doesn't take clicks from what is under it.
+pub(crate) const SHADOW_X: f32 = 28.;
+/// Room above the panel (the shadows are offset down, so less is needed than below).
+pub(crate) const SHADOW_TOP: f32 = 20.;
+/// Room below the panel.
+pub(crate) const SHADOW_BOTTOM: f32 = 36.;
 /// A submenu overlaps its parent level by this much, as before.
 const OVERLAP: f32 = 2.;
 /// Space between a control and the dropdown under it.
@@ -259,7 +262,7 @@ impl Group {
 /// What a popup draws: its panel, given the tallest it may be. `None` once the menu (or this
 /// level of it) is gone, and the popup closes.
 pub type Content = Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Option<AnyElement>>;
-/// Closes the menu, for a press outside the panel, which counts as outside it.
+/// Closes the menu, for a press beside the panel (on its shadow), which counts as outside it.
 pub type Dismiss = Rc<dyn Fn(&mut App)>;
 
 /// An open popup: where it is and which way it opened.
@@ -271,7 +274,7 @@ pub struct PopupState {
     panel: Cell<Option<Bounds<Pixels>>>,
     /// The panel's place on the screen, once placed.
     placed: Cell<Option<ScreenRect>>,
-    /// The window's place (the panel itself; see [`SHADOW_X`]).
+    /// The window's place (the panel and the room for its shadow).
     frame: Cell<Option<ScreenRect>>,
     left: Cell<bool>,
     /// Whether it opened upward, away from where it was asked to open: set when it is first
@@ -409,7 +412,7 @@ impl PopupState {
         Some(ScreenRect::new(left, top, size.0, size.1))
     }
 
-    /// The tallest the panel may be: its monitor's work area.
+    /// The tallest the panel may be: its monitor's work area, less the room for the shadow.
     fn max_height(&self) -> Pixels {
         let monitor = self.monitor.get();
         px(monitor.work.height() as f32 / monitor.scale - SHADOW_TOP - SHADOW_BOTTOM)
@@ -486,8 +489,8 @@ impl PopupState {
         self.frame.set(Some(frame));
         self.left.set(left);
         if let Some(hwnd) = hwnd_of(window) {
-            // The panel is the whole window; a press beside it is the system's to route to what
-            // is below, as beside a File Explorer menu (#600).
+            // Only the panel takes the mouse: a press on the room around it for the shadow
+            // reaches what is below, as beside a File Explorer menu (#600).
             let area = ScreenRect {
                 left: panel.left - frame.left,
                 top: panel.top - frame.top,
@@ -955,7 +958,7 @@ pub fn close_with_window<T: 'static>(
     ]
 }
 
-/// A popup's root view: its panel, filling its window.
+/// A popup's root view: its panel, with room around it for the shadow.
 pub struct PopupView {
     state: Rc<PopupState>,
     content: Content,
@@ -986,10 +989,11 @@ impl Render for PopupView {
             return div().into_any_element();
         };
         let measured = Rc::clone(&self.state);
-        // A press outside the panel is outside the menu, on what is below it: the
+        // A press on the shadow around the panel is outside the menu, on what is below it: the
         // menu closes and the window the popup belongs to takes the press and its release, so a
         // right press there opens the menu of what is under it, as beside File Explorer's menus
-        // (#600). Beside the window, the system routes the press to what is below itself.
+        // (#600). The system lets such presses through the popup (`os_popup::set_hit_area`);
+        // these are for the ones that still come here.
         let main = self.main;
         let state = Rc::clone(&self.state);
         let dismiss = Rc::clone(&self.dismiss);

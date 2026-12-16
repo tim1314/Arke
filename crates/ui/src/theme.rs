@@ -2602,9 +2602,8 @@ mod tests {
     }
 
     /// Dark menus have no black outline (#798): a contact shadow under a wider ambient one, the
-    /// shape dialogs got in #403, and a faint lit inner edge. The popup window is the menu
-    /// itself, so the shadow's tail is cut at its edge by design (nothing of the window shows
-    /// around it).
+    /// shape dialogs got in #403, and a faint lit inner edge. The popup window's room for the
+    /// shadow holds it: what its edge cuts off darkens by well under 1%.
     #[test]
     fn dark_menus_have_soft_shadows_and_no_outline() {
         set_dark(true);
@@ -2625,6 +2624,13 @@ mod tests {
             );
             let edge = shadows.iter().find(|s| s.inset).expect("a lit inner edge");
             assert!(edge.color.a < 0.11, "gray={gray}: a faint edge");
+            for (room, top) in [
+                (crate::popup::SHADOW_TOP, true),
+                (crate::popup::SHADOW_X, false),
+            ] {
+                let cut = shadow_darkness(&drops, room, top);
+                assert!(cut < 0.01, "gray={gray}: {cut:.4} cut off {room} px out");
+            }
         }
         set_dark_gray(false);
     }
