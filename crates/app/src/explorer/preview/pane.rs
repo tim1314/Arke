@@ -885,7 +885,7 @@ impl PreviewPane {
                 | PreviewBody::Markdown(..)
                 | PreviewBody::Archive(_)
                 | PreviewBody::Folder { .. }
-                | PreviewBody::Document(_)
+                | PreviewBody::Document(..)
         )
     }
 
@@ -896,7 +896,7 @@ impl PreviewPane {
             body,
             PreviewBody::Text { .. }
                 | PreviewBody::Markdown(..)
-                | PreviewBody::Document(_)
+                | PreviewBody::Document(..)
                 | PreviewBody::Slides(_)
         )
     }
@@ -1032,7 +1032,9 @@ impl PreviewPane {
             PreviewBody::Folder { entries, total } => {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
             }
-            PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll, select),
+            PreviewBody::Document(doc, images) => {
+                super::office::document_body(doc, images, false, scroll, select)
+            }
             PreviewBody::Workbook(view) => {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
             }

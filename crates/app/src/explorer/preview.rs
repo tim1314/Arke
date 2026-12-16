@@ -221,8 +221,8 @@ pub(crate) enum PreviewBody {
         entries: Arc<Vec<Entry>>,
         total: usize,
     },
-    /// Word document text
-    Document(Arc<arke_core::office::Document>),
+    /// Word document text, and its pictures decoded
+    Document(Arc<arke_core::office::Document>, DocImages),
     /// Excel workbook: one sheet's grid
     Workbook(WorkbookView),
     /// PowerPoint slides (and the embedded thumbnail for the pane)
@@ -247,6 +247,10 @@ pub(crate) struct MdImage {
 
 /// The pictures of a Markdown preview by source; one that isn't here shows its description.
 pub(crate) type MdImages = Arc<std::collections::HashMap<String, MdImage>>;
+
+/// A Word document's pictures by index (as its blocks name them); one that isn't here shows a
+/// placeholder.
+pub(crate) type DocImages = Arc<Vec<Option<MdImage>>>;
 
 /// What a plain `.gz` file holds.
 #[derive(Clone, Debug)]
@@ -291,7 +295,11 @@ pub(crate) enum PreviewData {
         entries: Vec<Entry>,
         total: usize,
     },
-    Document(arke_core::office::Document),
+    Document {
+        doc: arke_core::office::Document,
+        /// The document's pictures, decoded (a `None` for one that can't be shown)
+        images: Vec<Option<MdImage>>,
+    },
     Workbook(arke_core::office::Workbook),
     Slides {
         deck: arke_core::office::Presentation,
@@ -1321,6 +1329,46 @@ mod code_tests {
         let names: Vec<&str> = found.iter().map(|(src, _)| src.as_str()).collect();
         assert_eq!(names, ["img/a.png", "b.png"]);
         assert_eq!((found[0].1.width, found[0].1.height), (8, 6));
+    }
+
+    /// A Word document's pictures are decoded with its text; one that isn't a picture keeps its
+    /// block and shows as a placeholder.
+    #[test]
+    fn document_pictures_are_decoded_with_the_text() {
+        let fs = arke_core::fake::FakeFs::new();
+        let picture = png(8, 6);
+        let drawing = |rel: &str| {
+            format!(
+                r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="{rel}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+            )
+        };
+        let bytes = arke_core::office::fixtures::docx_with_media(
+            &format!("{}{}", drawing("rId5"), drawing("rId6")),
+            &[
+                ("rId5", "word/media/a.png", &picture),
+                // A format the decoder doesn't know (an EMF, as some tools write) shows nothing.
+                ("rId6", "word/media/b.emf", b"not a picture"),
+            ],
+        );
+        let path = Path::new("doc").join("report.docx");
+        let size = bytes.len() as u64;
+        fs.set_content(&path, bytes);
+        let PreviewData::Document { doc, images } = super::office::load_office(
+            &*fs,
+            &path,
+            size,
+            arke_core::office::OfficeKind::Document,
+            0,
+        ) else {
+            panic!("a document should preview");
+        };
+        assert_eq!(doc.images.len(), 2);
+        assert_eq!(images.len(), 2);
+        assert_eq!(
+            images[0].as_ref().map(|p| (p.width, p.height)),
+            Some((8, 6))
+        );
+        assert!(images[1].is_none());
     }
 
     /// A long document reads only so many pictures.

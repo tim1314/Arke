@@ -1,5 +1,6 @@
-//! Office Open XML previews: the text of `.docx` documents, the cells of `.xlsx` sheets and the
-//! slides of `.pptx` presentations, read straight from the package (a zip of XML parts).
+//! Office Open XML previews: the text and pictures of `.docx` documents, the cells of `.xlsx`
+//! sheets and the slides of `.pptx` presentations, read straight from the package (a zip of XML
+//! parts).
 //!
 //! Only what a preview needs is read, and every part is decompressed up to a cap, so a zip bomb
 //! or a huge part ends in a truncated preview instead of unbounded memory or time. XML is read
@@ -29,6 +30,14 @@ const MAX_SLIDE: u64 = 1024 * 1024;
 const MAX_SLIDES_TOTAL: u64 = 16 * 1024 * 1024;
 /// Largest embedded thumbnail read.
 const MAX_THUMBNAIL: u64 = 4 * 1024 * 1024;
+/// Pictures read from one document.
+const MAX_IMAGES: usize = 24;
+/// Decompressed bytes read from one picture.
+const MAX_IMAGE: u64 = 8 * 1024 * 1024;
+/// Decompressed bytes read from all of a document's pictures together.
+const MAX_IMAGE_TOTAL: u64 = 32 * 1024 * 1024;
+/// English Metric Units (EMU) in a pixel at 96 dpi: the unit a drawing's extent is given in.
+const EMU_PER_PX: u64 = 9525;
 /// More parts than this isn't an Office document worth listing.
 const MAX_PARTS: usize = 50_000;
 /// Blocks kept from a document.
@@ -289,6 +298,11 @@ fn toggle(e: &BytesStart) -> bool {
     attr(e, "val").is_none_or(|v| !matches!(v.as_str(), "0" | "false" | "off" | "none"))
 }
 
+/// Pixels at 96 dpi from English Metric Units (the unit a drawing's extent is given in).
+fn px_of_emu(emu: u64) -> u32 {
+    u32::try_from(emu / EMU_PER_PX).unwrap_or(u32::MAX)
+}
+
 /// The character a reference (`&amp;`, `&#x41;`) stands for; unknown entities are dropped.
 fn ref_char(r: &BytesRef) -> Option<char> {
     if let Ok(Some(c)) = r.resolve_char_ref() {
@@ -358,8 +372,16 @@ pub enum Block {
     Table(Vec<Vec<String>>),
     /// An explicit page break
     PageBreak,
-    /// An image or other drawing (not rendered)
-    Image,
+    /// A picture: `image` indexes [`Document::images`]; `None` when the package doesn't hold it (a
+    /// picture linked from outside, or a part that couldn't be read), which shows as a placeholder
+    Image {
+        /// Index into [`Document::images`]
+        image: Option<usize>,
+        /// The width the document lays it out at, in pixels (`0` when it doesn't say)
+        width: u32,
+        /// The height the document lays it out at, in pixels (`0` when it doesn't say)
+        height: u32,
+    },
 }
 
 /// What a document preview shows.
@@ -367,6 +389,9 @@ pub enum Block {
 pub struct Document {
     /// The blocks in order
     pub blocks: Vec<Block>,
+    /// The pictures the blocks show, as the package holds them (PNG, JPEG, GIF, BMP, TIFF, …);
+    /// [`Block::Image`] indexes this. One the decoder can't read shows as a placeholder.
+    pub images: Vec<Vec<u8>>,
     /// The body was longer than the preview reads
     pub truncated: bool,
 }
@@ -492,8 +517,19 @@ struct Para {
     outline: Option<u8>,
     list: Option<u8>,
     no_list: bool,
-    image: bool,
+    /// Pictures in the paragraph, in order: index into the document's pictures (when the package
+    /// holds it) and the size the document lays it out at
+    images: Vec<(Option<usize>, u32, u32)>,
     break_before: bool,
+}
+
+/// The drawing (or legacy picture, or embedded object) being read.
+#[derive(Default)]
+struct Drawing {
+    /// Relationship id of the picture it shows
+    rel: Option<String>,
+    /// The size the document lays it out at, in EMU
+    extent: Option<(u64, u64)>,
 }
 
 #[derive(Default)]
@@ -509,10 +545,20 @@ struct TableBuild {
 )]
 struct DocParser<'s> {
     styles: &'s HashMap<String, ParaStyle>,
+    /// The package's pictures by relationship id (a picture's bytes, as stored)
+    media: &'s HashMap<String, Vec<u8>>,
     blocks: Vec<Block>,
+    /// The pictures the blocks show, in the order they are first used
+    images: Vec<Vec<u8>>,
+    /// Index in `images` of each relationship id used so far
+    image_at: HashMap<String, usize>,
     text_len: usize,
     full: bool,
     para: Option<Para>,
+    /// The drawing being read, if inside one
+    drawing: Option<Drawing>,
+    /// How deep the reader is inside that drawing
+    drawing_depth: usize,
     tables: Vec<TableBuild>,
     in_ppr: bool,
     in_rpr: bool,
@@ -520,12 +566,16 @@ struct DocParser<'s> {
     in_t: bool,
     bold: bool,
     italic: bool,
-    /// Depth inside a subtree being skipped (drawings, fallbacks, section properties)
+    /// Depth inside a subtree being skipped (fallbacks, section properties)
     skip: usize,
 }
 
 impl DocParser<'_> {
     fn start(&mut self, e: &BytesStart, empty: bool) {
+        if self.drawing.is_some() {
+            self.start_in_drawing(e);
+            return;
+        }
         let name = e.local_name();
         match name.as_ref() {
             "p" => {
@@ -585,13 +635,10 @@ impl DocParser<'_> {
             }
             "cr" if !self.in_ppr => self.push_text("\n"),
             "noBreakHyphen" => self.push_text("-"),
-            "drawing" | "pict" | "object" => {
-                if let Some(para) = self.para.as_mut() {
-                    para.image = true;
-                }
-                if !empty {
-                    self.skip = 1;
-                }
+            // A picture (a drawing, a legacy VML one, or an embedded object's preview): what it
+            // shows and how big it is read from inside, and none of its text is the document's.
+            "drawing" | "pict" | "object" if !empty => {
+                self.drawing = Some(Drawing::default());
             }
             "Fallback" | "sectPr" | "txbxContent" if !empty => self.skip = 1,
             "tbl" => self.tables.push(TableBuild::default()),
@@ -609,7 +656,74 @@ impl DocParser<'_> {
         }
     }
 
+    /// The tags inside a picture that matter: the size it is laid out at and the picture it shows.
+    /// Everything else in there (a text box's text, a shape's name) isn't the document's text.
+    fn start_in_drawing(&mut self, e: &BytesStart) {
+        self.drawing_depth += 1;
+        let Some(drawing) = self.drawing.as_mut() else {
+            return;
+        };
+        match e.local_name().as_ref() {
+            "extent" => {
+                let (Some(cx), Some(cy)) = (
+                    attr(e, "cx").and_then(|v| v.parse::<u64>().ok()),
+                    attr(e, "cy").and_then(|v| v.parse::<u64>().ok()),
+                ) else {
+                    return;
+                };
+                drawing.extent = Some((cx, cy));
+            }
+            // DrawingML picture: `r:embed` is one the package holds, `r:link` an outside file's.
+            "blip" => {
+                drawing.rel = attr(e, "embed").or_else(|| attr(e, "link"));
+            }
+            // Legacy VML picture (`<v:imagedata r:id="…"/>`), which gives no size.
+            "imagedata" => {
+                drawing.rel = attr(e, "id").or_else(|| attr(e, "href"));
+            }
+            _ => {}
+        }
+    }
+
+    /// The picture just read joins the paragraph, at the size the document lays it out at.
+    fn finish_image(&mut self) {
+        let Some(drawing) = self.drawing.take() else {
+            return;
+        };
+        let image = drawing.rel.as_deref().and_then(|rel| self.picture(rel));
+        let (width, height) = drawing
+            .extent
+            .map_or((0, 0), |(cx, cy)| (px_of_emu(cx), px_of_emu(cy)));
+        if let Some(para) = self.para.as_mut() {
+            para.images.push((image, width, height));
+        }
+    }
+
+    /// The index of the picture `rel` names in the document's pictures, kept once however often
+    /// the body shows it. `None` for a picture the package doesn't hold (one linked from outside,
+    /// or one bigger than a preview reads).
+    fn picture(&mut self, rel: &str) -> Option<usize> {
+        if let Some(&index) = self.image_at.get(rel) {
+            return Some(index);
+        }
+        let bytes = self.media.get(rel)?;
+        let index = self.images.len();
+        self.images.push(bytes.clone());
+        self.image_at.insert(rel.to_owned(), index);
+        Some(index)
+    }
+
     fn end(&mut self, name: &str) {
+        if self.drawing.is_some() {
+            // The tags inside a picture were only read for its size and its bytes; its own end
+            // joins it to the paragraph.
+            if self.drawing_depth > 0 {
+                self.drawing_depth -= 1;
+            } else {
+                self.finish_image();
+            }
+            return;
+        }
         match name {
             "pPr" => self.in_ppr = false,
             "rPr" => self.in_rpr = false,
@@ -737,12 +851,12 @@ impl DocParser<'_> {
             self.push(Block::PageBreak);
         }
         let blank = spans.iter().all(|s| s.text.trim().is_empty());
-        let image = para.image;
+        let images = std::mem::take(&mut para.images);
         self.para = Some(para);
         if !blank {
             let block = self.block_for(spans);
             self.push(block);
-        } else if !image
+        } else if images.is_empty()
             && self
                 .blocks
                 .last()
@@ -751,8 +865,12 @@ impl DocParser<'_> {
             // Blank lines keep their spacing, but only one in a row and none at the start.
             self.push(Block::Paragraph(Vec::new()));
         }
-        if image {
-            self.push(Block::Image);
+        for (image, width, height) in images {
+            self.push(Block::Image {
+                image,
+                width,
+                height,
+            });
         }
         self.para = None;
     }
@@ -769,22 +887,52 @@ pub fn read_document(reader: impl Read + Seek) -> Result<Document, OfficeError> 
         .read(&styles_part, MAX_STYLES)?
         .and_then(|part| parse_styles(&part).ok())
         .unwrap_or_default();
+    let media = read_media(&mut pkg, &rels);
     let part = pkg.read(&main, MAX_PART)?.ok_or(OfficeError::Malformed)?;
-    let mut doc = parse_document(&part, &styles)?;
+    let mut doc = parse_document(&part, &styles, &media)?;
     doc.truncated |= part.truncated;
     Ok(doc)
+}
+
+/// The pictures the body can show, by relationship id: each one's bytes as the package holds them.
+/// One that is missing, empty, or bigger than a preview reads is left out, and shows as a
+/// placeholder where the body names it.
+fn read_media<R: Read + Seek>(pkg: &mut Package<R>, rels: &[Rel]) -> HashMap<String, Vec<u8>> {
+    let mut media = HashMap::new();
+    let mut total = 0_u64;
+    for rel in rels.iter().filter(|r| r.kind.ends_with("/image")) {
+        if media.len() >= MAX_IMAGES || total >= MAX_IMAGE_TOTAL {
+            break;
+        }
+        // A picture the package can't read only loses its own block: the text still shows.
+        let Ok(Some(part)) = pkg.read(&rel.target, MAX_IMAGE) else {
+            continue;
+        };
+        if part.truncated || part.bytes.is_empty() {
+            continue;
+        }
+        total += part.bytes.len() as u64;
+        media.insert(rel.id.clone(), part.bytes);
+    }
+    media
 }
 
 fn parse_document(
     part: &Part,
     styles: &HashMap<String, ParaStyle>,
+    media: &HashMap<String, Vec<u8>>,
 ) -> Result<Document, OfficeError> {
     let mut p = DocParser {
         styles,
+        media,
         blocks: Vec::new(),
+        images: Vec::new(),
+        image_at: HashMap::new(),
         text_len: 0,
         full: false,
         para: None,
+        drawing: None,
+        drawing_depth: 0,
         tables: Vec::new(),
         in_ppr: false,
         in_rpr: false,
@@ -827,6 +975,7 @@ fn parse_document(
     }
     Ok(Document {
         blocks: p.blocks,
+        images: p.images,
         truncated: p.full,
     })
 }
@@ -2993,6 +3142,12 @@ pub mod fixtures {
     /// A `.docx` whose `<w:body>` holds `body`, with Heading1–3 styles (style ids "h1"–"h3", as
     /// localized Word names them by number) and a "ListBullet" style.
     pub fn docx(body: &str) -> Vec<u8> {
+        docx_with_media(body, &[])
+    }
+
+    /// [`docx`] with pictures the body can show: `media` is each one's relationship id, part name
+    /// in the package (`"word/media/picture.png"`) and bytes.
+    pub fn docx_with_media(body: &str, media: &[(&str, &str, &[u8])]) -> Vec<u8> {
         let doc = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{W}" xmlns:r="{REL}"><w:body>{body}<w:sectPr><w:pgSz w:w="12240"/></w:sectPr></w:body></w:document>"#
         );
@@ -3007,18 +3162,25 @@ pub mod fixtures {
         styles.push_str(
             r#"<w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style><w:style w:type="character" w:styleId="h9"><w:name w:val="heading 9 Char"/></w:style></w:styles>"#,
         );
-        package(&[
-            (
-                "_rels/.rels",
-                rels(&[("rId1", "officeDocument", "word/document.xml")]).as_bytes(),
-            ),
-            (
-                "word/_rels/document.xml.rels",
-                rels(&[("rId1", "styles", "styles.xml")]).as_bytes(),
-            ),
+        let mut doc_rels = vec![("rId1", "styles", "styles.xml")];
+        // A relationship's target is relative to the part that holds it (the document's folder).
+        doc_rels.extend(
+            media
+                .iter()
+                .map(|(id, name, _)| (*id, "image", name.strip_prefix("word/").unwrap_or(name))),
+        );
+        let root = rels(&[("rId1", "officeDocument", "word/document.xml")]);
+        let doc_rels = rels(&doc_rels);
+        let mut all: Vec<(&str, &[u8])> = vec![
+            ("_rels/.rels", root.as_bytes()),
+            ("word/_rels/document.xml.rels", doc_rels.as_bytes()),
             ("word/document.xml", doc.as_bytes()),
             ("word/styles.xml", styles.as_bytes()),
-        ])
+        ];
+        for &(_, name, bytes) in media {
+            all.push((name, bytes));
+        }
+        package(&all)
     }
 
     /// An `.xlsx` with these sheets (name, `<sheetData>` contents), shared strings and extra
@@ -3280,7 +3442,7 @@ mod tests {
             truncated: false,
         };
         assert!(matches!(
-            parse_document(&part, &HashMap::new()),
+            parse_document(&part, &HashMap::new(), &HashMap::new()),
             Err(OfficeError::Malformed)
         ));
     }
@@ -3294,7 +3456,7 @@ mod tests {
             bytes: xml.as_bytes()[..cut].to_vec(),
             truncated: true,
         };
-        let doc = parse_document(&part, &HashMap::new()).unwrap();
+        let doc = parse_document(&part, &HashMap::new(), &HashMap::new()).unwrap();
         assert_eq!(doc.blocks.len(), 1);
         assert!(matches!(&doc.blocks[0], Block::Paragraph(spans) if text(spans) == "first"));
     }
@@ -3335,12 +3497,79 @@ mod tests {
         assert!(matches!(&b[1], Block::Paragraph(s) if text(s) == "before"));
         assert_eq!(b[2], Block::PageBreak);
         assert!(matches!(&b[3], Block::Paragraph(s) if text(s) == "after"));
-        assert_eq!(b[4], Block::Image);
+        assert_eq!(
+            b[4],
+            Block::Image {
+                image: None,
+                width: 0,
+                height: 0
+            }
+        );
         // Three blank paragraphs collapse to one; trailing blanks go.
         assert_eq!(b[5], Block::Paragraph(Vec::new()));
         assert_eq!(b[6], Block::PageBreak);
         assert!(matches!(&b[7], Block::Paragraph(s) if text(s) == "new page    x"));
         assert_eq!(b.len(), 8);
+    }
+
+    /// A picture shows where the body puts it, at the size the document lays it out at (EMU to
+    /// pixels), read from the package once however often the body shows it.
+    #[test]
+    fn document_pictures_are_read() {
+        let drawing = |embed: &str, extent: &str| {
+            format!(
+                r#"<w:p><w:r><w:drawing><wp:inline>{extent}<a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="{embed}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+            )
+        };
+        let body = [
+            para("Normal", &run("above")),
+            drawing("rId5", r#"<wp:extent cx="914400" cy="457200"/>"#),
+            drawing("rId5", r#"<wp:extent cx="190500" cy="95250"/>"#),
+            // A picture the package doesn't hold (one linked from an outside file).
+            drawing("rId9", r#"<wp:extent cx="9525" cy="9525"/>"#),
+            // A legacy VML picture: no size of its own.
+            r#"<w:p><w:r><w:pict><v:shape><v:imagedata r:id="rId6"/></v:shape></w:pict></w:r></w:p>"#
+                .to_owned(),
+            para("Normal", &run("below")),
+        ]
+        .concat();
+        let bytes = fixtures::docx_with_media(
+            &body,
+            &[
+                ("rId5", "word/media/image1.png", b"picture one"),
+                ("rId6", "word/media/image2.jpg", b"picture two"),
+            ],
+        );
+        let doc = read_document(Cursor::new(bytes)).unwrap();
+        let pictures: Vec<(Option<usize>, u32, u32)> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Image {
+                    image,
+                    width,
+                    height,
+                } => Some((*image, *width, *height)),
+                _ => None,
+            })
+            .collect();
+        // 914400 EMU is 96 px, 457200 is 48; 190500 is 20, 95250 is 10.
+        assert_eq!(
+            pictures,
+            [
+                (Some(0), 96, 48),
+                (Some(0), 20, 10),
+                (None, 1, 1),
+                (Some(1), 0, 0)
+            ]
+        );
+        assert_eq!(
+            doc.images,
+            [b"picture one".to_vec(), b"picture two".to_vec()]
+        );
+        // The text on either side is still its own block, in order.
+        assert!(matches!(&doc.blocks[0], Block::Paragraph(s) if text(s) == "above"));
+        assert!(matches!(doc.blocks.last(), Some(Block::Paragraph(s)) if text(s) == "below"));
     }
 
     #[test]

@@ -724,6 +724,20 @@ fn slide(v: &Explorer, cx: &App) -> Option<(usize, usize)> {
     }
 }
 
+/// A `.docx` with a title and a 4 × 2 picture, which the document lays out at 96 × 48 px.
+fn docx_with_a_picture() -> Vec<u8> {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 120, 200, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let body = format!(
+        "{}{}",
+        r#"<w:p><w:pPr><w:pStyle w:val="h1"/></w:pPr><w:r><w:t>Hi</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId5"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+    );
+    arke_core::office::fixtures::docx_with_media(&body, &[("rId5", "word/media/image1.png", &png)])
+}
+
 /// Office files are parsed off the UI thread: slides turn with the page keys, workbooks switch
 /// sheets, documents show their blocks, and protected or old binary files don't pretend.
 #[gpui::test]
@@ -739,9 +753,7 @@ fn quick_look_previews_office_files(cx: &mut TestAppContext) {
         &[],
         "",
     );
-    let doc = fixtures::docx(
-        r#"<w:p><w:pPr><w:pStyle w:val="h1"/></w:pPr><w:r><w:t>Hi</w:t></w:r></w:p>"#,
-    );
+    let doc = docx_with_a_picture();
     let mut locked = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
     locked.resize(1024, 0);
     let files = [
@@ -796,10 +808,13 @@ fn quick_look_previews_office_files(cx: &mut TestAppContext) {
     wait_until_app(cx, &view, "document", |v, cx| {
         matches!(
             v.preview.read(cx).shown().map(|p| &p.body),
-            Some(PreviewBody::Document(doc)) if matches!(
+            Some(PreviewBody::Document(doc, images)) if matches!(
                 doc.blocks.first(),
                 Some(arke_core::office::Block::Heading { level: 1, .. })
-            )
+            ) && matches!(
+                doc.blocks.get(1),
+                Some(arke_core::office::Block::Image { image: Some(0), width: 96, height: 48 })
+            ) && matches!(images.first(), Some(Some(picture)) if (picture.width, picture.height) == (4, 2))
         )
     });
     cx.simulate_keystrokes("down");

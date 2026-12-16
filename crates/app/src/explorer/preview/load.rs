@@ -11,7 +11,7 @@ use arke_core::filetype::{FileKind, file_kind, known_kind, sniffed_kind};
 use arke_core::format::format_size;
 use arke_core::text::decode_text;
 use arke_core::{Entry, Fs};
-use gpui::{Context, Pixels, point, px};
+use gpui::{App, Context, Pixels, point, px};
 use rust_i18n::t;
 
 use super::super::{AppEvent, spawn_thread};
@@ -716,6 +716,23 @@ fn note_decoding(path: &Path, bytes: &[u8], found: Option<arke_core::text::TextE
     }
 }
 
+/// Lets go of what a preview that is no longer the one on screen holds on the GPU (a picture, a
+/// document's pictures), so memory doesn't grow while the selection moves.
+fn release_unshown(data: PreviewData, cx: &mut App) {
+    match data {
+        PreviewData::Image { image, .. }
+        | PreviewData::Slides {
+            thumb: Some(image), ..
+        } => crate::media::drop_image_later(image, cx),
+        PreviewData::Document { images, .. } => {
+            for picture in images.into_iter().flatten() {
+                crate::media::drop_image_later(picture.image, cx);
+            }
+        }
+        _ => {}
+    }
+}
+
 impl PreviewPane {
     /// Shows `entry` at `path`, which the pane's cursor or selection is on. Called on every frame
     /// the preview is on: it reads the item only when it is another one, or the same name saved
@@ -970,6 +987,14 @@ impl PreviewPane {
                     crate::media::drop_image_later(Arc::clone(&picture.image), cx);
                 }
             }
+            Some(Preview {
+                body: PreviewBody::Document(_, images),
+                ..
+            }) => {
+                for picture in images.iter().flatten() {
+                    crate::media::drop_image_later(Arc::clone(&picture.image), cx);
+                }
+            }
             _ => {}
         }
         // Different item: scroll back to the top.
@@ -987,13 +1012,7 @@ impl PreviewPane {
         cx: &mut Context<Self>,
     ) {
         if generation != self.previewer.generation {
-            match data {
-                PreviewData::Image { image, .. }
-                | PreviewData::Slides {
-                    thumb: Some(image), ..
-                } => crate::media::drop_image_later(image, cx),
-                _ => {}
-            }
+            release_unshown(data, cx);
             return;
         }
         if self.handle_pdf_page(&data, cx) {
@@ -1074,7 +1093,9 @@ impl PreviewPane {
                     entries: Arc::new(entries),
                     total,
                 },
-                PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
+                PreviewData::Document { doc, images } => {
+                    PreviewBody::Document(Arc::new(doc), Arc::new(images))
+                }
                 PreviewData::Workbook(book) => PreviewBody::Workbook(WorkbookView::new(book)),
                 PreviewData::Slides { deck, thumb } => {
                     PreviewBody::Slides(SlidesView::new(deck, thumb))

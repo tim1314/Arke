@@ -999,9 +999,10 @@ impl PreviewPane {
                     open(),
                 );
             }
-            PreviewBody::Document(doc) => {
+            PreviewBody::Document(doc, images) => {
                 let text = super::office::document_at(
                     doc,
+                    images,
                     Some(zoom),
                     &self.previewer.look_scroll,
                     select,
@@ -1272,7 +1273,7 @@ pub(super) fn look_backdrop(preview: &Preview) -> gpui::Rgba {
         | PreviewBody::Pdf(_)
         | PreviewBody::Slides(_)
         | PreviewBody::Markdown(..)
-        | PreviewBody::Document(_) => theme::stage(),
+        | PreviewBody::Document(..) => theme::stage(),
         PreviewBody::Loading(_) if media_loading(&preview.path, &preview.entry) => theme::stage(),
         PreviewBody::Text { .. } => theme::surface(),
         _ => theme::overlay(),

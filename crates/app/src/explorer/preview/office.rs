@@ -2,10 +2,11 @@
 //!
 //! Parsing is Arke's own (`arke_core::office`, zip + XML) and runs on the preview thread; Office,
 //! COM and shell preview handlers are never involved, so no third-party code runs in Arke's
-//! process. Documents show their text with basic structure, workbooks one sheet as a grid (Quick
-//! Look has sheet tabs; other sheets load on demand), presentations their slides as text cards:
-//! scrolled through in the pane (the embedded thumbnail standing in for the first), turned with
-//! the PDF page keys in Quick Look. Arke has no slide renderer; the thumbnail is the only picture.
+//! process. Documents show their text with basic structure and their pictures in place, workbooks
+//! one sheet as a grid (Quick Look has sheet tabs; other sheets load on demand), presentations
+//! their slides as text cards: scrolled through in the pane (the embedded thumbnail standing in
+//! for the first), turned with the PDF page keys in Quick Look. Arke has no slide renderer; a
+//! presentation's thumbnail is the only picture it shows.
 //!
 //! The old binary formats (`.doc`, `.xls`, `.ppt`) are deliberately not parsed: OLE binary
 //! formats are large to support for little gain, so they keep the kind icon like other files.
@@ -30,7 +31,7 @@ use super::pane::{PANE_IMAGE_RATIO, PreviewPane};
 use super::quick_look::{pdf_pad, pdf_pad_bottom};
 use super::select::{TextSelect, text_piece};
 use super::zoom::fit_rect;
-use super::{IMAGE_SIDE, PageTurn, PreviewBody, PreviewData};
+use super::{DocImages, IMAGE_SIDE, MdImage, PageTurn, PreviewBody, PreviewData};
 use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};
 
@@ -164,6 +165,28 @@ fn column_widths(book: &Workbook) -> Vec<f32> {
         .collect()
 }
 
+/// Long side a document's picture is decoded at: the shape it is laid out in is at most a page
+/// wide, and Quick Look's page is narrower than this.
+const DOC_IMAGE_SIDE: u32 = 1200;
+
+/// A document's pictures, decoded: a `None` for one that can't be (a format the decoder doesn't
+/// know, a damaged part), which shows as a placeholder.
+fn decode_pictures(pictures: &[Vec<u8>]) -> Vec<Option<MdImage>> {
+    pictures
+        .iter()
+        .map(|bytes| {
+            let photo = arke_core::thumbs::decode_photo(bytes, DOC_IMAGE_SIDE).ok()?;
+            let (width, height) = (photo.image.width, photo.image.height);
+            let image = crate::media::to_render_image(photo.image)?;
+            Some(MdImage {
+                image,
+                width,
+                height,
+            })
+        })
+        .collect()
+}
+
 /// Reads an Office file on a background thread (`sheet` picks a workbook's sheet).
 pub(super) fn load_office(
     fs: &dyn Fs,
@@ -179,7 +202,10 @@ pub(super) fn load_office(
         return PreviewData::Nothing;
     };
     let read = match kind {
-        OfficeKind::Document => office::read_document(reader).map(PreviewData::Document),
+        OfficeKind::Document => office::read_document(reader).map(|doc| PreviewData::Document {
+            images: decode_pictures(&doc.images),
+            doc,
+        }),
         OfficeKind::Workbook => office::read_workbook(reader, sheet).map(PreviewData::Workbook),
         OfficeKind::Presentation => office::read_presentation(reader).map(|mut deck| {
             // A thumbnail that doesn't decode (some tools write WMF) just isn't shown.
@@ -414,16 +440,18 @@ impl PreviewPane {
 /// their text selectable on `select`'s surface.
 pub(super) fn document_body(
     doc: &Document,
+    images: &DocImages,
     large: bool,
     scroll: &gpui::ScrollHandle,
     select: &TextSelect,
 ) -> AnyElement {
-    document_at(doc, large.then_some(1.), scroll, select)
+    document_at(doc, images, large.then_some(1.), scroll, select)
 }
 
 /// [`document_body`]; `zoom` is Quick Look's text scale (`None` in the pane).
 pub(super) fn document_at(
     doc: &Document,
+    images: &DocImages,
     zoom: Option<f32>,
     scroll: &gpui::ScrollHandle,
     select: &TextSelect,
@@ -450,13 +478,19 @@ pub(super) fn document_at(
                             .map(theme::preview_sheet)
                             .rounded(theme::r_12())
                     })
-                    .child(document_view(doc, large, zoom, select)),
+                    .child(document_view(doc, images, large, zoom, select)),
             ),
         )
         .into_any_element()
 }
 
-fn document_view(doc: &Document, large: bool, zoom: f32, select: &TextSelect) -> AnyElement {
+fn document_view(
+    doc: &Document,
+    images: &DocImages,
+    large: bool,
+    zoom: f32,
+    select: &TextSelect,
+) -> AnyElement {
     let body = if large {
         theme::fs_15()
     } else {
@@ -494,26 +528,17 @@ fn document_view(doc: &Document, large: bool, zoom: f32, select: &TextSelect) ->
             .h(px(1.))
             .bg(theme::line_strong())
             .into_any_element(),
-        Block::Image => div()
-            .flex()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::s_6())
-                    .px(theme::s_8())
-                    .py(theme::s_4())
-                    .rounded(theme::r_4())
-                    .bg(theme::wash_strong())
-                    .text_size(small)
-                    .text_color(theme::text_subtle())
-                    .child(kind_icon(
-                        arke_core::filetype::FileKind::Image,
-                        crate::theme::scaled_px(14.),
-                    ))
-                    .child(t!("preview.office_image").into_owned()),
-            )
-            .into_any_element(),
+        Block::Image {
+            image,
+            width,
+            height,
+        } => match image
+            .and_then(|index| images.get(index))
+            .and_then(Option::as_ref)
+        {
+            Some(picture) => document_picture(picture, *width, *height, zoom),
+            None => image_placeholder(small),
+        },
     });
     div()
         .flex()
@@ -524,6 +549,54 @@ fn document_view(doc: &Document, large: bool, zoom: f32, select: &TextSelect) ->
         .text_color(theme::text())
         .children(blocks)
         .when(doc.truncated, |d| d.child(truncated_note()))
+        .into_any_element()
+}
+
+/// A picture the document shows, at the size it lays it out at (its own when it gives none), at
+/// most as wide as the page. Its size is in pixels at 96 dpi, which `zoom` scales with the text.
+fn document_picture(picture: &MdImage, width: u32, height: u32, zoom: f32) -> AnyElement {
+    let (width, height) = if width > 0 && height > 0 {
+        (width, height)
+    } else {
+        (picture.width, picture.height)
+    };
+    let ratio = width as f32 / height.max(1) as f32;
+    div()
+        .my(theme::s_4())
+        .w_full()
+        .max_w(px(width as f32 * zoom))
+        .rounded(theme::r_4())
+        .overflow_hidden()
+        .child(
+            img(Arc::clone(&picture.image))
+                .w_full()
+                .aspect_ratio(ratio)
+                .object_fit(ObjectFit::Contain),
+        )
+        .into_any_element()
+}
+
+/// Where a picture the preview can't show stands: a small chip saying there was one.
+fn image_placeholder(text: Pixels) -> AnyElement {
+    div()
+        .flex()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::s_6())
+                .px(theme::s_8())
+                .py(theme::s_4())
+                .rounded(theme::r_4())
+                .bg(theme::wash_strong())
+                .text_size(text)
+                .text_color(theme::text_subtle())
+                .child(kind_icon(
+                    arke_core::filetype::FileKind::Image,
+                    crate::theme::scaled_px(14.),
+                ))
+                .child(t!("preview.office_image").into_owned()),
+        )
         .into_any_element()
 }
 
