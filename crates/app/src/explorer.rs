@@ -1586,6 +1586,9 @@ impl Explorer {
                 // more are queued (with none left, receiving waits and yields anyway).
                 handled += 1;
                 if handled % 128 == 0 && !events_rx.is_empty() {
+                    // Let the loop breathe while more are queued. A test's clock moves only when
+                    // the test advances it, so there the loop just goes on.
+                    #[cfg(not(test))]
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(1))
                         .await;

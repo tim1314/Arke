@@ -426,6 +426,9 @@ fn the_tab_list_has_a_scrollbar_once_full(cx: &mut TestAppContext) {
 /// The wheel turned `notches` over the tab stack (up is positive: earlier tabs).
 fn wheel_on_stack(cx: &mut VisualTestContext, notches: f32) {
     let at = bounds(cx, "tab-stack").center();
+    // The pointer rests on the stack, as it does when a wheel turns it: a wheel alone
+    // doesn't move the hover.
+    cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.simulate_event(gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Lines(point(0., notches)),
