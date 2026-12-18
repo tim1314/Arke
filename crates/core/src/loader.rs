@@ -140,6 +140,13 @@ where
     pub fn workers(&self) -> usize {
         self.shared.state.lock().workers
     }
+
+    /// The items a worker is at now (not the queued ones, nor the ones done and not taken yet): a
+    /// read on a server that doesn't answer stays here as long as it hangs, though nothing wants
+    /// the item anymore.
+    pub fn in_flight(&self) -> Vec<K> {
+        self.shared.state.lock().in_flight.iter().cloned().collect()
+    }
 }
 
 impl<K> Drop for Loader<K> {
@@ -256,6 +263,25 @@ mod tests {
         loader.set_wanted(vec![666, 4]);
         wait_for(|| done.lock().len() == 4);
         assert_eq!(loader.queued(), 0);
+    }
+
+    /// An item nothing wants anymore but whose work hangs is still told to be in flight, until it
+    /// comes back.
+    #[test]
+    fn a_hung_item_stays_in_flight_after_it_is_dropped() {
+        let (gate_tx, gate_rx) = flume::unbounded::<()>();
+        let loader = Loader::new("t", 1, move |k: &u32| {
+            if *k == 1 {
+                let _ = gate_rx.recv();
+            }
+        });
+        assert!(loader.in_flight().is_empty());
+        loader.set_wanted(vec![1, 2]);
+        wait_for(|| loader.in_flight() == [1]);
+        loader.set_wanted(vec![3]);
+        assert_eq!(loader.in_flight(), [1], "scrolled away, still hung");
+        gate_tx.send(()).unwrap();
+        wait_for(|| loader.in_flight().is_empty());
     }
 
     #[test]

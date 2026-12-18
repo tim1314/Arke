@@ -161,7 +161,7 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
 /// `Start-Process` leaves a space there). No path has a quote in it, so it goes with the rest, and
 /// the backslash comes back.
 #[cfg(windows)]
-fn path_arg(arg: &std::ffi::OsStr) -> PathBuf {
+pub(crate) fn path_arg(arg: &std::ffi::OsStr) -> PathBuf {
     let mut units: Vec<u16> = platform::sys::os_str_to_wide(arg);
     if let Some(quote) = units.iter().position(|&u| u == u16::from(b'"')) {
         units.truncate(quote);

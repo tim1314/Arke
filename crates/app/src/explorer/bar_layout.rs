@@ -130,7 +130,7 @@ impl Explorer {
                             "back",
                             Icon::ArrowLeft,
                             can_back,
-                            t!("nav.back"),
+                            crate::commands::with_key(t!("nav.back"), "go_back", cx),
                             cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.go_back(&GoBack, window, cx);
                             }),
@@ -143,7 +143,7 @@ impl Explorer {
                             "forward",
                             Icon::ArrowRight,
                             can_forward,
-                            t!("nav.forward"),
+                            crate::commands::with_key(t!("nav.forward"), "go_forward", cx),
                             cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.go_forward(&GoForward, window, cx);
                             }),
@@ -156,7 +156,7 @@ impl Explorer {
                             Icon::Refresh,
                             self.refresh_tinted(),
                             can_refresh,
-                            t!("nav.refresh"),
+                            crate::commands::with_key(t!("nav.refresh"), "refresh", cx),
                             cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.refresh(&Refresh, window, cx);
                             }),

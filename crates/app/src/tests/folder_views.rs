@@ -240,6 +240,98 @@ fn the_default_icon_size_reaches_folders_without_a_remembered_view(cx: &mut Test
     assert_eq!(size(&view, cx), IconSize::MEDIUM, "A has none of its own");
 }
 
+/// #1287, #1737: a new default size reaches a folder shown in icons for its pictures (#916),
+/// which has no size of its own; with the memory off, pictures sized by hand on the photo wall keep
+/// their size, as icons sized by hand do.
+#[gpui::test]
+fn the_default_size_reaches_picture_folders_and_leaves_sizes_picked(cx: &mut TestAppContext) {
+    use crate::explorer::IconSize;
+    let pictures: Vec<Entry> = (0..6)
+        .map(|i| file(&format!("IMG_{i:04}.jpg"), 10))
+        .collect();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\photos", pictures);
+    fs.insert_dir(r"C:\docs", vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\photos");
+    wait_until(cx, &view, "icons for pictures", |v| {
+        v.view_mode == ViewMode::Icons
+    });
+    let size =
+        |view: &Entity<Explorer>, cx: &mut VisualTestContext| view.update(cx, |v, _| v.icons.size);
+    assert_eq!(size(&view, cx), IconSize::LARGE);
+    change_settings(cx, |s| s.default_icon_size = IconSize::SMALL);
+    assert_eq!(
+        view_mode(&view, cx),
+        ViewMode::Icons,
+        "still for its pictures"
+    );
+    assert_eq!(size(&view, cx), IconSize::SMALL, "at the new default size");
+
+    // With the memory off, a tab follows the defaults until changed by hand.
+    go(&view, cx, r"C:\docs");
+    change_settings(cx, |s| {
+        s.remember_folder_views = false;
+        s.default_view = ViewMode::Details;
+    });
+    change_settings(cx, |s| s.default_view = ViewMode::Photos);
+    assert_eq!(view_mode(&view, cx), ViewMode::Photos);
+    view.update(cx, |v, cx| v.pick_photo_size(IconSize::EXTRA_LARGE, cx));
+    change_settings(cx, |s| s.default_icon_size = IconSize::MEDIUM);
+    assert_eq!(
+        size(&view, cx),
+        IconSize::EXTRA_LARGE,
+        "the pictures sized here keep it"
+    );
+}
+
+/// #1737: a folder remembered in a view without a size (sorted by hand in Details here, or a folder
+/// above it so) shows its pictures at the default size in Settings when switched to them, not at
+/// the size the tab happened to have when it was remembered (176 px, the old default).
+#[gpui::test]
+fn a_folder_remembered_without_a_size_shows_pictures_at_the_default_size(cx: &mut TestAppContext) {
+    use crate::explorer::IconSize;
+    let fs = two_folders();
+    // Not pictures: those would open in icons by themselves (#916).
+    fs.insert_dir(r"C:\a\inner", vec![file("notes.txt", 10)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    view.update(cx, |v, cx| v.set_sort(by_size_descending(), cx));
+    assert_eq!(
+        remembered(cx, r"C:\a").map(|r| (r.view, r.icons)),
+        Some((ViewMode::Details, IconSize::LARGE)),
+        "remembered with the size the tab had"
+    );
+    go(&view, cx, r"C:\b");
+    change_settings(cx, |s| s.default_icon_size = IconSize::EXTRA_LARGE);
+    let size =
+        |view: &Entity<Explorer>, cx: &mut VisualTestContext| view.update(cx, |v, _| v.icons.size);
+    for folder in [r"C:\a", r"C:\a\inner"] {
+        go(&view, cx, folder);
+        assert_eq!(view_mode(&view, cx), ViewMode::Details, "{folder}");
+        view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Photos, cx));
+        assert_eq!(size(&view, cx), IconSize::EXTRA_LARGE, "{folder}");
+        view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Details, cx));
+    }
+    view.update(cx, |v, cx| v.pick_photo_size(IconSize::MEDIUM, cx));
+    go(&view, cx, r"C:\b");
+    go(&view, cx, r"C:\a\inner");
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Photos, cx));
+    assert_eq!(
+        size(&view, cx),
+        IconSize::EXTRA_LARGE,
+        "a size picked in Details isn't the folder's own either"
+    );
+    view.update(cx, |v, cx| v.pick_photo_size(IconSize::MEDIUM, cx));
+    go(&view, cx, r"C:\b");
+    go(&view, cx, r"C:\a\inner");
+    assert_eq!(view_mode(&view, cx), ViewMode::Photos);
+    assert_eq!(
+        size(&view, cx),
+        IconSize::MEDIUM,
+        "one picked on its pictures is"
+    );
+}
+
 /// "Reset folder views": everything is forgotten and a tab showing a remembered view goes back to
 /// the defaults right away.
 #[gpui::test]
@@ -540,8 +632,8 @@ fn grouped(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
 }
 
 /// #905, #478: a folder never set takes the view and sort of the nearest folder above it that
-/// was, and the grouping of the nearest one that picked it; nothing is recorded for it. Once it
-/// picks a view of its own, the folders inside it follow that one.
+/// was, but not its grouping, which is the folder's own or Settings' default; nothing is recorded
+/// for it. Once it picks a view of its own, the folders inside it follow that one.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn folders_inside_take_the_view_of_the_folder_above(cx: &mut TestAppContext) {
@@ -564,20 +656,23 @@ fn folders_inside_take_the_view_of_the_folder_above(cx: &mut TestAppContext) {
     go(&view, cx, r"C:\top\mid");
     assert_eq!(view_mode(&view, cx), ViewMode::Icons, "the view from above");
     assert_eq!(sort_of(&view, cx), (SortColumn::Size, false));
-    assert!(grouped(&view, cx), "the grouping from above");
+    assert!(!grouped(&view, cx), "the grouping isn't passed down (#478)");
     assert_eq!(remembered(cx, r"C:\top\mid"), None, "nothing recorded");
 
-    // Mid picks Details: deep takes mid's view and sort, and still top's grouping.
+    // Mid picks Details: deep takes mid's view and sort, and not top's grouping either.
     cx.simulate_keystrokes("ctrl-shift-6");
     assert_eq!(
         remembered(cx, r"C:\top\mid").and_then(|v| v.picked.group),
         None,
-        "the grouping stays top's"
+        "mid has no grouping of its own"
     );
     go(&view, cx, r"C:\top\mid\deep");
     assert_eq!(view_mode(&view, cx), ViewMode::Details);
     assert_eq!(sort_of(&view, cx), (SortColumn::Size, false));
-    assert!(grouped(&view, cx));
+    assert!(!grouped(&view, cx));
+
+    go(&view, cx, r"C:\top");
+    assert!(grouped(&view, cx), "the folder that picked it keeps it");
 
     go(&view, cx, r"C:\elsewhere");
     assert_eq!(view_mode(&view, cx), ViewMode::Details);
@@ -704,7 +799,7 @@ fn every_group_collapses_and_expands_at_once(cx: &mut TestAppContext) {
     };
     cx.dispatch_action(crate::explorer::CollapseAllGroups);
     cx.run_until_parked();
-    assert_eq!(collapsed(&view, cx), 3, "the folder, A and B");
+    assert_eq!(collapsed(&view, cx), 3, "A, B and the folder's D");
 
     cx.update(|window, cx| {
         view.update(cx, |v, cx| {

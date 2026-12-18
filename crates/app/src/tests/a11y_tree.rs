@@ -1778,8 +1778,8 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the flyout stays, the focus too"
     );
     cx.simulate_keystrokes("end");
-    // The grouping column's last row (#995).
-    assert_eq!(choice(cx).1, t!("menu.folders_own_group"), "End: the last");
+    // The row that opens where folders go.
+    assert_eq!(choice(cx).1, t!("settings.folders"), "End: the last");
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.sort_options.is_open()),
@@ -1791,6 +1791,144 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the focus is back on Sort"
     );
     assert_eq!(role(gpui_focused(&tree(cx))), "Toolbar", "in the pane row");
+}
+
+/// What a screen reader reads as focused, whole: its role, name, value, state and whether it is
+/// open.
+fn focused_node(cx: &mut VisualTestContext) -> Value {
+    let t = tree(cx);
+    let key = t["active_descendant_focus"]
+        .as_str()
+        .or_else(|| t["gpui_focus"].as_str())
+        .expect("something has the focus")
+        .to_owned();
+    t["nodes"][key].clone()
+}
+
+/// The focused node's role, name and value or check state, for comparing.
+fn read_focused(cx: &mut VisualTestContext) -> (String, String, String) {
+    let node = focused_node(cx);
+    let aria = &node["aria"];
+    let said = aria["value"]
+        .as_str()
+        .or_else(|| aria["toggled"].as_str())
+        .unwrap_or_default();
+    (
+        role(&node).to_owned(),
+        label(&node).to_owned(),
+        said.to_owned(),
+    )
+}
+
+/// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row, Down
+/// comes to the one in use and Left and Right go between them. "Group by" and "Folders" are read
+/// with their current choice and as opening something; Right (or Enter) opens the submenu on that
+/// choice, a pick there leaves it open, and Esc or Left go back to the row, which reads the new
+/// choice. Esc again closes the flyout and goes back to the Sort button.
+#[gpui::test]
+fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    let sort = t!("view.sort").into_owned();
+    row_to(cx, &sort);
+    press(cx, "enter");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let columns = view.update(cx, |v, _| v.sort_columns().len());
+    for _ in 1..columns {
+        cx.simulate_keystrokes("down");
+    }
+    let radio = |name: &str, on: bool| {
+        let on = if on { "True" } else { "False" };
+        ("RadioButton".to_owned(), name.to_owned(), on.to_owned())
+    };
+    let ascending = t!("settings.ascending").into_owned();
+    let descending = t!("settings.descending").into_owned();
+    cx.simulate_keystrokes("down");
+    assert_eq!(read_focused(cx), radio(&ascending, true), "the one in use");
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        read_focused(cx),
+        radio(&descending, false),
+        "Right: beside it"
+    );
+    press(cx, "space");
+    assert!(!view.update(cx, |v, _| v.sort.ascending), "Space picks it");
+
+    let group_by = t!("menu.group_by").into_owned();
+    let none = t!("menu.group_none").into_owned();
+    let combo =
+        |name: &str, value: &str| ("ComboBox".to_owned(), name.to_owned(), value.to_owned());
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        read_focused(cx),
+        combo(&group_by, &none),
+        "Down: the next row"
+    );
+    assert_eq!(focused_node(cx)["aria"]["expanded"], Value::Bool(false));
+    cx.simulate_keystrokes("right");
+    assert_eq!(read_focused(cx), radio(&none, true), "on the choice in use");
+    assert_eq!(
+        named_as(&tree(cx), "ComboBox", &group_by)["aria"]["expanded"],
+        Value::Bool(true),
+        "read as open"
+    );
+    // None, Same as sort, Name.
+    cx.simulate_keystrokes("down down");
+    let name = t!("col.name").into_owned();
+    press(cx, "enter");
+    let grouping = view.update(cx, |v, _| v.group_choice());
+    assert!(grouping.on && grouping.by == Some(arke_core::SortColumn::Name));
+    assert_eq!(read_focused(cx), radio(&name, true), "the submenu stays");
+    cx.simulate_keystrokes("end");
+    assert_eq!(read_focused(cx).1, t!("menu.folders_own_group"));
+    cx.simulate_keystrokes("escape");
+    assert!(
+        view.update(cx, |v, _| v.sort_options.is_open()),
+        "Esc: one level"
+    );
+    assert_eq!(read_focused(cx), combo(&group_by, &name), "back on the row");
+
+    let folders = t!("settings.folders").into_owned();
+    cx.simulate_keystrokes("down");
+    let first = t!("settings.folders_first").into_owned();
+    assert_eq!(read_focused(cx), combo(&folders, &first));
+    press(cx, "enter");
+    assert_eq!(read_focused(cx), radio(&first, true), "Enter opens it too");
+    cx.simulate_keystrokes("left");
+    assert_eq!(read_focused(cx).1, folders, "Left: back");
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.sort_options.is_open()));
+    assert_eq!(focused(&tree(cx)), ("Button".to_owned(), sort));
+}
+
+/// In a window too low for it, the Sort flyout and its submenus stay inside the window and
+/// scroll: what the keyboard goes to is scrolled into view.
+#[gpui::test]
+fn the_sort_flyout_scrolls_in_a_low_window(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(360.)));
+    row_to(cx, &t!("view.sort"));
+    press(cx, "enter");
+    let mut outside = Vec::new();
+    let mut check = |cx: &mut VisualTestContext, id: &'static str| {
+        tree(cx);
+        let height = cx.update(|window, _| window.viewport_size().height);
+        let at = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} should be drawn"));
+        if at.top() < gpui::px(-0.5) || at.bottom() > height + gpui::px(0.5) {
+            outside.push(format!("{id} {at:?} in {height:?}"));
+        }
+    };
+    check(cx, "sort-flyout");
+    cx.simulate_keystrokes("end");
+    check(cx, "sort-submenu-folders");
+    cx.simulate_keystrokes("up right");
+    check(cx, "sort-submenu");
+    cx.simulate_keystrokes("end");
+    check(cx, "folders-own-group");
+    cx.simulate_keystrokes("home");
+    check(cx, "group-off");
+    assert!(outside.is_empty(), "\n{}", outside.join("\n"));
 }
 
 /// Tab at the last choice of the View options flyout goes round to the first, and Shift+Tab at
@@ -2578,10 +2716,12 @@ fn the_page_of_a_folder_that_cant_be_opened_has_the_keyboard(cx: &mut TestAppCon
     wait_until(cx, &view, "the failure", |v| v.failed.is_some());
     cx.simulate_a11y_activation();
     let retry = t!("toast.retry").into_owned();
-    let (up, edit) = (
-        t!("nav.up").into_owned(),
-        t!("list.failed_edit").into_owned(),
-    );
+    let (up, edit) = cx.update(|_, cx| {
+        (
+            crate::commands::with_key(t!("nav.up"), "go_up", cx),
+            crate::commands::with_key(t!("list.failed_edit"), "focus_path_bar", cx),
+        )
+    });
     assert_eq!(focused(&tree(cx)), ("Button".to_owned(), retry.clone()));
     cx.simulate_keystrokes("tab");
     assert_eq!(focused(&tree(cx)), ("Button".to_owned(), up.clone()));

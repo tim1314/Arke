@@ -1,19 +1,23 @@
 //! How an item looks, the same whatever view draws it.
 //!
 //! [`Explorer::decoration`] works one [`Decoration`] out from the item, the display settings and
-//! what the view looked up for the items on screen ([`Marks`], once a frame): the name as shown,
-//! the icon, the shortcut arrow and the default app's badge, the cloud state, whether the item is
-//! dimmed as hidden or faded as cut, and the tooltip of a name cut off. A view places these parts
-//! and decides none of them, so a mark can't be in one view and missing in another.
+//! what the view looked up for the items on screen ([`Marks`], once a frame): the name as shown
+//! and the words a search found in it, the icon, the shortcut arrow and the default app's badge,
+//! the cloud state, whether the item is dimmed as hidden or faded as cut, and the tooltip of a
+//! name cut off. A view places these parts and decides none of them, so a mark can't be in one
+//! view and missing in another.
 //!
 //! One is made for every item drawn, in every frame: it only puts together what is known, and
 //! reads and asks nothing.
 
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
 use arke_core::Entry;
 use arke_core::entry::CloudStatus;
+use arke_core::index_query::{Clock, Query};
+use arke_core::name_words::NameWords;
 use gpui::{
     AnyElement, App, Context, Div, Pixels, RenderImage, SharedString, Stateful, div, prelude::*,
     svg,
@@ -25,9 +29,10 @@ use super::super::cloud::States;
 use super::super::details::{link_arrow, with_link_badge};
 use super::super::ops::CutMarks;
 use super::cells::{
-    entry_icon, folder_with_pictures, known_folder_icon, known_glyph, lists_shares, own_visual,
-    with_app_badge,
+    entry_icon, folder_with_pictures, is_system_icon_image, known_folder_icon, known_glyph,
+    lists_shares, own_visual, with_app_badge,
 };
+use super::name_text::NameText;
 use crate::assets::Icon;
 use crate::media::MediaKey;
 use crate::shell::KnownFolder;
@@ -46,6 +51,8 @@ pub(in crate::explorer) struct Marks {
     /// The icons of the apps that open them ([`Explorer::badges_for`]); none where the icons are
     /// too small to carry one.
     pub(in crate::explorer) apps: Vec<Option<Arc<RenderImage>>>,
+    /// What the symbolic links to files among them lead to ([`Explorer::link_targets`]).
+    pub(in crate::explorer) targets: Vec<Option<Entry>>,
     /// Which of them are known folders ([`Explorer::known_folders`]).
     pub(in crate::explorer) known: Vec<Option<KnownFolder>>,
     /// Which of them are cut and not pasted yet.
@@ -55,12 +62,16 @@ pub(in crate::explorer) struct Marks {
     /// tile shows two lines of the name.
     pub(in crate::explorer) cut_off: Vec<bool>,
     pub(in crate::explorer) cloud: CloudMarks,
+    /// Which of them need a password to be taken out of their archive (empty outside of one).
+    pub(in crate::explorer) locked: Vec<bool>,
+    /// The words searched for, to mark in their names; `None` without a search.
+    pub(in crate::explorer) words: Option<NameWords>,
 }
 
 /// Where the items' cloud states come from.
 #[derive(Default)]
 pub(in crate::explorer) enum CloudMarks {
-    /// Nowhere: the column view's parent column, whose folder isn't scanned and whose names have
+    /// Nowhere: the column view's levels above, whose folder isn't scanned and whose names have
     /// no room for a badge.
     #[default]
     Unread,
@@ -99,21 +110,33 @@ enum ItemIcon {
     /// A thumbnail, or an icon of its own: a program's, the one Windows has for its type, the one
     /// the user gave the folder.
     Own(Arc<RenderImage>),
+    /// Arke's icon for the type of what a symbolic link leads to (#1854).
+    Target(Entry),
     /// Arke's icon for its type.
     Type,
 }
 
 /// How one item looks (see the module docs).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent marks of one item, not a state machine"
+)]
 pub(in crate::explorer) struct Decoration {
     /// The item, for the marks noted in tests.
     #[cfg(test)]
     item: Arc<str>,
     name: SharedString,
+    /// The bytes of `name` that have the words searched for.
+    found: Vec<Range<usize>>,
     icon: ItemIcon,
     /// A symlink or junction, which gets Explorer's shortcut arrow.
     link: bool,
+    /// A `.lnk`, whose icon has the arrow already, but not its target's thumbnail when it shows that
+    /// instead (#1660): then it gets the arrow too ([`Self::shows_target`]).
+    shortcut: bool,
     app: Option<Arc<RenderImage>>,
     cloud: Option<CloudStatus>,
+    locked: bool,
     hidden: bool,
     cut: bool,
     tip: Option<SharedString>,
@@ -137,6 +160,7 @@ impl Explorer {
             shares: lists_shares(here),
             images,
             apps,
+            targets: self.link_targets(here, entries, items.clone(), cx),
             known: self.known_folders(here, entries, items, cx),
             cut: self.cut_flags(names, cx),
             cut_off: Vec::new(),
@@ -144,7 +168,19 @@ impl Explorer {
                 here.is_some_and(|p| self.in_cloud(p)),
                 self.cloud.snapshot(),
             ),
+            locked: self.locked_flags(names),
+            words: self.searched_words(),
         }
+    }
+
+    /// The words typed in the search box, as they are looked for in names: in the folder's own
+    /// filtered list and in search results alike.
+    fn searched_words(&self) -> Option<NameWords> {
+        if !self.search.mode && !self.is_filtering() {
+            return None;
+        }
+        // The clock only shifts date ranges, which aren't in the names.
+        NameWords::of(&Query::parse(&self.query, Clock::default()).text)
     }
 
     /// What the search hits `hits`, named by their path below `root`, are decorated by.
@@ -159,9 +195,11 @@ impl Explorer {
         let here = self.current_path() == Some(root);
         Marks {
             images: self.hit_icons(root, hits, cx),
+            targets: self.link_targets(Some(root), hits, 0..hits.len(), cx),
             known: self.known_folders(Some(root), hits, 0..hits.len(), cx),
             cut: self.hits_cut(root, hits, cx),
             cloud: CloudMarks::Found(here && self.in_cloud(root), self.cloud.snapshot()),
+            words: self.searched_words(),
             // The icons are too small for an app's badge, as in the other rows.
             ..Marks::default()
         }
@@ -188,7 +226,8 @@ impl Explorer {
                 let sure = !is_nested(hit) || !self.in_cloud(&path);
                 let read = sure && allowed.unwrap_or_else(|| self.media_ok(&path, cx));
                 let key = if read {
-                    MediaKey::at(path, hit, None)
+                    self.media
+                        .update(cx, |media, cx| media.shown_key(path, hit, None, cx))
                 } else {
                     MediaKey::unread(root, hit, false)
                 };
@@ -237,22 +276,50 @@ impl Explorer {
             }
             (Some(own), _) => ItemIcon::Own(own),
             (None, Some(kind)) if known_glyph(kind).is_some() => ItemIcon::Known(kind),
-            (None, _) => ItemIcon::Type,
+            (None, _) => marks
+                .targets
+                .get(k)
+                .cloned()
+                .flatten()
+                .map_or(ItemIcon::Type, ItemIcon::Target),
         };
         let cut_off = marks.cut_off.get(k).copied().unwrap_or(false);
+        let name = self.shown_name_of(entry);
+        let found = marks
+            .words
+            .as_ref()
+            .map_or_default(|words| found_in(words, entry, &name));
         Decoration {
             #[cfg(test)]
             item: Arc::clone(&entry.name),
-            name: self.shown_name_of(entry),
+            name,
+            found,
             icon,
             link: entry.is_link(),
+            shortcut: entry.extension() == "lnk",
             app: marks.apps.get(k).cloned().flatten(),
             cloud: marks.cloud.of(entry),
+            locked: marks.locked.get(k).copied().unwrap_or(false),
             hidden: entry.dimmed(),
             cut: marks.cut.get(k).copied().unwrap_or(false),
             tip: cut_off.then(|| whole_name(entry)),
         }
     }
+}
+
+/// The bytes of `shown`, `entry`'s name as shown, that have `words`. They are looked for in the
+/// whole name, as the search did: a word may run into an extension that is hidden.
+fn found_in(words: &NameWords, entry: &Entry, shown: &str) -> Vec<Range<usize>> {
+    let whole = arke_core::tree::leaf(entry.shown_name());
+    if !whole.starts_with(shown) {
+        return words.find(shown);
+    }
+    words
+        .find(whole)
+        .into_iter()
+        .filter(|found| found.start < shown.len())
+        .map(|found| found.start..found.end.min(shown.len()))
+        .collect()
 }
 
 /// The name a cut-off one's tooltip tells: the file's, extension included.
@@ -285,6 +352,25 @@ impl Decoration {
         #[cfg(test)]
         self.drew(format!("name: {}", self.name));
         self.name.clone()
+    }
+
+    /// [`Self::name`] as the views draw it, with the words searched for marked.
+    pub(in crate::explorer) fn name_text(&self) -> NameText {
+        self.marked_name(theme::found_wash())
+    }
+
+    /// [`Self::name_text`] over the shade on a picture, which is dark in every theme.
+    pub(super) fn name_on_picture(&self) -> NameText {
+        self.marked_name(theme::video_wash())
+    }
+
+    fn marked_name(&self, wash: gpui::Rgba) -> NameText {
+        #[cfg(test)]
+        if !self.found.is_empty() {
+            let words: Vec<&str> = self.found.iter().map(|at| &self.name[at.clone()]).collect();
+            self.drew(format!("found: {}", words.join("|")));
+        }
+        NameText::new(self.name(), self.found.clone(), wash)
     }
 
     /// The whole name, for the tooltip of one the view cuts off.
@@ -331,7 +417,8 @@ impl Decoration {
     /// A link's shortcut arrow over a picture that fills its tile, as big as on an icon `icon`
     /// wide.
     pub(super) fn arrow_on_picture(&self, icon: Pixels) -> Option<Div> {
-        self.link.then(|| {
+        // Only asked for an item whose picture fills its tile: a shortcut's is its target's.
+        (self.link || self.shortcut).then(|| {
             #[cfg(test)]
             self.drew("link arrow");
             div()
@@ -361,16 +448,18 @@ impl Decoration {
         icon: Pixels,
         scale: f32,
     ) -> AnyElement {
+        let arrow = self.link || self.shows_target(icon, scale);
         #[cfg(test)]
-        self.drew_icon(icon);
+        self.drew_icon(icon, arrow);
         let visual = match &self.icon {
             ItemIcon::Share => crate::assets::tinted(Icon::NetDrive, icon, theme::text_muted()),
             ItemIcon::Pictures(pictures) => folder_with_pictures(Arc::clone(pictures), icon),
             ItemIcon::Known(kind) => known_visual(entry, *kind, icon),
             ItemIcon::Own(own) => own_visual(Arc::clone(own), image, icon, scale),
+            ItemIcon::Target(target) => entry_icon(target, icon),
             ItemIcon::Type => entry_icon(entry, icon),
         };
-        let visual = if self.link {
+        let visual = if arrow {
             with_link_badge(visual, icon)
         } else {
             visual
@@ -378,16 +467,29 @@ impl Decoration {
         with_app_badge(visual, self.app.clone(), icon)
     }
 
+    /// Whether the item is a shortcut that shows its target's thumbnail (#1660) rather than its own
+    /// icon: a picture bigger than a system icon of `icon`'s size on a display scaled by `scale`
+    /// ([`is_system_icon_image`]). The shortcut's icon has the arrow in it; the thumbnail gets it
+    /// drawn over it.
+    fn shows_target(&self, icon: Pixels, scale: f32) -> bool {
+        self.shortcut
+            && matches!(&self.icon, ItemIcon::Own(own) if {
+                let frame = own.size(0);
+                !is_system_icon_image(frame.width.0, frame.height.0, icon, scale)
+            })
+    }
+
     #[cfg(test)]
-    fn drew_icon(&self, icon: Pixels) {
+    fn drew_icon(&self, icon: Pixels, arrow: bool) {
         match &self.icon {
             ItemIcon::Share => self.drew("icon: share"),
             ItemIcon::Pictures(_) => self.drew("icon: pictures"),
             ItemIcon::Known(kind) => self.drew(format!("icon: {kind:?}")),
             ItemIcon::Own(_) => self.drew("icon: own"),
+            ItemIcon::Target(target) => self.drew(format!("icon: as {}", target.name)),
             ItemIcon::Type => self.drew("icon: type"),
         }
-        if self.link {
+        if arrow {
             self.drew("link arrow");
         }
         if self.app.is_some() && super::cells::app_badge_side(icon).is_some() {
@@ -397,22 +499,29 @@ impl Decoration {
 
     /// The cloud state after the name, like Explorer: a cloud for online-only; inside sync roots a
     /// check for local files, a filled one for "Always keep on this device", arrows while syncing
-    /// and a warning for files that aren't synced. Hover names the state.
-    pub(super) fn cloud_badge(&self, ix: usize) -> Option<Stateful<Div>> {
+    /// and a warning for files that aren't synced. In an archive, which is in no cloud, a lock for
+    /// what needs the password. Hover names the state.
+    pub(super) fn state_badge(&self, ix: usize) -> Option<Stateful<Div>> {
         use CloudStatus as S;
-        let status = self.cloud?;
-        #[cfg(test)]
-        self.drew(format!("cloud: {status:?}"));
-        let (icon, color, tip) = match status {
-            S::OnlineOnly => (Icon::Cloud, theme::text_subtle(), t!("cloud.online_only")),
-            S::Local => (Icon::CloudLocal, theme::synced(), t!("cloud.local")),
-            S::Pinned => (Icon::CloudPinned, theme::synced(), t!("cloud.pinned")),
-            S::Syncing => (Icon::CloudSyncing, theme::syncing(), t!("cloud.syncing")),
-            S::NotSynced => (Icon::CloudError, theme::danger(), t!("cloud.not_synced")),
+        let (icon, color, tip) = if self.locked {
+            #[cfg(test)]
+            self.drew("locked");
+            (Icon::Lock, theme::text_subtle(), t!("archive.locked"))
+        } else {
+            let status = self.cloud?;
+            #[cfg(test)]
+            self.drew(format!("cloud: {status:?}"));
+            match status {
+                S::OnlineOnly => (Icon::Cloud, theme::text_subtle(), t!("cloud.online_only")),
+                S::Local => (Icon::CloudLocal, theme::synced(), t!("cloud.local")),
+                S::Pinned => (Icon::CloudPinned, theme::synced(), t!("cloud.pinned")),
+                S::Syncing => (Icon::CloudSyncing, theme::syncing(), t!("cloud.syncing")),
+                S::NotSynced => (Icon::CloudError, theme::danger(), t!("cloud.not_synced")),
+            }
         };
         Some(
             div()
-                .id(("cloud-badge", ix))
+                .id(("state-badge", ix))
                 .flex_none()
                 .tooltip(crate::workspace::tooltip(tip.into_owned()))
                 .child(
@@ -424,11 +533,11 @@ impl Decoration {
         )
     }
 
-    /// [`Self::cloud_badge`] for a tile, where a picture may lie under it: on a small round
+    /// [`Self::state_badge`] for a tile, where a picture may lie under it: on a small round
     /// surface of its own, as the play mark is, so it reads on any photo.
-    pub(super) fn cloud_on_tile(&self, ix: usize) -> Option<Stateful<Div>> {
+    pub(super) fn state_on_tile(&self, ix: usize) -> Option<Stateful<Div>> {
         Some(
-            self.cloud_badge(ix)?
+            self.state_badge(ix)?
                 .size(theme::s_20())
                 .flex()
                 .items_center()

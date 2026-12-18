@@ -69,11 +69,11 @@ impl Peek {
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::{Role, Target as DropTarget};
-use crate::explorer::{DropPlace, Explorer, TakesDrops as _, kind_icon, path_icon};
+use crate::explorer::enter::into_zip;
+use crate::explorer::{DropPlace, Explorer, TakesDrops, path_icon};
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
-use arke_core::filetype::FileKind;
 
 /// Side of a rail button.
 const BUTTON: f32 = 36.;
@@ -246,7 +246,10 @@ impl Workspace {
     }
 
     /// The button that collapses or expands the sidebar of window `ws`.
-    pub(super) fn sidebar_toggle(ws: gpui::WeakEntity<Self>) -> gpui::Stateful<gpui::Div> {
+    pub(super) fn sidebar_toggle(
+        ws: gpui::WeakEntity<Self>,
+        cx: &App,
+    ) -> gpui::Stateful<gpui::Div> {
         let label = if theme::sidebar_collapsed() {
             t!("sidebar.expand")
         } else {
@@ -257,7 +260,9 @@ impl Workspace {
             .id("sidebar-toggle")
             .debug_selector(|| "sidebar-toggle".to_owned())
             .a11y_button(label.clone())
-            .aria_keyshortcuts("Ctrl+B")
+            .when_some(crate::commands::key_now("toggle_sidebar", cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
             .size(theme::h_ctl())
             .flex()
             .flex_none()
@@ -268,7 +273,7 @@ impl Workspace {
             .hover(|s| s.bg(theme::wash_strong()))
             .child(icon(Icon::Sidebar, false))
             // Below the button like Back and Forward beside it, not at the mouse (#246).
-            .tooltip_below(format!("{label} (Ctrl+B)"))
+            .tooltip_below(crate::commands::with_key(&label, "toggle_sidebar", cx))
             // Where the layout editor finds it (`layout/marks.rs`).
             .map(|d| marks::mark(d, Mark::Item(crate::layout::Item::SidebarToggle)))
             // Hide it (#948), Ctrl+B staying; the navigation group's "Show hidden items" and the
@@ -500,7 +505,7 @@ impl Sidebar {
                         Icon::Refresh,
                         refreshed,
                         can_refresh,
-                        t!("nav.refresh"),
+                        crate::commands::with_key(t!("nav.refresh"), "refresh", cx),
                         nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
                     ))
                     .into_any_element(),
@@ -519,7 +524,7 @@ impl Sidebar {
         // open, as the hidden buttons beside it are.
         let toggle_hidden = Workspace::sidebar_toggle_hidden(cx);
         let toggle = (editing || !toggle_hidden).then(|| {
-            let toggle = Workspace::sidebar_toggle(self.workspace.clone());
+            let toggle = Workspace::sidebar_toggle(self.workspace.clone(), cx);
             div()
                 .pr(theme::s_8())
                 .when(toggle_hidden, |d| d.opacity(0.35))
@@ -601,7 +606,7 @@ impl Sidebar {
                 "back",
                 Icon::ArrowLeft,
                 true,
-                t!("nav.back"),
+                crate::commands::with_key(t!("nav.back"), "go_back", cx),
                 self.on_window(|this, _: &ClickEvent, window, cx| {
                     // The welcome page alone: the tab it was opened from
                     // (What's new, Settings) comes back and stays.
@@ -685,7 +690,7 @@ impl Sidebar {
             Vec::new()
         } else {
             (0..self.props.tabs.rows.len())
-                .map(|ix| self.rail_tab(ix))
+                .map(|ix| self.rail_tab(ix, cx))
                 .collect()
         };
         let menu = vec![(
@@ -741,7 +746,7 @@ impl Sidebar {
                         .flex()
                         .items_center()
                         .when(toggle_hidden, |d| d.opacity(0.35))
-                        .child(Workspace::sidebar_toggle(self.workspace.clone())),
+                        .child(Workspace::sidebar_toggle(self.workspace.clone(), cx)),
                 )
             })
             // Back and forward, which the full sidebar has in its title row.
@@ -1052,7 +1057,12 @@ impl Sidebar {
         for (ix, (path, label, file, kind)) in pinned.into_iter().enumerate() {
             if file {
                 // A file (#348): its type's icon; a click opens it (`open_clicked`), and nothing
-                // is dropped into it.
+                // is dropped into it, but into a zip (#1490).
+                let zip = into_zip(&path).map(|zip| {
+                    let tab = Workspace::tab_target(&self.workspace);
+                    DropPlace::folder(zip, Role::FavoriteZip, tab)
+                        .key(format!("rail-zip:{}", path.display()))
+                });
                 out.push(
                     rail_button(
                         ("rail-pin", ix),
@@ -1060,6 +1070,7 @@ impl Sidebar {
                         &label,
                         false,
                     )
+                    .when_some(zip, TakesDrops::drop_target)
                     .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                         this.open_clicked(path.clone(), e.modifiers(), window, cx);
                     }))
@@ -1093,10 +1104,13 @@ impl Sidebar {
                         Some(icon),
                     )
                 }
-                (None, None) => (
-                    kind_icon(FileKind::Folder, theme::icon()),
-                    Some(Icon::Folder),
-                ),
+                (None, None) => {
+                    let icon = crate::assets::folder_glyph(&path);
+                    (
+                        crate::assets::place_visual(&path, icon, theme::icon(), color),
+                        Some(icon),
+                    )
+                }
             };
             // Named by what it shows (`None`: the folder's own picture), for the tests (#1400).
             let glyph = div()
@@ -1310,16 +1324,19 @@ impl Sidebar {
     }
 
     /// One vertical tab in the rail: its folder or page icon, its name on hover.
-    fn rail_tab(&self, ix: usize) -> AnyElement {
+    fn rail_tab(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let tabs = &self.props.tabs;
         let Some(tab) = tabs.rows.get(ix) else {
             return div().into_any_element();
         };
         let active = ix == tabs.active;
         let title = tab.titles.get(tab.active_pane).cloned().unwrap_or_default();
-        let icon_el = match tab.page {
-            Some(page_icon) => icon(page_icon, active),
-            None => kind_icon(FileKind::Folder, theme::icon()),
+        let icon_el = if let Some(page_icon) = tab.page {
+            icon(page_icon, active)
+        } else {
+            // The folder's own icon, as on the tab (#1176).
+            let custom = self.tab_icons(tab, cx).get(tab.active_pane).cloned();
+            Self::tab_icon(tab, tab.active_pane, custom.flatten())
         };
         rail_button(("rail-tab", ix), icon_el, &title, active)
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {

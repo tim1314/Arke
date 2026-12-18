@@ -1,7 +1,7 @@
 // node --test .github/top-requests.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_LISTED, namedIn, rank, render } from './top-requests.mjs';
+import { MAX_LISTED, namedIn, rank, render, sameList } from './top-requests.mjs';
 
 const open = (number, thumbs, ...labels) => ({ number, open: true, labels, thumbs, duplicateOf: null });
 const closed = (number, thumbs, duplicateOf = null) => ({ number, open: false, labels: [], thumbs, duplicateOf });
@@ -62,4 +62,11 @@ test('the text lists the numbers with their votes and status', () => {
   assert.match(body, /^2\. #500 \(12\) · Planned/m);
   assert.match(body, /^3\. #271 \(11\)$/m);
   assert.match(body, /\*Updated 2026-12-15\*/);
+});
+
+test('a new date alone is not a change; a new vote is', () => {
+  const list = [open(65, 22), open(271, 11)];
+  const today = render(rank(list), '2026-12-15');
+  assert.ok(sameList(today.replace(/\n/g, '\r\n'), render(rank(list), '2026-12-16')));
+  assert.ok(!sameList(today, render(rank([open(65, 23), open(271, 11)]), '2026-12-15')));
 });

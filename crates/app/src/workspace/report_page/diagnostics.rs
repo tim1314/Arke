@@ -175,6 +175,16 @@ fn install_line() -> String {
     )
 }
 
+/// The line that folders are listed the old way ([`arke_core::fs::old_listing`]); nothing when
+/// they aren't.
+pub(super) const fn listing_line(old: bool) -> &'static str {
+    if old {
+        "- Folder listing: the one before 0.14 (ARKE_OLD_LISTING is set)\n"
+    } else {
+        ""
+    }
+}
+
 /// The memory line of the Environment section, from (peak working set, working set, peak
 /// commit, commit) in bytes.
 pub(super) fn memory_line(memory: Option<(u64, u64, u64, u64)>) -> String {
@@ -393,9 +403,9 @@ pub(super) fn display_lines(display: &DisplayReport, shown: Option<ShownWindow>)
     out
 }
 
-/// The Environment section's lines about the PC and Arke's run: install, memory, the Windows
-/// version, libraries from other companies, the latest crash, context menu trouble, and the
-/// display. `shown` and `native` are the window as GPUI draws it and as the system knows it, read
+/// The Environment section's lines about the PC and Arke's run: install, whether folders are
+/// listed the old way, memory, the Windows version, libraries from other companies, the latest
+/// crash, context menu trouble, and the display. `shown` and `native` are the window as GPUI draws it and as the system knows it, read
 /// on the UI thread; `log` is the log (the previous file's lines, then the current file's), left
 /// out with the log itself, and so the lines taken from it. Background thread.
 pub(super) fn environment_lines(
@@ -411,8 +421,9 @@ pub(super) fn environment_lines(
         String::new()
     };
     format!(
-        "{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}",
         install_line(),
+        listing_line(arke_core::fs::old_listing()),
         memory_line(crate::platform::sys::memory_use()),
         edition_line(edition.as_ref()),
         modules,
@@ -638,6 +649,14 @@ mod tests {
             install_method(Some(PackageManager::Winget), false, true, LocalAppData),
             "winget, portable"
         );
+    }
+
+    /// Only a PC with the old listing asked for says so.
+    #[test]
+    fn the_old_listing_is_told_when_it_is_asked_for() {
+        assert!(listing_line(true).contains("ARKE_OLD_LISTING"));
+        assert!(listing_line(true).ends_with('\n'));
+        assert_eq!(listing_line(false), "");
     }
 
     #[test]

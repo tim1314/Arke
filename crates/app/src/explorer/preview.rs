@@ -77,6 +77,8 @@ mod video;
 mod zoom;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
+// The Length column reads lengths the way the preview's details do (`explorer/length.rs`).
+pub(super) use load::media_details_of;
 pub(super) use pane::preview_frame;
 pub(crate) use pane::{PreviewEvent, PreviewIcon, PreviewPane, PreviewProps};
 pub(crate) use pdf_pane::RenderedPage;
@@ -234,6 +236,9 @@ pub(crate) enum PreviewBody {
     /// An archive that can't be listed, with the localized reason (e.g. a RAR on a Windows without
     /// a RAR reader), so it doesn't look like an empty preview
     Unreadable(SharedString),
+    /// In an archive whose password isn't given yet, with a button to give it: looking at a file
+    /// never asks by itself
+    Locked,
 }
 
 /// A picture a Markdown file shows from its own folder, decoded.
@@ -306,6 +311,7 @@ pub(crate) enum PreviewData {
         thumb: Option<Arc<RenderImage>>,
     },
     Unreadable(String),
+    Locked,
     Nothing,
 }
 
@@ -526,7 +532,9 @@ impl Explorer {
             self.measured.ui_scale,
         );
         let key = if self.media_ok(&dir, cx) {
-            crate::media::MediaKey::at(path.clone(), &entry, None)
+            self.media.update(cx, |media, cx| {
+                media.shown_key(path.clone(), &entry, None, cx)
+            })
         } else {
             crate::media::MediaKey::unread(&dir, &entry, false)
         };
@@ -594,7 +602,8 @@ impl Explorer {
                     self.open_file(path.clone(), cx);
                 }
             }
-            PreviewEvent::OpenWith(path) => self.choose_app(path.clone(), window),
+            PreviewEvent::OpenWith(path) => self.choose_app(path.clone(), window, cx),
+            PreviewEvent::GivePassword(path) => self.give_password(path.clone()),
             PreviewEvent::CopyPath { path, is_dir } => {
                 self.copy_paths(&[(path.clone(), *is_dir)], cx);
             }
@@ -663,8 +672,13 @@ impl Explorer {
     /// to the preview, which redraws on its own (this pane doesn't).
     pub(super) fn preview_result(&mut self, event: AppEvent, cx: &mut Context<Self>) {
         let folder_total = matches!(event, AppEvent::PreviewFolderTotal { .. });
+        if matches!(event, AppEvent::PreviewUnpacked { .. }) {
+            // Quick Look's video starts when the pane is drawn (`sync_video`).
+            cx.notify();
+        }
         self.preview.update(cx, |p, cx| match event {
             AppEvent::Preview { generation, data } => p.handle_preview(generation, data, cx),
+            AppEvent::PreviewUnpacked { generation, copy } => p.unpacked(generation, copy),
             AppEvent::PanePdfPage(page) => p.handle_pane_pdf_page(page, cx),
             AppEvent::PreviewText { generation, update } => {
                 p.handle_preview_text(generation, update, cx);
@@ -761,11 +775,11 @@ impl Explorer {
                 .settings
                 .external_preview,
         );
-        // Servers (SFTP, WebDAV) are Arke's own; another program can't read them.
+        // Servers (SFTP, WebDAV) and archives are Arke's own; another program can't read them.
         let item = (program.is_some() && !self.quick_look.open)
             .then(|| self.item_target(true))
             .flatten()
-            .filter(|(path, _)| !arke_core::remote::is_remote(path));
+            .filter(|(path, _)| !arke_core::site::off_disk(path));
         let (Some(program), Some((item, _))) = (program, item) else {
             self.toggle_quick_look(cx);
             return;
@@ -812,7 +826,7 @@ impl Explorer {
         }
         let Some((path, _)) = self
             .item_target(true)
-            .filter(|(path, _)| !arke_core::remote::is_remote(path))
+            .filter(|(path, _)| !arke_core::site::off_disk(path))
         else {
             return;
         };

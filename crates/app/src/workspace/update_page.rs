@@ -10,7 +10,9 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use super::settings_panel::{SettingsEvent, SettingsPanel, Ui, choice_with, expander_spoken, set};
+use super::settings_panel::{
+    SettingsEvent, SettingsPanel, Ui, choice_with, expander_spoken, row_control, row_text, set,
+};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::build_info::{self, Channel};
@@ -315,7 +317,7 @@ pub(super) fn route_row(
     text: &str,
     (input, focused): (&gpui::Entity<crate::text_input::TextInput>, bool),
 ) -> AnyElement {
-    // Grows with the row, so the placeholder shows whole; never narrower than an address.
+    // Grows with the row, so the placeholder shows whole; half of a narrow one.
     let field = crate::components::field_frame(focused)
         .w_full()
         .child(input.clone());
@@ -336,27 +338,19 @@ pub(super) fn route_row(
             ))
         })
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(theme::s_2())
-                .child(div().text_size(theme::fs_14()).child(t!("update.route")))
-                .child(
+            row_text(
+                t!("update.route").into_owned().into(),
+                Some(
                     div()
                         .text_size(theme::fs_12())
                         .text_color(color)
-                        .child(desc),
+                        .child(desc)
+                        .into_any_element(),
                 ),
+            )
+            .text_size(theme::fs_14()),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w(theme::scaled_px(240.))
-                .max_w(theme::scaled_px(420.))
-                .child(field),
-        )
+        .child(row_control(field).flex_1().max_w(theme::scaled_px(420.)))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }
@@ -516,21 +510,19 @@ fn row(
             ))
         })
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(theme::s_2())
-                .child(div().text_size(theme::fs_14()).child(title.into_owned()))
-                .children(desc.map(|d| {
+            row_text(
+                title.into_owned().into(),
+                desc.map(|d| {
                     div()
                         .text_size(theme::fs_12())
                         .text_color(theme::text_subtle())
                         .child(d.into_owned())
-                })),
+                        .into_any_element()
+                }),
+            )
+            .text_size(theme::fs_14()),
         )
-        .child(div().flex_none().child(control))
+        .child(row_control(control))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }

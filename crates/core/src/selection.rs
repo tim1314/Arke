@@ -156,6 +156,14 @@ impl Selection {
         self.bump_revision();
     }
 
+    /// Takes the cursor off the items (it went to a row that isn't one). The selection and the
+    /// anchor stay, so a range can go on past that row.
+    pub fn leave_cursor(&mut self) {
+        if self.cursor.take().is_some() {
+            self.bump_revision();
+        }
+    }
+
     /// Name of the item the cursor is on.
     pub fn cursor_name(&self) -> Option<&Arc<str>> {
         self.cursor.as_ref()

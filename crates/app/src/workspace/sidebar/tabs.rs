@@ -1,18 +1,20 @@
 //! The tab list's rows (the strip on top draws them too): a tab, its halves and buttons,
 //! the buttons of the Tabs heading, and a tab dropped past the last.
 
-use arke_core::filetype::FileKind;
+use std::path::Path;
+use std::sync::Arc;
+
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent, Pixels,
     SharedString, Stateful, Window, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
-use super::{Sidebar, here_layer, here_look};
+use super::{Sidebar, TabRow, here_layer, here_look};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
-use crate::explorer::{TakesDrops as _, kind_icon};
+use crate::explorer::TakesDrops as _;
 use crate::settings::SettingsStore;
 use crate::theme;
 use crate::workspace::{DraggedTab, TooltipBelowExt as _, Workspace};
@@ -54,8 +56,9 @@ impl Sidebar {
         let stacked = !below
             && count >= 2
             && room.is_some_and(|room| {
-                // The space under the last tab keeps its own least height (`tab-list-end`).
-                let list = room - theme::s_32();
+                // The space under the last tab keeps its own least height (`tab-list-end`),
+                // which is none once the tabs scroll.
+                let list = room - Self::end_strip_least(count, Some(room));
                 list < pitch * 2. && list < pitch * count as f32
             });
         if self.tabs_stacked.replace(stacked) != stacked {
@@ -65,6 +68,19 @@ impl Sidebar {
             self.tab_peek.set(None);
         }
         stacked
+    }
+
+    /// The least height of the space under the last tab (`tab-list-end`, #1631): a strip to drop
+    /// a tab on while there is room to spare, none once the tabs scroll, where it only cut the
+    /// last tab short. Decided from the tabs' own height against the `room` (what
+    /// `TabLayoutCache::list_room` says, the same with the strip or without), so it doesn't
+    /// change its own answer.
+    pub(super) fn end_strip_least(count: usize, room: Option<Pixels>) -> Pixels {
+        let pitch = theme::h_row_side() + theme::s_2();
+        match room {
+            Some(room) if pitch * count as f32 > room - theme::s_32() => px(0.),
+            _ => theme::s_32(),
+        }
     }
 
     /// What [`Self::render_tab_stack`] shows of the tabs: one, and the edges of the others.
@@ -330,17 +346,64 @@ impl Workspace {
 impl Sidebar {
     /// "+" in the Tabs heading, beside the workspaces and layout buttons: Ctrl+T's "go to" (#301).
     /// It used to be a row of its own above the tabs.
-    pub(super) fn new_tab_button(&self) -> Stateful<Div> {
-        let tip = format!("{} (Ctrl+T)", t!("sidebar.new_tab"));
+    pub(super) fn new_tab_button(&self, cx: &gpui::App) -> Stateful<Div> {
+        let tip = crate::commands::with_key(t!("sidebar.new_tab"), "go_to_folder", cx);
         IconButton::new("new-tab", Icon::Plus, t!("sidebar.new_tab").into_owned())
             .size(IconButtonSize::Compact)
             .icon_color(theme::text_subtle())
             .into_div()
-            .aria_keyshortcuts("Ctrl+T")
+            .when_some(crate::commands::key_now("go_to_folder", cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
             .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
                 this.open_palette(&super::super::OpenPalette, window, cx);
             }))
             .tooltip_below(tip)
+    }
+
+    /// The folder's own icon of each side of `tab` (#1176), as its favorite has it (#274): asked
+    /// of the same cache each frame the tab is drawn, which reads it in the background. `None`
+    /// under a page, in an archive, off the local disks, or until it is in.
+    pub(in crate::workspace) fn tab_icons(
+        &self,
+        tab: &TabRow,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+        let asked: Vec<Option<&Path>> = tab
+            .folders
+            .iter()
+            .zip(&tab.archives)
+            .map(|(folder, archive)| folder.as_deref().filter(|_| archive.is_none()))
+            .collect();
+        if asked.iter().all(Option::is_none) {
+            return vec![None; asked.len()];
+        }
+        let owner = cx.entity_id();
+        let paths = asked.iter().flatten().copied();
+        let mut found = self
+            .folder_icons(owner, paths, theme::icon(), cx)
+            .into_iter();
+        asked
+            .iter()
+            .map(|folder| folder.and_then(|_| found.next().flatten()))
+            .collect()
+    }
+
+    /// What side `pane` of `tab` is drawn with: its folder's own icon (`custom`), else the icon
+    /// of a folder or of an archive.
+    pub(in crate::workspace) fn tab_icon(
+        tab: &TabRow,
+        pane: usize,
+        custom: Option<Arc<gpui::RenderImage>>,
+    ) -> AnyElement {
+        match custom {
+            Some(image) => gpui::img(image)
+                .size(theme::icon())
+                .flex_none()
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element(),
+            None => tab.folder_icon(pane),
+        }
     }
 
     /// Dual-pane tab: one row split in half, the active half tinted; clicking a half focuses that pane.
@@ -348,12 +411,16 @@ impl Sidebar {
         &self,
         ix: usize,
         active_pane: Option<usize>,
-        titles: Vec<SharedString>,
+        tab: &TabRow,
+        cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        titles
-            .into_iter()
+        let mut icons = self.tab_icons(tab, cx).into_iter();
+        tab.titles
+            .iter()
+            .cloned()
             .enumerate()
             .map(|(pane, title)| {
+                let icon = Self::tab_icon(tab, pane, icons.next().flatten());
                 div()
                     .id(("tab-half", ix * 2 + pane))
                     .flex_1()
@@ -368,11 +435,11 @@ impl Sidebar {
                     .gap(theme::s_6())
                     .rounded(theme::r_4())
                     .when(active_pane == Some(pane), |d| d.bg(theme::signal_wash()))
-                    .child(kind_icon(FileKind::Folder, theme::icon()))
+                    .child(icon)
                     .child(div().min_w_0().truncate().child(title))
-                    .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
+                    .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.activate_pane(ix, pane, window, cx);
+                        this.tab_clicked(ix, Some(pane), e.click_count(), window, cx);
                     }))
                     .into_any_element()
             })
@@ -406,6 +473,9 @@ impl Sidebar {
             ))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
+                // The next tab comes under the pointer: a second click there isn't a double
+                // click on it (#471).
+                this.tab_drag.clicked = None;
                 this.close_tab_with_mouse(ix, window, cx);
             }))
     }
@@ -430,7 +500,6 @@ impl Sidebar {
         let active = ix == tabs.active;
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
-        let titles = tab.titles.clone();
         let close_button = self.tab_close_button(ix);
         let horizontal = Workspace::horizontal_tabs(cx);
         // Tabs on top: the close button sits over the end of the tab and takes its room from the
@@ -508,8 +577,8 @@ impl Sidebar {
                 d.children(place.spring_bar(cx)).drop_target(place)
             })
             // A tab let go over the tabs: its slot takes it (`Self::tab_drag_shell`).
-            .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
-                this.activate(ix, window, cx);
+            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+                this.tab_clicked(ix, None, e.click_count(), window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
@@ -547,6 +616,7 @@ impl Sidebar {
             DraggedTab {
                 ix,
                 title: drag_title,
+                root: tab.root(tab.active_pane),
             },
             move |dragged, grab, _, cx| {
                 let _ = workspace.update(cx, |ws, cx| {
@@ -561,18 +631,20 @@ impl Sidebar {
             },
         );
         let row = if split {
-            row.children(self.tab_halves(ix, active.then_some(tab.active_pane), titles))
+            row.children(self.tab_halves(ix, active.then_some(tab.active_pane), tab, cx))
         } else {
-            let title = titles.into_iter().next().unwrap_or_default();
+            let title = tab.titles.first().cloned().unwrap_or_default();
             // Home, Settings and Recycle Bin use their own page icon.
-            let icon = match tab.page {
-                Some(icon) => svg()
+            let icon = if let Some(icon) = tab.page {
+                svg()
                     .path(icon.path())
                     .size(theme::icon())
                     .flex_none()
                     .text_color(theme::text_muted())
-                    .into_any_element(),
-                None => kind_icon(FileKind::Folder, theme::icon()),
+                    .into_any_element()
+            } else {
+                let custom = self.tab_icons(tab, cx).into_iter().next().flatten();
+                Self::tab_icon(tab, 0, custom)
             };
             // A pinned tab being renamed: the title is the box it is typed in.
             let title = match self.tab_rename_input(tab.id) {

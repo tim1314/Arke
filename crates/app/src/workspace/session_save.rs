@@ -14,15 +14,20 @@ use crate::settings::{KeepsUnknownKeys, SettingsStore};
 pub(super) struct SessionSave {
     /// Last session saved to settings; only saved again when it changes.
     saved: Option<crate::settings::Session>,
+    /// The order the window opened in, which keeps its place in the taskbar when the session
+    /// comes back (#1730).
+    number: u64,
     /// Window position is saved only after moving or resizing settles.
     _bounds: Subscription,
     bounds_task: Option<gpui::Task<()>>,
 }
 
 impl SessionSave {
-    pub(super) const fn new(bounds: Subscription) -> Self {
+    /// For a window that is opening.
+    pub(super) fn new(bounds: Subscription, cx: &mut App) -> Self {
         Self {
             saved: None,
+            number: crate::session::number_window(cx),
             _bounds: bounds,
             bounds_task: None,
         }
@@ -213,8 +218,9 @@ impl Workspace {
         let place = self.session.saved.is_none().then(|| window_place(window));
         self.session.saved = Some(snapshot.clone());
         let id = window.window_handle().window_id();
+        let number = self.session.number;
         // Do not update other entities during paint; defer to the end of this cycle.
-        cx.defer(move |cx| crate::session::save_tabs(id, snapshot, place, cx));
+        cx.defer(move |cx| crate::session::save_tabs(id, number, snapshot, place, cx));
     }
 
     /// Writes window position and size to settings 400 ms after it stops changing, so a drag does

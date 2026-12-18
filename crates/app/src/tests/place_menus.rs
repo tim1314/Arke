@@ -248,6 +248,53 @@ fn rows_turned_off_stay_off_everywhere(cx: &mut TestAppContext) {
     });
 }
 
+/// The menu of `spot` as it is drawn, lines too, with `layout` stored.
+fn drawn_with(
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+    (what, spot): (&str, Spot),
+    layout: Vec<String>,
+) -> Vec<String> {
+    change(cx, move |st| st.menu_layout = layout);
+    open(view, cx, spot, false);
+    let drawn = side_menus::drawn(cx).unwrap_or_else(|| panic!("{what}: no menu opened"));
+    close(cx, what);
+    drawn
+}
+
+/// The layout a first change to a kind of menu starts from draws the menus of that kind just as
+/// they are built, whichever of its rows they have: no line more and none less (#1431). A recent
+/// file's menu is of no kind Settings shows.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_layout_of_a_menu_as_built_changes_nothing(cx: &mut TestAppContext) {
+    use crate::explorer::{MenuKind, menu_built_layout};
+    let (view, cx) = window(cx, Arc::new(FakeShell::default()));
+    let same = |cx: &mut VisualTestContext, kind: MenuKind, place: (&str, Spot)| {
+        let built = drawn_with(&view, cx, place, Vec::new());
+        let layout = menu_built_layout(kind, &[]);
+        let layout = layout.iter().map(crate::menu_layout::Token::text).collect();
+        assert_eq!(drawn_with(&view, cx, place, layout), built, "{}", place.0);
+    };
+    for place in BESIDE {
+        let kind = match place.1 {
+            Spot::List(Some(0)) => MenuKind::Folder,
+            Spot::List(Some(_)) => MenuKind::File,
+            Spot::List(None) => MenuKind::Background,
+            Spot::Drawn(_) => MenuKind::Side,
+        };
+        same(cx, kind, place);
+    }
+    same(cx, MenuKind::Side, SHARE);
+    open_home(cx, false);
+    settle(cx, "Home is drawn", |cx| {
+        cx.debug_bounds("home-favorite work").is_some()
+    });
+    for place in &ON_HOME[..2] {
+        same(cx, MenuKind::Side, *place);
+    }
+}
+
 /// A row has the same icon in every menu that has it, the list's too, and every row has one but
 /// "More options" and the list's own "View". The key on its right is the same outside the list,
 /// where the list's keys (Enter, Alt+Enter) are for what is selected there.
@@ -367,8 +414,8 @@ const OTHER: Spot = Spot::Drawn("sidebar other");
 
 /// Paste is in the menu of every place of the sidebar and Home that files can go into, a folder or
 /// not: drives, the user's own folders, favorites, shares and saved servers' folders. It isn't in
-/// that of a server, which only lists its shares, a disc, a phone, which Arke only reads, a file,
-/// or a folder of the path bar. With nothing to paste no menu has it, as in the list.
+/// that of a server, which only lists its shares, a disc, a phone's top, which holds only its
+/// storages, a file, or a folder of the path bar. With nothing to paste no menu has it, as in the list.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn paste_is_offered_wherever_files_can_go(cx: &mut TestAppContext) {

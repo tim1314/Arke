@@ -14,6 +14,9 @@
 //!   decode, an encrypted PDF) gets Windows' the same way (#751, #824).
 //! - Photos and videos on a phone get the small picture the phone has of them, one at a time
 //!   (#1009); the files themselves aren't read.
+//! - A shortcut (`.lnk`) to a picture or video on a fixed disk shows its target's thumbnail, under
+//!   the target's own key, once its target is read in the background ([`MediaStore::shortcut_key`],
+//!   #1660); every other shortcut keeps its icon.
 //! - System icons: 1 background thread (COM STA), only for `.exe`, `.lnk`, `.ico`, and folders'
 //!   custom icons from their `desktop.ini` (#274); the same read tells Windows' own folders
 //!   (Desktop, Downloads...) apart, which get Arke's icons for them (#915).
@@ -56,7 +59,7 @@ use arke_core::filetype::{
 use arke_core::loader::Loader;
 use arke_core::thumb_cache::{ThumbCache, ThumbKey};
 use arke_core::thumbs::{
-    PICTURE_HEAD, SOURCE_SIZES, THUMBNAIL_SIZE, Thumbnail, decode_thumbnail, exif_preview_unscaled,
+    PICTURE_HEAD, SOURCE_SIZES, Thumbnail, decode_thumbnail, exif_preview_unscaled,
     picture_thumbnail,
 };
 use gpui::{
@@ -290,6 +293,214 @@ fn asks_windows(path: &Path, entry: &Entry) -> bool {
     !files.is_empty() && files.contains(&(path.to_path_buf(), entry.modified, entry.size))
 }
 
+/// What a shortcut points at, when its picture may stand for the shortcut's (#1660): the target
+/// and its entry as `stat` gave it, so the thumbnail is kept under the target's own modified time
+/// and size, and a target saved again is another one.
+#[derive(Clone)]
+pub(crate) struct ShortcutTarget {
+    path: PathBuf,
+    entry: Entry,
+    /// Whether `entry` is what `stat` gave and the file may be read for its picture. A symbolic
+    /// link's target that is gone or may not be looked at is known by its name alone.
+    read: bool,
+}
+
+impl ShortcutTarget {
+    /// The key of the picture or icon a symbolic link to this shows, with thumbnails of `px`.
+    fn key(&self, px: Option<u32>) -> Option<MediaKey> {
+        if self.read {
+            MediaKey::at(self.path.clone(), &self.entry, px)
+        } else {
+            MediaKey::type_icon(&self.entry)
+        }
+    }
+}
+
+/// Symbolic links followed one after the other, at most: a loop of them ends there.
+const LINK_HOPS: usize = 8;
+
+/// Whether `entry` is a symbolic link to a file, which shows what it leads to (#1854).
+pub(crate) const fn is_file_link(entry: &Entry) -> bool {
+    matches!(entry.kind, arke_core::EntryKind::Link { is_dir: false })
+}
+
+/// The file the symbolic link at `link` leads to, if it may be read for its picture
+/// ([`read_link_target`]). Background thread.
+pub(crate) fn link_leads_to(
+    shell: &dyn crate::shell::Shell,
+    fs: &dyn arke_core::Fs,
+    link: &Path,
+) -> Option<(PathBuf, Entry)> {
+    read_link_target(shell, fs, link)
+        .filter(|target| target.read)
+        .map(|target| (target.path, target.entry))
+}
+
+/// What the symbolic link to a file at `link` leads to, through links to links, as File Explorer
+/// shows a link by its target's icon whatever the link is called (#1854). Like a shortcut's
+/// ([`read_shortcut_target`]), a target is only looked at on a fixed disk; one elsewhere, gone or
+/// online-only is told by its name, which gives its type's icon. Background thread.
+fn read_link_target(
+    shell: &dyn crate::shell::Shell,
+    fs: &dyn arke_core::Fs,
+    link: &Path,
+) -> Option<ShortcutTarget> {
+    use arke_core::EntryKind;
+    let mut path = fs.read_link(link).ok()?;
+    for _ in 0..LINK_HOPS {
+        if !shell.is_fixed_disk(&path) {
+            break;
+        }
+        let Ok(entry) = fs.stat(&path) else {
+            break;
+        };
+        match entry.kind {
+            EntryKind::File => {
+                let read = !entry.is_cloud_placeholder();
+                return Some(ShortcutTarget { path, entry, read });
+            }
+            EntryKind::Link { is_dir: false } => match fs.read_link(&path) {
+                Ok(next) => path = next,
+                Err(_) => break,
+            },
+            EntryKind::Dir | EntryKind::Link { is_dir: true } => return None,
+        }
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let entry = Entry::new(name, EntryKind::File, 0, None, 0);
+    Some(ShortcutTarget {
+        path,
+        entry,
+        read: false,
+    })
+}
+
+/// A shortcut is read again, to see whether its target changed or came back, once its answer is
+/// this old and the shortcut is on screen. The old answer shows meanwhile.
+const SHORTCUT_RECHECK: Duration = Duration::from_secs(30);
+/// Shortcuts' answers kept; forgotten all at once past this many.
+const SHORTCUTS_MAX: usize = 4096;
+
+/// What the shortcut at `link` points at, if the picture of that stands for its own: a file, not a
+/// folder, not online-only, on a fixed disk of this computer. Only the `.lnk` is read first; the
+/// target is looked at only once its drive is told, from its letter, to be a fixed disk, so a
+/// server that is asleep, a removable or optical drive and a disk that is gone are never touched
+/// on the way to finding out. A target on a network location keeps the shortcut's icon, as does
+/// one that isn't a file with a thumbnail. Background thread.
+fn read_shortcut_target(
+    shell: &dyn crate::shell::Shell,
+    fs: &dyn arke_core::Fs,
+    link: &Path,
+) -> Option<ShortcutTarget> {
+    let (path, is_dir) = shell.shortcut_target(link)?;
+    if is_dir || !shell.is_fixed_disk(&path) {
+        return None;
+    }
+    let entry = fs.stat(&path).ok()?;
+    (entry.kind == arke_core::EntryKind::File && entry.size > 0 && !entry.is_cloud_placeholder())
+        .then_some(ShortcutTarget {
+            path,
+            entry,
+            read: true,
+        })
+}
+
+/// The network lane (#1606): what is read over the line for thumbnails goes through it, so a share
+/// shows its pictures without slowing the list, a copy, other folders or another server.
+///
+/// - One read at a time per server (or mapped drive: its place), and two for all of them, so the
+///   three threads that read pictures always have one left for the local disks, and a server that
+///   doesn't answer holds one of the two, not all.
+/// - Only what the views want now: what scrolled away is let go before it starts, as everywhere,
+///   and a read that was started can't be called back, so the next one waits for it.
+/// - Nothing while Arke copies from or to the place ([`crate::op_queue::transfers_at`]): the copy
+///   has the line. Looked at again every [`NET_POLL`].
+/// - Not the files above [`NET_MAX_SOURCE`] (videos and audio files aside, where Windows reads a
+///   few places of the file, and a host process ends the attempt after a while), and not the
+///   icons of programs and shortcuts, which are read from each file (shortcuts from what they
+///   point at too): they keep the type's icon, as with thumbnails off.
+const NET_PER_PLACE: usize = 1;
+/// See [`NET_PER_PLACE`].
+const NET_TOTAL: usize = 2;
+/// The biggest picture or document thumbnailed from a network location: reading it whole is the
+/// cost (a thumbnail of a JPEG without a preview in its EXIF block, a PNG, a document, all of it).
+pub(crate) const NET_MAX_SOURCE: u64 = 16 << 20;
+/// How long after a read over the network ends the next is looked for: the loader marks the file
+/// done a moment after it sends it.
+const NET_SOON: Duration = Duration::from_millis(15);
+/// How often what the lane holds back is looked at again while it waits for a copy.
+const NET_POLL: Duration = Duration::from_millis(500);
+
+/// Whether a file `size` bytes long with the extension `ext` is too big to be thumbnailed over the
+/// network ([`NET_MAX_SOURCE`]).
+fn over_network_limit(ext: &str, size: u64) -> bool {
+    size > NET_MAX_SOURCE
+        && !matches!(
+            arke_core::filetype::kind_for_extension(ext),
+            FileKind::Video | FileKind::Audio
+        )
+}
+
+/// Whether `entry` gets no thumbnail where thumbnails are read over the network: too big
+/// ([`over_network_limit`]). The photo wall shows its type's icon for it, not an empty tile.
+pub(crate) fn skips_network_thumbnail(entry: &Entry) -> bool {
+    entry.kind == arke_core::EntryKind::File && over_network_limit(entry.extension(), entry.size)
+}
+
+/// Whether making `key` reads a file (a thumbnail, a frame, a page, a program's own icon), which
+/// is what the network lane carries: not the icons of a type, which no file is read for, nor a
+/// folder's pictures, a phone's, an online-only file's or a photo's EXIF preview, none of which
+/// are made on a network location.
+fn reads_a_file(key: &MediaKey) -> bool {
+    match key.kind {
+        MediaKind::Thumbnail | MediaKind::Video | MediaKind::Pdf => true,
+        MediaKind::SystemIcon => key.type_icon_extension().is_none(),
+        _ => false,
+    }
+}
+
+/// `\\server` for a path on a share, which is how the network lane names the server, and what a
+/// running copy's items are within ([`crate::op_queue::transfers_at`]); the path itself for any
+/// other.
+fn server_root(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::UNC(server, _) | Prefix::VerbatimUNC(server, _) => {
+                let mut root = std::ffi::OsString::from(r"\\");
+                root.push(server);
+                PathBuf::from(root)
+            }
+            _ => path.to_path_buf(),
+        },
+        _ => path.to_path_buf(),
+    }
+}
+
+/// What the network lane has let through while one set of wanted keys is looked through
+/// ([`MediaStore::net_holds`]).
+#[derive(Default)]
+struct NetLane {
+    /// The keys under way now on a network location.
+    running: HashSet<MediaKey>,
+    /// By place: how many are under way or let through, and whether a copy is running there.
+    places: HashMap<PathBuf, (usize, bool)>,
+    /// All places together.
+    total: usize,
+    /// The last folder asked about and its place: wanted keys come folder by folder.
+    last: Option<(PathBuf, Option<PathBuf>)>,
+}
+
+impl NetLane {
+    /// How many are under way or let through at `place`, and whether a copy is running there
+    /// (asked of the queue once per place).
+    fn place(&mut self, place: &Path) -> &mut (usize, bool) {
+        self.places
+            .entry(place.to_path_buf())
+            .or_insert_with(|| (0, crate::op_queue::transfers_at(place)))
+    }
+}
+
 /// Side a phone's picture is kept at, whatever size it is drawn at: they are small, and another
 /// icon size shouldn't ask the phone again.
 const DEVICE_PX: u32 = 384;
@@ -343,8 +554,13 @@ pub(crate) fn start_icon_probe(
 impl MediaKey {
     /// Whether (and which) media this item needs, with thumbnails at the default size. With
     /// `thumbnails` false (Details view) only system icons.
+    #[cfg(test)]
     pub(crate) fn for_entry(dir: &Path, entry: &Entry, thumbnails: bool) -> Option<Self> {
-        Self::sized(dir, entry, thumbnails.then_some(THUMBNAIL_SIZE))
+        Self::sized(
+            dir,
+            entry,
+            thumbnails.then_some(arke_core::thumbs::THUMBNAIL_SIZE),
+        )
     }
 
     /// Like [`Self::for_entry`], with thumbnails decoded at `thumbnail_px` (`None`: no
@@ -657,6 +873,8 @@ enum MediaEvent {
     /// A cloud thumbnail is on its way: asked for again after this long, if still wanted.
     Later(MediaKey, Duration),
     LocalDisk(PathBuf, bool),
+    /// What a shortcut points at, if its target's picture may stand for its own (#1660).
+    Shortcut(FileVersion, Option<ShortcutTarget>),
     /// Unix: the mount points, as read now.
     #[cfg(not(windows))]
     Mounts(Vec<PathBuf>),
@@ -666,6 +884,10 @@ struct GlobalMedia(Entity<MediaStore>);
 
 impl Global for GlobalMedia {}
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the loaders' turns, each set and cleared on its own"
+)]
 pub(crate) struct MediaStore {
     services: Services,
     /// Decoded images; a `None` means loading failed (not retried until the file changes).
@@ -680,6 +902,25 @@ pub(crate) struct MediaStore {
     pdfs: Loader<MediaKey>,
     folder_pictures: Loader<MediaKey>,
     devices: Loader<MediaKey>,
+    /// Reads the `.lnk` files of shortcuts that are shown ([`MediaStore::shortcut_key`]).
+    shortcut_loader: Loader<FileVersion>,
+    /// What each shortcut shown pointed at when it was read, and when; `None`: nothing whose
+    /// picture may stand for its own.
+    shortcuts: HashMap<FileVersion, (Option<ShortcutTarget>, Instant)>,
+    /// The shortcuts on screen this frame that aren't answered yet (or are due to be read again),
+    /// nearest first, and the same as a set; given to `shortcut_loader` as the frame ends.
+    shortcut_asks: Vec<FileVersion>,
+    shortcut_asked: HashSet<FileVersion>,
+    /// The loader was last given some: it is told when there are none, so it lets go of the ones
+    /// that scrolled away.
+    shortcuts_wanted: bool,
+    /// The network lane held something back for a turn or a copy ([`NetLane`]): it is looked at
+    /// again in a while.
+    net_waits: bool,
+    /// A look at the lane is on its way, soon after a read ended or after a wait ([`NET_SOON`],
+    /// [`NET_POLL`]).
+    net_soon: bool,
+    net_poll: bool,
     /// Compressed thumbnails were decoded on the UI thread this frame (eviction is due after it).
     decoded_in_frame: bool,
     /// The loaders are told what is wanted at the end of the next frame even if it didn't change
@@ -1460,6 +1701,23 @@ impl MediaStore {
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
             })
         };
+        let shortcut_loader = {
+            let shell = Arc::clone(&services.shell);
+            let fs = Arc::clone(&services.fs);
+            let tx = tx.clone();
+            // One at a time: a read is the `.lnk` and one `stat` of a fixed disk's file, and only
+            // the shortcuts on screen are asked for.
+            Loader::new("shortcut-target", 1, move |version: &FileVersion| {
+                // A listing gives a symbolic link no size, and a shortcut of no bytes leads nowhere.
+                let read = if version.2 == 0 {
+                    read_link_target
+                } else {
+                    read_shortcut_target
+                };
+                let target = read(shell.as_ref(), fs.as_ref(), &version.0);
+                let _ = tx.send(MediaEvent::Shortcut(version.clone(), target));
+            })
+        };
         thumb_cache().count_in_background();
         let task = cx.spawn(async move |this, cx| {
             while let Ok(event) = rx.recv_async().await {
@@ -1489,6 +1747,14 @@ impl MediaStore {
             pdfs,
             folder_pictures,
             devices,
+            shortcut_loader,
+            shortcuts: HashMap::new(),
+            shortcut_asks: Vec::new(),
+            shortcut_asked: HashSet::new(),
+            shortcuts_wanted: false,
+            net_waits: false,
+            net_soon: false,
+            net_poll: false,
             decoded_in_frame: false,
             resend: false,
             local_disk: HashMap::new(),
@@ -1508,6 +1774,10 @@ impl MediaStore {
     fn handle(&mut self, event: MediaEvent, cx: &mut Context<Self>) {
         match event {
             MediaEvent::Loaded(key, thumb) => {
+                // A read over the network ended: the lane may let the next one through.
+                if reads_a_file(&key) && self.network_place(&key.path).is_some() {
+                    self.net_recheck(NET_SOON, true, cx);
+                }
                 // Tell the queue the result was taken (it's redone only if evicted and requested
                 // again).
                 match key.kind {
@@ -1565,6 +1835,13 @@ impl MediaStore {
             MediaEvent::LocalDisk(root, local) => {
                 self.local_pending.remove(&root);
                 self.local_disk.insert(root, local);
+            }
+            MediaEvent::Shortcut(version, target) => {
+                self.shortcut_loader.acknowledge(&version);
+                if self.shortcuts.len() >= SHORTCUTS_MAX {
+                    self.shortcuts.clear();
+                }
+                self.shortcuts.insert(version, (target, Instant::now()));
             }
             #[cfg(not(windows))]
             MediaEvent::Mounts(points) => {
@@ -1934,6 +2211,191 @@ impl MediaStore {
         if changed || decoded {
             self.evict(cx);
         }
+        // Held back for a turn on the network or a copy: looked at again.
+        if std::mem::take(&mut self.net_waits) {
+            self.net_recheck(NET_POLL, false, cx);
+        }
+        // What shortcuts the views showed this frame and don't know yet: the read of the ones that
+        // scrolled away is dropped, as the thumbnails' are.
+        self.shortcut_asked.clear();
+        let asks = std::mem::take(&mut self.shortcut_asks);
+        if !asks.is_empty() || self.shortcuts_wanted {
+            self.shortcuts_wanted = !asks.is_empty();
+            self.shortcut_loader.set_wanted(asks);
+        }
+    }
+
+    /// The key of the thumbnail the shortcut at `path` (a `.lnk`, listed as `entry`) shows at `px`
+    /// instead of its icon (#1660): its target's own, drawn with the shortcut arrow. `None` until the
+    /// shortcut has been read in the background (it keeps its icon till then), and for one whose
+    /// target has no picture or may not be looked at ([`read_shortcut_target`]). Asked every frame
+    /// the shortcut is shown; read once, and again after [`SHORTCUT_RECHECK`], the answer of the
+    /// time standing meanwhile. The key is the target's, so the picture is kept and shared with
+    /// the file itself, and changes when the target does.
+    pub(crate) fn shortcut_key(
+        &mut self,
+        path: &Path,
+        entry: &Entry,
+        px: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<MediaKey> {
+        if entry.kind != arke_core::EntryKind::File
+            || entry.extension() != "lnk"
+            || entry.is_cloud_placeholder()
+        {
+            return None;
+        }
+        let target = self.shortcut_leads_to(path, entry, cx)?;
+        MediaKey::at(target.path.clone(), &target.entry, Some(px))
+            .filter(|key| key.kind.is_picture() && key.kind != MediaKind::Cloud)
+    }
+
+    /// The key of the picture or icon the item at `path` (listed as `entry`) shows, with thumbnails
+    /// of `px`: a symbolic link to a file shows its target's (#1854), once that was read in the
+    /// background as a shortcut's is ([`Self::shortcut_key`]), and any other item its own.
+    pub(crate) fn shown_key(
+        &mut self,
+        path: PathBuf,
+        entry: &Entry,
+        px: Option<u32>,
+        cx: &mut Context<Self>,
+    ) -> Option<MediaKey> {
+        if !is_file_link(entry) {
+            return MediaKey::at(path, entry, px);
+        }
+        self.shortcut_leads_to(&path, entry, cx)?.key(px)
+    }
+
+    /// What the symbolic link to a file at `path` (listed as `entry`) leads to, once
+    /// [`Self::shown_key`] had it read: the one whose type's icon it shows.
+    pub(crate) fn link_target(&self, path: &Path, entry: &Entry) -> Option<&Entry> {
+        let version: FileVersion = (path.to_path_buf(), entry.modified, entry.size);
+        let (target, _) = self.shortcuts.get(&version)?;
+        target.as_ref().map(|target| &target.entry)
+    }
+
+    /// What the shortcut or symbolic link at `path`, listed as `entry`, leads to, as last read; asks
+    /// for it to be read when it wasn't or the answer is old.
+    fn shortcut_leads_to(
+        &mut self,
+        path: &Path,
+        entry: &Entry,
+        cx: &mut Context<Self>,
+    ) -> Option<&ShortcutTarget> {
+        let version: FileVersion = (path.to_path_buf(), entry.modified, entry.size);
+        let due = self
+            .shortcuts
+            .get(&version)
+            .is_none_or(|(_, read)| read.elapsed() > SHORTCUT_RECHECK);
+        if due && self.shortcut_asked.insert(version.clone()) {
+            self.shortcut_asks.push(version.clone());
+            self.open_frame(cx);
+        }
+        self.shortcuts.get(&version)?.0.as_ref()
+    }
+
+    /// The place on the network `path` is at, if it is: `\\server` for a share, the drive root or
+    /// mount point for a volume found not to be a local disk. `None` for local disks, and for a
+    /// volume not probed yet (a redraw follows once it is).
+    fn network_place(&mut self, path: &Path) -> Option<PathBuf> {
+        let dir = path.parent().unwrap_or(path);
+        let volume = self.volume_of(dir);
+        if !is_network_location(volume.as_deref(), dir, &self.local_disk) {
+            return None;
+        }
+        Some(volume.unwrap_or_else(|| server_root(dir)))
+    }
+
+    /// What the loaders are reading on the network now, for the lane to count ([`NetLane`]).
+    fn net_lane(&mut self) -> NetLane {
+        let under_way: Vec<MediaKey> = [
+            self.thumbs.in_flight(),
+            self.videos.in_flight(),
+            self.pdfs.in_flight(),
+            self.icons.in_flight(),
+        ]
+        .concat();
+        let mut lane = NetLane::default();
+        for key in under_way.into_iter().filter(reads_a_file) {
+            if let Some(place) = self.network_place(&key.path) {
+                lane.place(&place).0 += 1;
+                lane.total += 1;
+                lane.running.insert(key);
+            }
+        }
+        lane
+    }
+
+    /// Whether the network lane holds `key` back now (#1606, see [`NET_PER_PLACE`]): it is on the
+    /// network, and it is one the lane never carries, or a copy is running there, or the place or
+    /// all of them have a read under way already. One under way itself is let be. What is held
+    /// for a turn or a copy is looked at again soon ([`Self::net_waits`]).
+    fn net_holds(&mut self, key: &MediaKey, lane: &mut NetLane) -> bool {
+        if !reads_a_file(key) {
+            return false;
+        }
+        // The wanted keys come folder by folder.
+        let dir = key.path.parent().unwrap_or(&key.path);
+        let cached = lane
+            .last
+            .as_ref()
+            .filter(|(last, _)| last == dir)
+            .map(|(_, place)| place.clone());
+        let place = if let Some(place) = cached {
+            place
+        } else {
+            let place = self.network_place(&key.path);
+            lane.last = Some((dir.to_path_buf(), place.clone()));
+            place
+        };
+        let Some(place) = place else {
+            return false;
+        };
+        let ext = key
+            .path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map_or_else(String::new, str::to_ascii_lowercase);
+        if key.kind == MediaKind::SystemIcon || over_network_limit(&ext, key.size) {
+            return true;
+        }
+        if lane.running.contains(key) {
+            return false;
+        }
+        let (used, copying) = *lane.place(&place);
+        if copying || used >= NET_PER_PLACE || lane.total >= NET_TOTAL {
+            self.net_waits = true;
+            return true;
+        }
+        lane.place(&place).0 += 1;
+        lane.total += 1;
+        false
+    }
+
+    /// Looks at the lane again after `wait` (once at a time of each sort): what it held back for a
+    /// turn or a copy may go now. `soon`: a read just ended.
+    fn net_recheck(&mut self, wait: Duration, soon: bool, cx: &mut Context<Self>) {
+        let pending = if soon {
+            &mut self.net_soon
+        } else {
+            &mut self.net_poll
+        };
+        if std::mem::replace(pending, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                if soon {
+                    this.net_soon = false;
+                } else {
+                    this.net_poll = false;
+                }
+                this.resend = true;
+                this.open_frame(cx);
+            });
+        })
+        .detach();
     }
 
     fn apply_wanted(&mut self) {
@@ -1941,8 +2403,9 @@ impl MediaStore {
         let (mut thumbs, mut icons, mut videos) = (Vec::new(), Vec::new(), Vec::new());
         let mut clouds = Vec::new();
         let (mut pdfs, mut folders, mut devices) = (Vec::new(), Vec::new(), Vec::new());
+        let mut lane = self.net_lane();
         for key in &keys {
-            if self.decoded.contains(key) {
+            if self.decoded.contains(key) || self.net_holds(key, &mut lane) {
                 continue;
             }
             match key.kind {

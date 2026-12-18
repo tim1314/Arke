@@ -7,11 +7,10 @@ use rust_i18n::t;
 use super::{MenuCommand, MenuEntry};
 use crate::shell::Access;
 
-/// Whether `locale` writes the key after the text, as `(C)`, not under a letter of it.
+/// Whether `locale` writes the key after the text, as `(C)`, not under a letter of it: the
+/// `keys` of its entry in `arke_lang` (`zh-HK` is Chinese, as the setting's `ARKE_LANG` may say).
 pub(super) fn writes_key_after(locale: &str) -> bool {
-    ["zh", "ja", "ko", "th"]
-        .iter()
-        .any(|prefix| locale.starts_with(prefix))
+    arke_lang::for_locale(locale).is_some_and(arke_lang::Lang::keys_after_text)
 }
 
 /// The access key for `letter` in `label`: its first occurrence there, compared without case and
@@ -233,10 +232,6 @@ pub(super) const fn button_key(access: Option<Access>, cues: Cues) -> Option<cha
 mod access_tests {
     use super::super::{MenuItem, action, decorate, item};
     use super::*;
-
-    const LOCALES: [&str; 11] = [
-        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko", "th",
-    ];
 
     /// No key for these: every letter of their words was taken by something they share a menu
     /// with.
@@ -487,8 +482,12 @@ mod access_tests {
 
     /// On Linux, "Show in File Manager" in the languages where a row of the file menus has every
     /// letter of it: File Explorer's X, after the text (`access.reveal_linux`).
-    const LINUX_AFTER_THE_TEXT: [(&str, &str); 3] =
-        [("en", "reveal"), ("de", "reveal"), ("fr", "reveal")];
+    const LINUX_AFTER_THE_TEXT: [(&str, &str); 4] = [
+        ("en", "reveal"),
+        ("de", "reveal"),
+        ("fr", "reveal"),
+        ("it", "reveal"),
+    ];
 
     #[test]
     fn no_two_items_of_a_menu_share_an_access_key() {
@@ -497,7 +496,7 @@ mod access_tests {
             .map(|(menu, names)| ((*menu).to_owned(), (*names).to_owned()))
             .chain(more_menus())
             .collect();
-        for locale in LOCALES {
+        for locale in arke_lang::codes() {
             for (menu, names) in &menus {
                 let mut seen: Vec<(char, &str)> = Vec::new();
                 for name in names.split_whitespace() {
@@ -536,12 +535,16 @@ mod access_tests {
     ];
 
     /// A letter that is not in its label would fall back to `(K)` after the text, which is right
-    /// but not what our own languages are meant to do: every Western letter is in its word.
+    /// but not what our own languages are meant to do: every language whose keys are `InWord`
+    /// (the Western ones, and Russian: Cyrillic letters of its words, not Latin ones after the
+    /// text) has its letter in its word. Chinese, Japanese, Korean and Thai write it after.
     #[test]
-    fn every_letter_of_a_western_language_is_in_its_label() {
-        // Russian is one too: its keys are Cyrillic letters of its words, not Latin ones after
-        // the text. Korean and Thai are written after the text, as Japanese is.
-        for locale in ["en", "de", "es", "pt-BR", "ru", "fr"] {
+    fn every_letter_of_a_language_with_keys_in_its_words_is_in_its_label() {
+        for lang in arke_lang::LANGS
+            .iter()
+            .filter(|lang| !lang.keys_after_text())
+        {
+            let locale = lang.code;
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
                 let Some(letter) = letter(locale, name) else {
@@ -584,6 +587,8 @@ mod access_tests {
             ("new_shortcut", 'S'),
             ("more", 'I'),
         ];
+        // Not every language: these are the ones compared with File Explorer's menu; the letters
+        // of the others were chosen by hand to fit their words.
         for locale in ["en", "zh-TW", "zh-CN"] {
             for (name, letter_wanted) in want {
                 // On Linux the row naming the desktop's file manager takes a letter of that
@@ -601,8 +606,12 @@ mod access_tests {
     }
 
     #[test]
-    fn chinese_japanese_korean_and_thai_write_the_key_after_the_text() {
-        for locale in ["zh-TW", "zh-CN", "ja", "ko", "th"] {
+    fn a_language_with_keys_after_its_text_writes_every_key_there() {
+        for lang in arke_lang::LANGS
+            .iter()
+            .filter(|lang| lang.keys_after_text())
+        {
+            let locale = lang.code;
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
                 let label_key = label_of(name, label_key);

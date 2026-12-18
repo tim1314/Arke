@@ -762,6 +762,33 @@ fn a_locked_drive_page_has_unlock(cx: &mut TestAppContext) {
     });
 }
 
+/// A drive Windows can't read (an unformatted stick) says why on its page, not just that opening
+/// failed (#1516).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_unformatted_drive_says_why_on_its_page(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\home", 1);
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .broken_drives
+        .lock()
+        .push((PathBuf::from(r"E:\"), crate::shell::DriveFault::Unformatted));
+    let (view, cx) = setup(cx, fs, shell, r"E:\");
+    wait_until(cx, &view, "the reason", |v| {
+        v.failed
+            .as_ref()
+            .is_some_and(|f| f.reason == t!("error.drive_unformatted"))
+    });
+    // Try again is the page's action; Format sits beside it.
+    view.update(cx, |v, _| {
+        assert!(matches!(
+            v.error_action,
+            Some(crate::explorer::ErrorAction::BrokenDrive(_))
+        ));
+    });
+}
+
 /// A locked drive opened from another folder lands on the drive's own page with Unlock, instead
 /// of staying on the folder it was opened from; the step is in the history (#623).
 #[gpui::test]
@@ -960,8 +987,7 @@ fn a_no_at_the_prompt_keeps_the_offer(cx: &mut TestAppContext) {
     assert_eq!(shell.access_asked.lock().len(), 1);
 }
 
-/// One of Windows' own folders gets no button: its page says Windows doesn't allow opening it,
-/// and that File Explorer can't either.
+/// One of the folders Windows keeps to itself gets no button: its page says whose it is.
 #[gpui::test]
 fn windows_own_folder_says_so_without_a_button(cx: &mut TestAppContext) {
     let (fs, shell) = refused_folder(crate::shell::FolderAccess::Protected, None);
@@ -1465,7 +1491,15 @@ fn grouped_details_have_clickable_headers(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.group_rows = true;
+                    st.group_folders_own = true;
+                },
+                cx,
+            );
+        });
     });
     cx.run_until_parked();
     let rows = view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
@@ -1717,4 +1751,59 @@ fn a_name_cut_after_its_dash_keeps_the_dash(cx: &mut TestAppContext) {
     let (shown, _) =
         wrapper.truncate_line("-Attack".into(), room, "…", &runs, gpui::TruncateFrom::End);
     assert_eq!(&*shown, "-…");
+}
+
+/// The status row's "hidden" hint names the key "Show hidden items" has now, not the one it had
+/// by default, and says nothing of a key when the user cleared it (#1778).
+#[gpui::test]
+fn the_hidden_hint_names_the_key_it_has_now(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\h",
+        vec![
+            file("a.txt", 1),
+            Entry::new("h.txt", EntryKind::File, 1, None, 0x2),
+        ],
+    );
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\h");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(800.)));
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\h"));
+    // Drawn, so the pane has its width and the bar isn't the compact one.
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let status = |cx: &mut VisualTestContext| view.update(cx, |v, cx| v.info_parts(cx)).join(" | ");
+    let rebind = |cx: &mut VisualTestContext, keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(|k| (*k).to_owned()).collect();
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(
+                    |st| {
+                        st.shortcuts.insert("toggle_hidden".to_owned(), keys);
+                    },
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+    };
+
+    let by_default = status(cx);
+    assert!(by_default.contains("1 hidden (Ctrl+H"), "{by_default}");
+
+    rebind(cx, &["ctrl-alt-h"]);
+    let moved = status(cx);
+    assert!(
+        moved.contains("Ctrl+Alt+H") && !moved.contains("Ctrl+H"),
+        "the key it has now: {moved}"
+    );
+
+    rebind(cx, &[]);
+    let cleared = status(cx);
+    assert!(
+        cleared.contains("1 hidden") && !cleared.contains('('),
+        "no key, no hint: {cleared}"
+    );
 }

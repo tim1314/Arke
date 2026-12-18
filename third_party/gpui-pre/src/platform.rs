@@ -1503,6 +1503,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn request_decorations(&self, _decorations: WindowDecorations) {}
     fn show_window_menu(&self, _position: Point<Pixels>) {}
+    /// Arke: whether the last key message the window got was the keyboard repeating a held key.
+    /// Text that an input method sends (a key it took, `VK_PROCESSKEY`) comes without a key
+    /// event of its own; this tells the handler of that text whether it is a repeat.
+    fn last_key_down_repeated(&self) -> bool {
+        false
+    }
     fn start_window_move(&self) {}
     fn can_start_external_drag(&self) -> bool {
         false

@@ -3,10 +3,11 @@
 //!
 //! Kinds:
 //! - **Sign in**: asks for credentials when `\\server\share` won't open.
-//! - **Add network location** (sidebar Network "+"): a shared folder with a drive letter (SMB),
-//!   or an SFTP or WebDAV server, saved to the sidebar.
-//! - **Remote sign-in**: an SFTP or WebDAV location that needs a password, a key passphrase or
-//!   a host key confirmation.
+//! - **Add network location** (sidebar Network "+"): a shared folder (SMB), with a drive letter or
+//!   without one, in which case it is kept as one of Windows' network locations, or an SFTP,
+//!   WebDAV or FTP server, saved to the sidebar.
+//! - **Remote sign-in**: an SFTP, WebDAV or FTP location that needs a password, a key passphrase
+//!   or a host key confirmation, or the user's word that an unencrypted connection is all right.
 //!
 //! The password lives only in this dialog's input and the one call that submits it: never logged,
 //! never in settings, not copyable. With "Remember" checked it goes to Windows Credential Manager
@@ -18,19 +19,24 @@
 //! only after "Trust and connect". A key that changed since is shown as a warning in the danger
 //! color; replacing it takes a separate, explicit click.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::remote::{RemoteUrl, Scheme};
 use arke_remote::{HostKey, RemoteError, Remotes};
 use gpui::{
-    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    SharedString, Subscription, Window, actions, div, prelude::*, svg,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyBinding, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, actions, canvas, div, prelude::*, svg, uniform_list,
 };
 use rust_i18n::t;
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::dropdown;
+use crate::scrollbar::ScrollbarDrag;
 use crate::settings::RemotePlace;
 use crate::shell::{NetConnect, Shell};
 use crate::text_input::{InputEvent, TextInput};
@@ -49,9 +55,9 @@ pub(crate) enum NetDialogKind {
     /// Sign in to this share
     Login { share: PathBuf },
     /// Add a network location: map a drive (`letters` are the unused drive letters) or add an
-    /// SFTP or WebDAV server
+    /// SFTP, WebDAV or FTP server
     Map { letters: Vec<char> },
-    /// Sign in to an SFTP or WebDAV location (password, passphrase or host key)
+    /// Sign in to an SFTP, WebDAV or FTP location (password, passphrase or host key)
     RemoteLogin {
         url: PathBuf,
         key_file: Option<PathBuf>,
@@ -63,7 +69,7 @@ pub(crate) enum NetDialogEvent {
     /// Connected. `not_remembered`: "Remember my credentials" was ticked and Windows refused to
     /// save them (its error code).
     Connected { not_remembered: Option<u32> },
-    /// Connected to an SFTP or WebDAV server; `save` adds it to the sidebar.
+    /// Connected to an SFTP, WebDAV or FTP server; `save` adds it to the sidebar.
     RemoteConnected { place: RemotePlace, save: bool },
     /// Canceled or closed
     Closed,
@@ -77,6 +83,43 @@ pub(crate) enum Protocol {
     Smb,
     Sftp,
     WebDav,
+    Ftp,
+}
+
+/// The open list of drive letters.
+struct LetterList {
+    /// The option the keyboard is on, the chosen one until a key moves it.
+    cursor: usize,
+    /// Whether that shows: once a key opened the list or moved in it. Opened with the mouse, the
+    /// row under the pointer is the only one lit, as in the settings' dropdowns.
+    keyboard: bool,
+    /// The window the list is drawn in (`popup.rs`), so it can reach past a small window's edge.
+    popup: crate::popup::Single,
+}
+
+/// A drive letter as the dropdown shows it; `None` is no letter.
+fn letter_text(letter: Option<char>) -> String {
+    letter.map_or_else(
+        || t!("net.no_letter").into_owned(),
+        |letter| format!("{letter}:"),
+    )
+}
+
+/// Where typing `key` goes from option `at`: to the next one whose text starts with it, round the
+/// list, as in a Windows combo box. `None` when none does, or when the key isn't a character.
+fn letter_typed(options: &[Option<char>], at: usize, key: &str) -> Option<usize> {
+    let mut chars = key.chars();
+    let (Some(typed), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    (1..=options.len())
+        .map(|step| (at + step) % options.len())
+        .find(|&ix| {
+            letter_text(options[ix])
+                .chars()
+                .next()
+                .is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()))
+        })
 }
 
 /// A host key waiting for the user's decision.
@@ -95,9 +138,15 @@ pub(crate) struct NetDialog {
     shell: Arc<dyn Shell>,
     remotes: Arc<Remotes>,
     focus: FocusHandle,
-    /// The rows of choices (protocol, drive letter, sign-in method), each one Tab stop whose
-    /// arrows pick (#795).
-    chip_keys: [FocusHandle; 3],
+    /// The rows of choices (protocol, sign-in method), each one Tab stop whose arrows pick (#795).
+    chip_keys: [FocusHandle; 2],
+    /// The drive letter's dropdown: its button's focus and place in the window, and its list
+    /// while that is open.
+    letter_key: FocusHandle,
+    letter_button: Rc<Cell<Option<Bounds<Pixels>>>>,
+    letter_list: Option<LetterList>,
+    letter_scroll: UniformListScrollHandle,
+    letter_scrollbar: ScrollbarDrag,
     folder: Entity<TextInput>,
     host: Entity<TextInput>,
     port: Entity<TextInput>,
@@ -115,7 +164,8 @@ pub(crate) struct NetDialog {
     leaving: bool,
     error: Option<SharedString>,
     pending_key: Option<PendingKey>,
-    /// Origin of a WebDAV server over plain http waiting for the user to allow it.
+    /// Origin of a server (WebDAV over plain http, FTP) waiting for the user to allow an
+    /// unencrypted connection.
     pending_insecure: Option<String>,
     /// The location's origin and the other server it sent the sign-in check on to, waiting for
     /// the user to allow it (#381).
@@ -158,10 +208,10 @@ impl NetDialog {
         if let NetDialogKind::RemoteLogin { url, key_file: key } = &kind
             && let Some(url) = RemoteUrl::from_path(url)
         {
-            protocol = if url.scheme == Scheme::Sftp {
-                Protocol::Sftp
-            } else {
-                Protocol::WebDav
+            protocol = match url.scheme {
+                Scheme::Sftp => Protocol::Sftp,
+                Scheme::Ftp => Protocol::Ftp,
+                _ => Protocol::WebDav,
             };
             host.update(cx, |i, cx| i.set_text(url.host.clone(), cx));
             port.update(cx, |i, cx| i.set_text(url.port.to_string(), cx));
@@ -193,6 +243,11 @@ impl NetDialog {
             remotes,
             focus: cx.focus_handle(),
             chip_keys: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            letter_key: cx.focus_handle().tab_stop(true),
+            letter_button: Rc::default(),
+            letter_list: None,
+            letter_scroll: UniformListScrollHandle::new(),
+            letter_scrollbar: ScrollbarDrag::default(),
             folder,
             host,
             port,
@@ -243,6 +298,7 @@ impl NetDialog {
             return;
         }
         self.clear_password(cx);
+        self.letter_list = None;
         // The window keeps it a moment to fade out (`Workspace::on_net_dialog`).
         self.leaving = true;
         cx.emit(NetDialogEvent::Closed);
@@ -254,7 +310,10 @@ impl NetDialog {
 
     const fn is_remote(&self) -> bool {
         matches!(self.kind, NetDialogKind::RemoteLogin { .. })
-            || matches!(self.protocol, Protocol::Sftp | Protocol::WebDav)
+            || matches!(
+                self.protocol,
+                Protocol::Sftp | Protocol::WebDav | Protocol::Ftp
+            )
     }
 
     fn set_protocol(&mut self, protocol: Protocol, window: &mut Window, cx: &mut Context<Self>) {
@@ -266,11 +325,12 @@ impl NetDialog {
         self.pending_key = None;
         let default_port = match protocol {
             Protocol::WebDav => "443",
+            Protocol::Ftp => "21",
             _ => "22",
         };
         // Follow the protocol's default port unless the user typed another one.
         let typed = self.port.read(cx).text().trim().to_owned();
-        if typed.is_empty() || typed == "22" || typed == "443" {
+        if typed.is_empty() || matches!(typed.as_str(), "22" | "443" | "21") {
             self.port
                 .update(cx, |i, cx| i.set_text(default_port.to_owned(), cx));
         }
@@ -336,6 +396,7 @@ impl NetDialog {
                 RemoteUrl::from_path(url).map_or("https", |u| u.scheme.as_str())
             }
             _ if self.protocol == Protocol::Sftp => "sftp",
+            _ if self.protocol == Protocol::Ftp => "ftp",
             _ => "https",
         };
         let port = self.port.read(cx).committed_text().trim().to_owned();
@@ -392,10 +453,19 @@ impl NetDialog {
         self.busy = true;
         self.error = None;
         cx.notify();
+        // No letter: the share is kept as a network location, which Windows lists under
+        // Network by its name, and signs in to with the credentials it keeps (#1291).
+        let locate = matches!(self.kind, NetDialogKind::Map { .. }) && self.letter.is_none();
         let shell = Arc::clone(&self.shell);
         let (tx, rx) = flume::bounded(1);
         crate::explorer::spawn_thread("net-connect", move || {
-            let _ = tx.send(shell.net_connect(&request));
+            let result = shell.net_connect(&request).and_then(|remembered| {
+                if locate {
+                    shell.add_network_location(&request.share)?;
+                }
+                Ok(remembered)
+            });
+            let _ = tx.send(result);
         });
         cx.spawn(async move |this, cx| {
             // The reason is shown in the dialog; no reply (thread gone) has none.
@@ -406,6 +476,8 @@ impl NetDialog {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.clear_password(cx);
+                // Opened while connecting: it goes with the dialog.
+                this.letter_list = None;
                 match result {
                     // Connected either way; when Windows wouldn't keep the credentials the window
                     // that receives this says so after it has closed the dialog.
@@ -513,7 +585,7 @@ impl NetDialog {
                     Ok(entry) => {
                         this.clear_password(cx);
                         // Remember the consent only once it led to a working sign-in.
-                        if url.scheme == Scheme::Dav && this.remotes.insecure_allowed(&url) {
+                        if url.scheme.is_unencrypted() && this.remotes.insecure_allowed(&url) {
                             let origin = url.origin();
                             crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
                                 s.update(|st| st.set_insecure_http(&origin, true), cx);
@@ -667,7 +739,7 @@ fn chip_group(
         .gap(theme::s_4())
 }
 
-/// One choice in a row of chips (drive letters, protocol, sign-in method).
+/// One choice in a row of chips (protocol, sign-in method).
 fn chip(
     id: impl Into<gpui::ElementId>,
     text: impl Into<SharedString>,
@@ -759,10 +831,10 @@ impl NetDialog {
             }
             NetDialogKind::Map { .. } if self.is_remote() => (
                 t!("net.add_title").into_owned(),
-                if self.protocol == Protocol::Sftp {
-                    t!("net.sftp_intro").into_owned()
-                } else {
-                    t!("net.dav_intro").into_owned()
+                match self.protocol {
+                    Protocol::Sftp => t!("net.sftp_intro").into_owned(),
+                    Protocol::Ftp => t!("net.ftp_intro").into_owned(),
+                    _ => t!("net.dav_intro").into_owned(),
                 },
                 t!("net.map_ok").into_owned(),
             ),
@@ -775,7 +847,12 @@ impl NetDialog {
     }
 
     fn render_protocols(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        const ALL: [Protocol; 3] = [Protocol::Smb, Protocol::Sftp, Protocol::WebDav];
+        const ALL: [Protocol; 4] = [
+            Protocol::Smb,
+            Protocol::Sftp,
+            Protocol::WebDav,
+            Protocol::Ftp,
+        ];
         let selected = ALL.iter().position(|p| *p == self.protocol);
         chip_group(
             "net-protocols",
@@ -790,6 +867,7 @@ impl NetDialog {
                 (Protocol::Smb, t!("net.proto_smb")),
                 (Protocol::Sftp, t!("net.proto_sftp")),
                 (Protocol::WebDav, t!("net.proto_dav")),
+                (Protocol::Ftp, t!("net.proto_ftp")),
             ]
             .into_iter()
             .enumerate()
@@ -806,11 +884,242 @@ impl NetDialog {
         )
     }
 
-    fn render_smb_fields(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let letters = match &self.kind {
-            NetDialogKind::Map { letters } => letters.clone(),
-            _ => Vec::new(),
+    /// What the drive letter can be: none first (a share without one is a network location,
+    /// #1291), then the free letters.
+    fn letter_options(&self) -> Vec<Option<char>> {
+        let letters: &[char] = match &self.kind {
+            NetDialogKind::Map { letters } => letters,
+            _ => &[],
         };
+        std::iter::once(None)
+            .chain(letters.iter().copied().map(Some))
+            .collect()
+    }
+
+    /// Where the chosen letter is in `options`.
+    fn letter_at(&self, options: &[Option<char>]) -> usize {
+        options.iter().position(|l| *l == self.letter).unwrap_or(0)
+    }
+
+    /// Opens the list of letters at the chosen one; `keyboard` when a key or a screen reader did.
+    fn open_letters(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.letter_at(&self.letter_options());
+        // The list is a window without the keyboard: the button has it, and its keys.
+        window.focus(&self.letter_key, cx);
+        self.letter_scroll
+            .scroll_to_item(cursor, ScrollStrategy::Center);
+        self.letter_list = Some(LetterList {
+            cursor,
+            keyboard,
+            popup: crate::popup::Single::new(),
+        });
+        cx.notify();
+    }
+
+    /// Closes the list of letters; `false` when it wasn't open.
+    fn close_letters(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed = self.letter_list.take().is_some();
+        if closed {
+            cx.notify();
+        }
+        closed
+    }
+
+    /// Chooses option `ix` and closes the list.
+    fn pick_letter(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(letter) = self.letter_options().get(ix) {
+            self.letter = *letter;
+        }
+        self.letter_list = None;
+        cx.notify();
+    }
+
+    /// The keys of the letters' button: closed, the arrows, Home, End and a typed letter choose,
+    /// and Alt+Down or F4 opens the list; open, they move in it, and Enter or Space choose. (Esc
+    /// and Tab are the dialog's.) They come here before GPUI counts an Enter as a press of the
+    /// button, which would open the list again.
+    fn letter_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let options = self.letter_options();
+        let cursor = self.letter_list.as_ref().map(|list| list.cursor);
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        if dropdown::opens(&event.keystroke) {
+            cx.stop_propagation();
+            match cursor {
+                Some(at) => self.pick_letter(at, cx),
+                None => self.open_letters(true, window, cx),
+            }
+            return;
+        }
+        if mods.control || mods.alt || mods.platform || mods.function {
+            return;
+        }
+        if let Some(at) = cursor
+            && matches!(key, "enter" | "space")
+        {
+            cx.stop_propagation();
+            self.pick_letter(at, cx);
+            return;
+        }
+        let at = cursor.unwrap_or_else(|| self.letter_at(&options));
+        let Some(to) =
+            dropdown::step(at, options.len(), key).or_else(|| letter_typed(&options, at, key))
+        else {
+            return;
+        };
+        cx.stop_propagation();
+        if let Some(list) = &mut self.letter_list {
+            list.cursor = to;
+            list.keyboard = true;
+            self.letter_scroll
+                .scroll_to_item(to, ScrollStrategy::Nearest);
+        } else {
+            self.letter = options[to];
+        }
+        cx.notify();
+    }
+
+    /// Before the dialog draws: an open list of letters is shown in a window of its own under its
+    /// button. It closes when the keyboard went to another control.
+    fn sync_letter_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.letter_list.is_some() && !self.letter_key.is_focused(window) {
+            self.close_letters(cx);
+        }
+        let (Some(list), Some(button)) = (self.letter_list.as_mut(), self.letter_button.get())
+        else {
+            return;
+        };
+        let control = crate::popup::rect_to_screen(window, button);
+        list.popup.ensure(
+            || crate::popup::Anchor::Below {
+                control,
+                align_right: false,
+            },
+            |this: &mut Self| this.letter_list.as_mut().map(|list| &mut list.popup),
+            Self::letter_panel,
+            |this, _, cx| {
+                this.close_letters(cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// The list of letters, drawn in its own window, at most `max_h` tall.
+    fn letter_panel(
+        &mut self,
+        max_h: Pixels,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let list = self.letter_list.as_ref()?;
+        let cursor = list.keyboard.then_some(list.cursor);
+        let options = self.letter_options();
+        let count = options.len();
+        let chosen = self.letter;
+        let this = cx.weak_entity();
+        // As wide as its button, so the edges line up.
+        let width = self
+            .letter_button
+            .get()
+            .map_or_else(dropdown::min_w, |button| button.size.width);
+        let room = dropdown::max_h().min(max_h) - theme::menu_inset() * 2.;
+        let rows = uniform_list("net-letter-rows", count, move |range, _, _| {
+            range
+                .map(|ix| {
+                    let this = this.clone();
+                    let option = crate::components::DropdownOption::new(
+                        ("net-letter-option", ix),
+                        letter_text(options[ix]),
+                    )
+                    .selector(format!("net-letter-option-{ix}"))
+                    .selected(options[ix] == chosen)
+                    .highlighted(cursor == Some(ix))
+                    .position(ix, count)
+                    .on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |this, cx| this.pick_letter(ix, cx));
+                    });
+                    // A row of a `uniform_list` is only as wide as its text by itself.
+                    div().w_full().child(option)
+                })
+                .collect::<Vec<_>>()
+        })
+        .track_scroll(&self.letter_scroll)
+        .h((theme::h_ctl_md() * count as f32).min(room));
+        Some(
+            crate::components::Dropdown::new("net-letter-list", count)
+                .label(t!("net.letter").into_owned())
+                .child(
+                    div()
+                        .relative()
+                        .w(width)
+                        .child(rows)
+                        .child(crate::scrollbar::scrollbar(
+                            self.letter_scroll.0.borrow().base_handle.clone(),
+                            Rc::clone(&self.letter_scrollbar),
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The drive letter's dropdown, drawn as the settings' ones.
+    fn render_letters(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let open = self.letter_list.is_some();
+        // A screen reader reads the option the keys are on, which is in another window.
+        let on = self
+            .letter_list
+            .as_ref()
+            .filter(|list| list.keyboard && crate::a11y::active())
+            .and_then(|list| self.letter_options().get(list.cursor).copied());
+        let this = cx.weak_entity();
+        let place = Rc::clone(&self.letter_button);
+        let value = letter_text(self.letter);
+        let button = dropdown::dropdown_button("net-letter", value, None, open)
+            .track_focus(&self.letter_key)
+            .when_some(on, |d, letter| d.aria_value(letter_text(letter)))
+            .capture_key_down(cx.listener(Self::letter_key_down))
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                if !this.close_letters(cx) {
+                    this.open_letters(event.is_keyboard(), window, cx);
+                }
+            }))
+            .a11y_on_expand(move |want, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if want && this.letter_list.is_none() {
+                        this.open_letters(true, window, cx);
+                    } else if !want {
+                        this.close_letters(cx);
+                    }
+                });
+            })
+            // A press anywhere else in the window only closes the list: the dialog stays.
+            .when(open, |d| {
+                d.on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.close_letters(cx);
+                }))
+            });
+        div().flex().child(
+            div().relative().child(button).child(
+                canvas(
+                    move |bounds, _, _| place.set(Some(bounds)),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            ),
+        )
+    }
+
+    fn render_smb_fields(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let is_map = matches!(self.kind, NetDialogKind::Map { .. });
         div()
             .flex()
@@ -820,37 +1129,7 @@ impl NetDialog {
                 d.child(label(t!("net.folder").into_owned()))
                     .child(field(&self.folder, window, cx))
                     .child(label(t!("net.letter").into_owned()))
-                    .child(
-                        chip_group(
-                            "net-letters",
-                            t!("net.letter").into_owned(),
-                            &self.chip_keys[1],
-                            (
-                                letters.len(),
-                                letters.iter().position(|l| Some(*l) == self.letter),
-                            ),
-                            {
-                                let letters = letters.clone();
-                                move |this, ix, _, _| this.letter = letters.get(ix).copied()
-                            },
-                            cx,
-                        )
-                        .flex_wrap()
-                        .children(letters.into_iter().enumerate().map(|(ix, letter)| {
-                            chip(
-                                ("net-letter", ix),
-                                format!("{letter}:"),
-                                self.letter == Some(letter),
-                            )
-                            .w(crate::theme::scaled_px(34.))
-                            .on_click(cx.listener(
-                                move |this, _: &ClickEvent, _, cx| {
-                                    this.letter = Some(letter);
-                                    cx.notify();
-                                },
-                            ))
-                        })),
-                    )
+                    .child(self.render_letters(cx))
             })
             .child(label(if is_map {
                 t!("net.user_optional").into_owned()
@@ -919,7 +1198,7 @@ impl NetDialog {
                 chip_group(
                     "net-auth",
                     t!("net.sign_in_with").into_owned(),
-                    &self.chip_keys[2],
+                    &self.chip_keys[1],
                     (2, Some(usize::from(use_key))),
                     |this, ix, _, _| this.use_key = ix == 1,
                     cx,
@@ -1023,9 +1302,17 @@ impl NetDialog {
             ))
     }
 
-    /// Plain http with a password: say what that means before the user allows it.
+    /// Plain http with a password, or FTP: say what that means before the user allows it.
     fn render_insecure(&self) -> Option<gpui::Div> {
-        self.pending_insecure.as_ref()?;
+        let origin = self.pending_insecure.as_ref()?;
+        // FTP sends the files in the open too, not only the password.
+        let body = if RemoteUrl::from_path(std::path::Path::new(origin))
+            .is_some_and(|url| url.scheme.is_ftp())
+        {
+            t!("net.insecure_ftp_body").into_owned()
+        } else {
+            t!("net.insecure_body").into_owned()
+        };
         Some(
             div()
                 .p(theme::s_12())
@@ -1039,10 +1326,7 @@ impl NetDialog {
                     t!("net.insecure_title").into_owned(),
                     true,
                 ))
-                .child(warning_body(
-                    "net-insecure-body",
-                    t!("net.insecure_body").into_owned(),
-                )),
+                .child(warning_body("net-insecure-body", body)),
         )
     }
 
@@ -1114,6 +1398,7 @@ impl Render for NetDialog {
         use crate::components::{
             Button, Checkbox, Dialog, DialogButtons, DialogWidth, Link, error_line,
         };
+        self.sync_letter_list(window, cx);
         let (title, intro, ok) = self.texts();
         let is_map = matches!(self.kind, NetDialogKind::Map { .. });
         let remote = self.is_remote();
@@ -1159,7 +1444,12 @@ impl Render for NetDialog {
             .leaving(self.leaving.then(|| "net-dialog-leave".into()))
             .key_context(CONTEXT)
             .focus_scope(&self.focus)
-            .on_action(cx.listener(|this, _: &NetDialogCancel, _, cx| this.cancel(cx)))
+            .on_action(cx.listener(|this, _: &NetDialogCancel, _, cx| {
+                // Esc closes the open list of drive letters first.
+                if !this.close_letters(cx) {
+                    this.cancel(cx);
+                }
+            }))
             .on_dismiss(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.cancel(cx)))
             .when(is_map, |d| d.child(self.render_protocols(cx)))
             .child(div().text_color(theme::text_muted()).child(intro))

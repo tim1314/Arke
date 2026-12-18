@@ -114,8 +114,12 @@ impl Render for HeaderGhost {
 }
 
 impl Explorer {
-    /// Whether `col` is switched on here: in the folder's own columns (#1020), or app-wide.
+    /// Whether `col` is switched on here: in the folder's own columns (#1020), or app-wide. A zip
+    /// always has its own two.
     pub(super) fn col_shown(&self, col: Col) -> bool {
+        if Col::OF_ZIP.contains(&col) {
+            return self.zip_columns();
+        }
         self.folder_columns()
             .map_or_else(|| col.shown(), |own| own.shown(col))
     }
@@ -148,6 +152,7 @@ impl Explorer {
         let drop_type = self.pane.split && {
             let others = order
                 .iter()
+                .chain(&Col::OF_ZIP)
                 .filter(|col| shown[**col as usize])
                 .fold(px(0.), |sum, col| {
                     sum + layout::col_gap() + self.col_width(*col)
@@ -157,6 +162,7 @@ impl Explorer {
         };
         order
             .into_iter()
+            .chain(Col::OF_ZIP)
             .filter(move |&col| shown[col as usize] && !(drop_type && col == Col::Type))
     }
 
@@ -204,15 +210,18 @@ impl Explorer {
         }
     }
 
-    /// The scroll handle of the list under the header (search results or the folder's list).
     /// Whether the list can still scroll sideways toward its start (`toward_start`) or its end:
-    /// Details columns wider than the pane scroll that way, and the List view's columns. A
-    /// touchpad's sideways swipe scrolls such a list until its end, then goes back or forward.
+    /// Details columns wider than the pane scroll that way, the List view's columns and the column
+    /// view's levels. A touchpad's sideways swipe scrolls such a list until its end, then goes
+    /// back or forward.
     pub(crate) fn can_scroll_sideways(&self, toward_start: bool) -> bool {
-        if self.measured.cols.is_none() && !self.flow_active() {
+        let handle = if let Some(strip) = self.strip_scroll() {
+            strip.clone()
+        } else if self.measured.cols.is_some() || self.flow_active() {
+            self.header_list()
+        } else {
             return false;
-        }
-        let handle = self.header_list();
+        };
         let (at, max) = (handle.offset().x, handle.max_offset().x);
         if toward_start {
             at < px(-0.5)
@@ -221,6 +230,7 @@ impl Explorer {
         }
     }
 
+    /// The scroll handle of the list under the header (search results or the folder's list).
     fn header_list(&self) -> gpui::ScrollHandle {
         let handle = if self.search.mode {
             &self.search.scroll
@@ -476,8 +486,8 @@ impl Explorer {
                         this.set_sort(sort, cx);
                     }))
             })
-            // Reordering: drag any header but Name onto another.
-            .when(col != Col::Name, |d| {
+            // Reordering: drag any header but Name, and those of a zip, onto another.
+            .when(Col::MOVABLE.contains(&col), |d| {
                 d.on_drag(DraggedHeader(col), move |_, _, _, cx| {
                     cx.new(|_| HeaderGhost(label.clone()))
                 })
@@ -499,7 +509,7 @@ impl Explorer {
             return cell.flex_1().min_w_0().into_any_element();
         }
         let cell = cell.w(self.col_width(col)).flex_none();
-        let cell = if col == Col::Size {
+        let cell = if matches!(col, Col::Size | Col::Packed | Col::Ratio) {
             cell.justify_end()
         } else {
             cell
@@ -717,6 +727,9 @@ impl Explorer {
                 _ => px(0.),
             },
             Col::Dimensions => text_w(&self.dimensions_text(entry), theme::fs_12()),
+            Col::Length => text_w(&self.length_text(entry), theme::fs_12()),
+            Col::Packed => text_w(&self.packed_text(entry), theme::fs_14()),
+            Col::Ratio => text_w(&self.ratio_text(entry), theme::fs_14()),
             // Only search results have it.
             Col::Location => px(0.),
         }
@@ -806,6 +819,9 @@ impl Explorer {
                     Col::Attributes => text_cell(col, width, entry.attributes_shown()),
                     Col::LinkTarget => self.link_target_cell(entry, width),
                     Col::Dimensions => text_cell(col, width, self.dimensions_text(entry)),
+                    Col::Length => text_cell(col, width, self.length_text(entry)),
+                    Col::Packed => number_cell(col, width, self.packed_text(entry)),
+                    Col::Ratio => number_cell(col, width, self.ratio_text(entry)),
                     // Never listed after Name (Location only exists in search results).
                     Col::Name | Col::Location => div().into_any_element(),
                 }
@@ -961,7 +977,8 @@ fn drop_side(moved: Col, target: Col, order: &[Col]) -> Option<bool> {
         return Some(true);
     }
     let at = |c: Col| order.iter().position(|o| *o == c);
-    Some(at(moved) < at(target))
+    // Not beside a column that isn't in the order: a zip's own stay last.
+    Some(at(moved)? < at(target)?)
 }
 
 /// Date texts as the date columns show them, kept for the minute they were made in. Drawing a
@@ -1019,6 +1036,14 @@ impl DateTexts {
 /// Small muted text in a column `width` wide.
 fn text_cell(col: Col, width: Pixels, text: impl Into<SharedString>) -> AnyElement {
     text_div(col, width, text).into_any_element()
+}
+
+/// A cell that reads like the Size column's: numbers, at its right edge.
+fn number_cell(col: Col, width: Pixels, text: String) -> AnyElement {
+    text_div(col, width, text)
+        .text_size(theme::fs_14())
+        .text_right()
+        .into_any_element()
 }
 
 /// [`text_cell`] before it is drawn, for a cell styled further.
@@ -1126,8 +1151,10 @@ impl Explorer {
     }
 }
 
-/// Explorer's shortcut arrow for symlinks and junctions: a small framed arrow over the icon's
-/// bottom-left corner, `icon` being the icon's size, as big as the arrow on a `.lnk` beside it.
+/// The shortcut arrow where Arke draws it (symlinks, junctions, and a shortcut that shows its
+/// target's thumbnail), over the icon's bottom-left corner, `icon` being the icon's size. It looks
+/// like the shell's overlay, which the icons of `.lnk` files have in them: the same shape, colors,
+/// corner and size, so the two don't differ side by side.
 pub(crate) fn with_link_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
     div()
         .relative()
@@ -1153,12 +1180,13 @@ pub(super) fn link_arrow(icon: Pixels) -> gpui::Div {
     };
     div()
         .absolute()
-        .left(px(-1.))
-        .bottom(px(-1.))
+        // Out by the drawings' blank edge: the plate sits in the corner, as the overlay's does.
+        .left(-(size / 16.))
+        .bottom(-(size / 16.))
         .size(size)
-        .child(layer(Icon::LinkBadgeFill, theme::surface()))
-        .child(layer(Icon::LinkBadgeFrame, theme::line_strong()))
-        .child(layer(Icon::LinkBadgeArrow, theme::signal()))
+        .child(layer(Icon::LinkBadgeFill, theme::link_plate()))
+        .child(layer(Icon::LinkBadgeFrame, theme::link_edge()))
+        .child(layer(Icon::LinkBadgeArrow, theme::link_arrow()))
 }
 
 /// Sideways scrolling of the Details header, in two parts that share the list's `ScrollHandle`.

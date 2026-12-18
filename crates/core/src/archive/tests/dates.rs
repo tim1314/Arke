@@ -156,10 +156,12 @@ fn archives_of_windows_tar_give_back_their_dates() {
             let options = opts(&cancel, &|_| {});
             let kind = ArchiveKind::TarXz;
             let streamed = sb.0.join("streamed");
-            bsdtar::extract(&tar, kind, &path, &streamed, &options).unwrap();
+            let places = Places::everything(&streamed);
+            bsdtar::extract(&tar, kind, &path, &places, &options).unwrap();
             assert_dates(&streamed, "through tar.exe's stream");
             let staged = sb.0.join("staged");
-            bsdtar::extract_staged(&tar, kind, &path, None, &staged, &options).unwrap();
+            let places = Places::everything(&staged);
+            bsdtar::extract_staged(&tar, kind, &path, None, &places, &options).unwrap();
             assert_dates(&staged, "extracted by tar.exe");
         }
     }

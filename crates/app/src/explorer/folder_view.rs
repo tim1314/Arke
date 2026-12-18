@@ -5,14 +5,17 @@
 //!   view, icon size and sort, or else the nearest remembered folder's above it (#905), or else the
 //!   Settings defaults. Refreshing changes nothing.
 //! - Grouping, where folders go and the Details columns are picked per folder too (#309, #478,
-//!   #732, #1020). Each comes from the folder, or the nearest folder above it that picked it, or
-//!   the settings: the setting "Group items", where folders go and the columns in Settings stay
-//!   the defaults of folders that never picked their own, and reach them when changed.
+//!   #732, #1020). Where folders go and the columns come from the folder, or the nearest folder
+//!   above it that picked them, or the settings. The grouping comes from the folder itself or
+//!   the settings, never from a folder above (#478). The setting "Group items", where folders go
+//!   and the columns in Settings stay the defaults of folders that never picked their own, and
+//!   reach them when changed.
 //! - Picking a view, sort, grouping, folder order or columns records it for the folder shown.
 //!   Leaving a folder records nothing.
 //! - Search results neither record nor apply: they aren't a folder.
-//! - Columns view is a way of browsing: moving to the parent, a subfolder or a sibling (what the
-//!   columns themselves do) keeps the columns and the sort instead of switching per folder.
+//! - Columns view is a way of browsing: moving to the parent, a subfolder, a sibling or a folder in
+//!   a level above that was on screen (what the columns themselves do) keeps the columns and the
+//!   sort instead of switching per folder.
 //! - Downloads, with no view of its own remembered, opens by Date modified, newest first, as in
 //!   File Explorer (found by its known folder, not its name). A view the user picked there always
 //!   wins.
@@ -28,15 +31,15 @@
 
 use std::path::Path;
 
-use arke_core::{NavKind, SortColumn, SortSpec};
+use arke_core::{ListOptions, NavKind, SortColumn, SortSpec};
 use gpui::{Context, Entity};
 
 use super::groups::Grouping;
 use super::{Explorer, IconSize, ViewMode};
 use crate::folder_views::{FolderView, FolderViewStore, Picked, Resolved, folder_key};
 use crate::prefs::FolderColumns;
-use crate::settings::FolderOrder;
-use crate::shell::{KnownFolder, PlaceKind};
+use crate::settings::{FolderOrder, Settings};
+use crate::shell::{KnownFolder, PlaceKind, Shell};
 
 /// What a tab showed before a navigation applied the target's view, to put back if the target
 /// can't be opened.
@@ -141,12 +144,10 @@ impl State {
         (defaults != self.defaults).then(|| std::mem::replace(&mut self.defaults, defaults))
     }
 
-    /// How the folder shown is grouped: as it (or a folder above it) picked, or as the setting
-    /// "Group items" (`setting`) says.
-    pub(super) fn grouping(&self, setting: bool) -> Grouping {
-        self.picked
-            .group
-            .unwrap_or_else(|| Grouping::by_setting(setting))
+    /// How the folder shown is grouped: as it picked, or as the default in Settings (`default`)
+    /// says.
+    pub(super) fn grouping(&self, default: Grouping) -> Grouping {
+        self.picked.group.unwrap_or(default)
     }
 
     /// Where folders go follows the setting: the folder shown never picked its own.
@@ -160,24 +161,50 @@ impl State {
     }
 }
 
-impl Explorer {
-    /// The sort `view` gives, with folders placed as `folders` says (or the settings).
-    const fn spec_of(&self, view: FolderView, folders: Option<FolderOrder>) -> SortSpec {
-        let spec = SortSpec {
-            column: view.column,
-            ascending: view.ascending,
-            mixed: self.folder_view.defaults.0.mixed,
-            always_first: self.folder_view.defaults.0.always_first,
-            then: view.then,
-            sections: None,
-            group: None,
-        };
-        match folders {
-            Some(order) => order.apply(spec),
-            None => spec,
-        }
+/// The sort `view` gives, with folders placed as `folders` says, or as in `default`, the
+/// settings' sort.
+const fn spec_of(view: FolderView, folders: Option<FolderOrder>, default: SortSpec) -> SortSpec {
+    let spec = SortSpec {
+        column: view.column,
+        ascending: view.ascending,
+        mixed: default.mixed,
+        always_first: default.always_first,
+        then: view.then,
+        sections: None,
+        group: None,
+    };
+    match folders {
+        Some(order) => order.apply(spec),
+        None => spec,
     }
+}
 
+/// The options a new pane lists the folder it opens on with, worked out before there is one
+/// ([`arke_core::ListAhead`]): `resolved` is what is remembered for the folder or above it
+/// ([`FolderViewStore::resolve`]). Wrong here, the folder would be listed a second time, so it
+/// goes by the same rules as [`Explorer::take_resolved`] and `Explorer::list_sort`.
+pub(super) fn opening_options(
+    settings: &Settings,
+    resolved: Option<Resolved>,
+    shell: &dyn Shell,
+) -> ListOptions {
+    let default = settings.default_sort();
+    let resolved = resolved.filter(|_| settings.remember_folder_views);
+    let (sort, view) = resolved.map_or((default, settings.default_view), |r| {
+        (spec_of(r.view, r.picked.folders, default), r.view.view)
+    });
+    let grouping = resolved
+        .and_then(|r| r.picked.group)
+        .unwrap_or_else(|| settings.default_grouping());
+    ListOptions {
+        sort: super::sort_filter::grouped_sort(sort, view, grouping, shell),
+        show_hidden: settings.show_hidden,
+        watch: true,
+        follow_shortcut: true,
+    }
+}
+
+impl Explorer {
     /// A navigation to `path` is about to be sent: show the target's view, and return what the
     /// navigation needs to carry. Called before the listing is requested, because the listing is
     /// sorted with `self.sort`.
@@ -255,9 +282,16 @@ impl Explorer {
         let downloads = !own_view && self.is_downloads(target);
         let (sort, view, icons) = match resolved {
             Some(r) if !downloads => (
-                self.spec_of(r.view, picked.folders),
+                spec_of(r.view, picked.folders, self.folder_view.defaults.0),
                 r.view.view,
-                r.view.icons,
+                // A size is the folder's own only when it was remembered showing icons or
+                // pictures. In Details, List or Columns it is whatever size the tab had, so icons
+                // or pictures picked there later start at the default in Settings (#1737).
+                if matches!(r.view.view, ViewMode::Icons | ViewMode::Photos) {
+                    r.view.icons
+                } else {
+                    self.folder_view.defaults.2
+                },
             ),
             _ => {
                 let (sort, view) = self.unremembered_view(target);
@@ -318,6 +352,8 @@ impl Explorer {
             || (target_parent.is_some() && target_parent == here_parent)
             // From one drive to another in the parent column's drives (#523).
             || (super::columns::is_drive_root(here) && super::columns::is_drive_root(target))
+            // In a level above, scrolled to (#247).
+            || self.columns_show(target)
     }
 
     /// The navigation opened its folder.
@@ -397,7 +433,7 @@ impl Explorer {
 
     /// How the folder shown is grouped (#402, #478).
     pub(crate) fn group_choice(&self) -> Grouping {
-        self.folder_view.grouping(self.display.group_rows)
+        self.folder_view.grouping(self.display.group)
     }
 
     /// The user picked how to group the folder shown: show it and remember it for the folder.

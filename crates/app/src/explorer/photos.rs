@@ -747,8 +747,8 @@ impl Explorer {
         handle.set_offset(point(offset.x, px(-top.max(0.))));
     }
 
-    /// The height the wall is seen in: the list less the timeline bar and the list's bottom
-    /// padding.
+    /// The height the wall is seen in: the list less the timeline bar, "Similar results" under the
+    /// wall while filtering, and the list's bottom padding.
     fn photo_view_height(&self, laid: &Laid) -> f32 {
         let list = self.list_bounds.get().size.height;
         let height = if list > px(0.) {
@@ -756,7 +756,8 @@ impl Explorer {
         } else {
             self.measured.screen.0.height
         };
-        f32::from(height - laid.bar_height() - theme::s_8()).max(1.)
+        let below = self.similar_below_height() + theme::s_8();
+        f32::from(height - laid.bar_height() - below).max(1.)
     }
 
     /// Scrolls item `ix` into view as `strategy` says, now if the wall for the current list is

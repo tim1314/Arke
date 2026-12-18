@@ -12,7 +12,8 @@ use arke_core::wide;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Storage::EnhancedStorage::{
     PKEY_Audio_EncodingBitrate, PKEY_Media_Duration, PKEY_Video_EncodingBitrate,
-    PKEY_Video_FrameHeight, PKEY_Video_FrameRate, PKEY_Video_FrameWidth, PKEY_Video_TotalBitrate,
+    PKEY_Video_FrameHeight, PKEY_Video_FrameRate, PKEY_Video_FrameWidth, PKEY_Video_Orientation,
+    PKEY_Video_TotalBitrate,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::UI::Shell::PropertiesSystem::{
@@ -61,6 +62,9 @@ pub fn media_details(path: &Path) -> Option<MediaDetails> {
         bitrate,
         small(PKEY_Video_FrameRate),
     );
+    // The frame size is the stored one; `System.Video.Orientation` (0, 90, 180 or 270 degrees)
+    // says how the player turns it, so a video filmed upright has the size one sees.
+    let details = details.turned(i64::from(small(PKEY_Video_Orientation)));
     (!details.is_empty()).then_some(details)
 }
 

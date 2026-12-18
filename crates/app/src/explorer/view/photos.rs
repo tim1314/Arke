@@ -34,6 +34,7 @@ use super::super::{DropPlace, Explorer, Look};
 use super::cells::{RenamePlace, copy_flash, name_cell};
 use super::decor::Decoration;
 use super::list::{flash_at, sideways_is_not_down};
+use super::name_text::NameText;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::media::MediaKey;
@@ -71,7 +72,10 @@ impl Explorer {
         let laid = self.photo_wall(&list, width);
         let first = laid.wall.first_at(self.photo_scroll_top()).unwrap_or(0);
         if let Some(dir) = self.current_path().map(Path::to_path_buf) {
-            let allowed = self.media_ok(&dir, cx);
+            // The headers of the whole folder are read: a few reads for each picture, which over
+            // the network is the line taken for pictures not on screen (#1606). There the wall
+            // takes the shapes from the thumbnails as they come, as for videos.
+            let allowed = self.media_is_local(&dir, cx);
             self.photos.headers.want(
                 &dir,
                 &list,
@@ -231,6 +235,13 @@ impl Explorer {
             .current_path()
             .map(Path::to_path_buf)
             .is_some_and(|dir| self.network_unread(&dir, cx));
+        // Over the network a picture too big to be read for a thumbnail shows its type's icon, as
+        // with thumbnails off there (#1606), not an empty tile.
+        let on_network = !unread
+            && self
+                .current_path()
+                .map(Path::to_path_buf)
+                .is_some_and(|dir| self.media_ok(&dir, cx) && !self.media_is_local(&dir, cx));
         let now = Instant::now();
         let moves = self.photos.moves.borrow();
         let mut tiles = shown
@@ -246,7 +257,7 @@ impl Explorer {
                     focused,
                     exact: laid.exact.get(ix).copied().unwrap_or(false),
                     size: (cell.w, cell.h),
-                    unread,
+                    unread: unread || (on_network && crate::media::skips_network_thumbnail(entry)),
                 };
                 let rename = renaming
                     .as_ref()
@@ -363,7 +374,6 @@ impl Explorer {
             None => icon_body(decor.visual(entry, icon, icon, scale)),
         };
         let arrow = picture.and_then(|_| decor.arrow_on_picture(icon));
-        let name = decor.name();
         // A picture's name shows when hovered (or always while it is renamed); anything else's
         // under its icon.
         let caption = match rename {
@@ -383,8 +393,8 @@ impl Explorer {
                     ))
                     .into_any_element(),
             ),
-            None if pictured => Some(hover_name(name, &group)),
-            None => Some(tile_name(name)),
+            None if pictured => Some(hover_name(decor.name_on_picture(), &group)),
+            None => Some(tile_name(decor.name_text())),
         };
         let play = (video && picture.is_some()).then(play_mark);
         let corner = self.corner_marks(ix, entry, decor);
@@ -417,13 +427,12 @@ impl Explorer {
 
     /// Where a drop on item `ix` goes: into a folder, or to a program that opens it.
     fn photo_drop_place(&self, ix: usize, cx: &Context<Self>) -> Option<DropPlace> {
-        match self.drop_program(ix) {
-            Some(program) => Some(DropPlace::program(program, Self::drop_tab(cx))),
-            None => self.drop_dir(ix).map(|(dir, own): (PathBuf, bool)| {
+        self.drop_program(ix, cx).or_else(|| {
+            self.drop_dir(ix).map(|(dir, own): (PathBuf, bool)| {
                 let look = if own { Look::Itself } else { Look::Not };
                 DropPlace::folder(dir, Role::Tile, Self::drop_tab(cx)).look(look)
-            }),
-        }
+            })
+        })
     }
 
     /// Thumbnails (or icons) of the items `shown`, once loaded; `ahead` (a screen on either side)
@@ -448,6 +457,17 @@ impl Explorer {
         let thumbnails = self.display.show_thumbnails;
         let scale = self.measured.ui_scale;
         let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
+        let px_of = |ix: usize| -> Option<u32> {
+            let cell = laid.wall.cells.get(ix)?;
+            thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale))
+        };
+        // A shortcut to a picture shows the picture's thumbnail (#1660).
+        let shortcuts = if allowed {
+            let wanted = shown.iter().chain(ahead).map(|&ix| (ix, px_of(ix)));
+            self.shortcut_keys(&dir, entries, wanted, cx)
+        } else {
+            std::collections::HashMap::new()
+        };
         let key_of = |entry: &Entry, ix: usize| -> Option<MediaKey> {
             let cell = laid.wall.cells.get(ix)?;
             let px = thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale));
@@ -458,7 +478,13 @@ impl Explorer {
             };
             key.map(|k| k.with_icon_px(icon_px))
         };
-        let key = |ix: usize| key_of(entries.get(ix)?, ix);
+        let key = |ix: usize| {
+            let key = match shortcuts.get(&ix) {
+                Some(leads_to) => leads_to.clone(),
+                None => return key_of(entries.get(ix)?, ix),
+            };
+            key.map(|key| key.with_icon_px(icon_px))
+        };
         let keys: Vec<Option<MediaKey>> = shown.iter().map(|&ix| key(ix)).collect();
         // A picture renamed in place shows its old name's thumbnail until its own is loaded.
         let was: Vec<Option<MediaKey>> = {
@@ -751,7 +777,7 @@ fn icon_body(icon: AnyElement) -> AnyElement {
 
 /// A picture's name over its bottom while hovered, on a shade that fades in from clear above it,
 /// so it reads as part of the picture rather than a label laid on it (the video player's scrim).
-fn hover_name(name: SharedString, group: &SharedString) -> AnyElement {
+fn hover_name(name: NameText, group: &SharedString) -> AnyElement {
     div()
         .absolute()
         .left_0()
@@ -776,7 +802,7 @@ fn hover_name(name: SharedString, group: &SharedString) -> AnyElement {
 }
 
 /// A folder's or a document's name, under its icon.
-fn tile_name(name: SharedString) -> AnyElement {
+fn tile_name(name: NameText) -> AnyElement {
     div()
         .absolute()
         .left(theme::s_6())

@@ -163,6 +163,19 @@ pub(crate) fn refresh(shell: &Arc<dyn Shell>, places: Vec<Place>, cx: &mut App) 
     .detach();
 }
 
+/// Reads the pins again now, after a command of Windows' own menu ran (it may have pinned a
+/// folder, #1735): the pause after the last read doesn't apply, as the user just did something.
+pub(crate) fn refresh_after_command(shell: &Arc<dyn Shell>, places: Vec<Place>, cx: &mut App) {
+    // A read that is running started before the command ended: the one asked for here would be
+    // dropped, so the caller asks again a little later ([`AFTER_COMMAND_AGAIN`]).
+    cx.default_global::<State>().finished = None;
+    refresh(shell, places, cx);
+}
+
+/// Windows may write a pin a moment after its command returned: the pins are read once more this
+/// long after the command.
+pub(crate) const AFTER_COMMAND_AGAIN: Duration = Duration::from_millis(1500);
+
 #[cfg(test)]
 mod tests {
     use super::*;

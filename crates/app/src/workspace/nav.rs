@@ -354,12 +354,16 @@ impl Workspace {
     /// plain one.
     pub(super) fn nav_tip(&self, back: bool, cx: &mut App) -> String {
         use rust_i18n::t;
-        let plain = if back {
-            t!("nav.back")
-        } else {
-            t!("nav.forward")
-        }
-        .into_owned();
+        let id = if back { "go_back" } else { "go_forward" };
+        let plain = crate::commands::with_key(
+            if back {
+                t!("nav.back")
+            } else {
+                t!("nav.forward")
+            },
+            id,
+            cx,
+        );
         let view = self.active_view();
         if !view.read(cx).can_go(back) {
             return plain;
@@ -374,12 +378,12 @@ impl Workspace {
                     .map(|loc| super::sidebar::location_name(&loc))
             });
         folder.map_or(plain, |folder| {
-            if back {
+            let label = if back {
                 t!("nav.back_to", folder = folder)
             } else {
                 t!("nav.forward_to", folder = folder)
-            }
-            .into_owned()
+            };
+            crate::commands::with_key(label, id, cx)
         })
     }
 

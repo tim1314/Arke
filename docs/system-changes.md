@@ -5,10 +5,12 @@ Nothing unless you ask. This page lists what each choice changes and how it is u
 ## Files and shortcuts
 
 - Settings live in `%APPDATA%\Arke`; the search index, the log and downloaded updates in
-  `%LOCALAPPDATA%\Arke`.
+  `%LOCALAPPDATA%\Arke`, and so do the names and icons of the items other programs had in the last
+  context menus, without names of files. Nothing is kept of those while "Remember folders you visit" is
+  off.
 - "Start when I sign in to Windows" is a shortcut in your Startup folder, and "Show Arke in the Start
   menu" one in your Start menu folder.
-- Passwords for SFTP and WebDAV locations go to Windows Credential Manager, and only when you tick
+- Passwords for SFTP, WebDAV and FTP locations go to Windows Credential Manager, and only when you tick
   "Remember".
 
 ## The installer
@@ -31,7 +33,9 @@ The optional "Open folders in Arke" setting makes Arke the folder handler for yo
 
 **For your account**, under `HKEY_CURRENT_USER\Software\Classes`: the `open` and `explore` verbs of
 `Folder`, so every folder the shell opens ("Show in folder" of browsers and editors included) starts
-Arke instead of File Explorer. Whatever Arke can't show, such as Control Panel, is handed straight to
+Arke instead of File Explorer, and its `opennewwindow` verb, so File Explorer's "Open in new window"
+opens a new Arke window. For the places Win+E opens (Quick access, Home and This PC) that verb is
+set to Windows' own value under their `CLSID`, so Win+E stays as it was. Whatever Arke can't show, such as Control Panel, is handed straight to
 File Explorer. Only with "Win+E and the File Explorer icon open Arke too", the Win+E handler as well.
 
 **For programs running as administrator**, such as Task Manager's "Open file location": they don't
@@ -64,8 +68,9 @@ A folder whose permissions refuse your account says so, with **Get access perman
 Explorer's "Click Continue to permanently get access to this folder" does. After administrator
 approval it adds your account to the folder's permissions with Full control, passed on to its
 subfolders and files: the same change File Explorer makes. It stays after Arke is removed; take it
-back in the folder's Properties › Security. Windows' own folders (System Volume Information,
-WindowsApps, the Windows folder, and other folders that are both hidden and system) get no button.
+back in the folder's Properties › Security. Folders Windows keeps to itself (System Volume
+Information, WindowsApps, what TrustedInstaller owns, and folders that are both hidden and system) get
+no button.
 
 **On Linux**, the setting makes Arke the app that opens folders (`inode/directory`) in your
 `mimeapps.list` under `~/.config` (the desktop's own, such as `kde-mimeapps.list`, where it has
@@ -83,8 +88,8 @@ Add New › Application, choose Arke, and give it Meta+E.
 ## Network access
 
 Arke goes online only to check GitHub for a new version (about once an hour, can be turned off in
-Settings › About and updates), to download one, and to reach the network shares, SFTP and WebDAV
-locations you open yourself.
+Settings › About and updates), to download one, and to reach the network shares, SFTP, WebDAV and
+FTP locations you open yourself.
 
 If GitHub is slow or blocked where you are, Settings › About and updates › Download route sends update
 checks and downloads through a mirror (an `https://` address put in front of GitHub's) or an HTTP
@@ -97,7 +102,7 @@ only downloads signed with its own key, so a mirror or proxy can't slip in a cha
 
 Settings › About and updates › **Remove Arke from this PC**. It turns off "Open folders in Arke" and
 puts the previous folder handler back, removes the search service if you installed it (Windows asks
-for administrator approval for that part), the shortcuts, saved SFTP and WebDAV passwords, the jump
+for administrator approval for that part), the shortcuts, saved SFTP, WebDAV and FTP passwords, the jump
 list, `%LOCALAPPDATA%\Arke`, `%APPDATA%\Arke` (unless you tick "Keep my settings") and finally the exe
 itself, then shows what it removed.
 

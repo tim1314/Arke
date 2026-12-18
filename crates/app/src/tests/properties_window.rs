@@ -30,6 +30,15 @@ pub(super) fn props<'a>(
     shell: &Arc<FakeShell>,
     targets: &[(&str, bool)],
 ) -> (Entity<Properties>, &'a mut VisualTestContext) {
+    props_with(cx, services(fs, shell), targets)
+}
+
+/// [`props`] with other services than a disk's.
+pub(super) fn props_with<'a>(
+    cx: &'a mut TestAppContext,
+    services: Services,
+    targets: &[(&str, bool)],
+) -> (Entity<Properties>, &'a mut VisualTestContext) {
     arke_core::fs::mark_ui_thread();
     rust_i18n::set_locale("en");
     cx.executor().allow_parking();
@@ -37,7 +46,6 @@ pub(super) fn props<'a>(
         crate::text_input::bind_keys(cx);
         crate::explorer::bind_keys(cx);
     });
-    let services = services(fs, shell);
     let targets: Vec<(PathBuf, bool)> = targets
         .iter()
         .map(|(p, dir)| (PathBuf::from(p), *dir))

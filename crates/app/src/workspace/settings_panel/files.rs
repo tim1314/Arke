@@ -4,10 +4,12 @@
 
 use std::borrow::Cow;
 
-use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
+use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, choice, command_field, set, sub_row, sub_row_with, switch, text_button};
+use super::rows::{
+    card, choice, command_field, set, sub_row, sub_row_with, switch, text_button, two_controls,
+};
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
@@ -112,17 +114,12 @@ fn thumbnail_controls(s: &Settings, cx: &mut Context<SettingsPanel>) -> AnyEleme
         return toggle;
     };
     let size = arke_core::format::format_size_base(bytes, s.decimal_sizes);
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::s_12())
-        .child(text_button(
-            "clear-thumbnail-cache",
-            t!("settings.clear_thumbnail_cache", size = size),
-            cx.listener(|_, _: &ClickEvent, _, cx| SettingsPanel::clear_thumbnail_cache(cx)),
-        ))
-        .child(toggle)
-        .into_any_element()
+    let clear = text_button(
+        "clear-thumbnail-cache",
+        t!("settings.clear_thumbnail_cache", size = size),
+        cx.listener(|_, _: &ClickEvent, _, cx| SettingsPanel::clear_thumbnail_cache(cx)),
+    );
+    two_controls(clear, theme::s_12(), toggle)
 }
 
 // Browsing › Clicking and navigating.

@@ -109,7 +109,7 @@ pub fn mostly_media(entries: &[Entry]) -> bool {
 pub fn kind_for_extension(ext: &str) -> FileKind {
     match ext {
         "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico"
-        | "cur" | "svg" | "heic" | "heif" | "avif" | "psd" => FileKind::Image,
+        | "cur" | "svg" | "heic" | "heif" | "avif" | "jxl" | "psd" => FileKind::Image,
         // Camera raw files (#333), shown by the preview they carry.
         ext if crate::raw::is_raw_extension(ext) => FileKind::Image,
         "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "flv" | "m4v" | "mpg" | "mpeg" => {
@@ -302,6 +302,10 @@ pub fn kind_of_content(head: &[u8]) -> FileKind {
         || at(0, b"MM\0*")
         || (at(0, b"BM") && at(6, b"\0\0\0\0"))
     {
+        return FileKind::Image;
+    }
+    // JPEG XL's container; a bare codestream starts with two bytes, too few to tell it from text.
+    if at(0, b"\0\0\0\x0cJXL \r\n\x87\n") {
         return FileKind::Image;
     }
     if at(0, b"%PDF-") {
@@ -500,9 +504,16 @@ fn is_decodable_image_extension(ext: &str) -> bool {
 
 /// Whether `ext` (lowercase, no dot) is a picture format Arke has no decoder for, so only Windows
 /// can make its thumbnail and preview: through the provider registered for it (the Store's image
-/// extensions, or a program that installs one), as File Explorer does (#1392).
+/// extensions, or a program that installs one), as File Explorer does (#1392). JPEG XL is one of
+/// them (#1657), whose size Arke does read from the file's start ([`is_jxl_extension`]).
 pub fn is_shell_image_extension(ext: &str) -> bool {
-    matches!(ext, "heic" | "heif" | "avif")
+    matches!(ext, "heic" | "heif" | "avif") || is_jxl_extension(ext)
+}
+
+/// Whether `ext` (lowercase, no dot) is JPEG XL, whose pixel size `arke_core::photo_header` reads
+/// from the codestream's header though Arke can't decode the picture (#1661).
+pub fn is_jxl_extension(ext: &str) -> bool {
+    ext == "jxl"
 }
 
 /// A picture Arke can't decode (see [`is_shell_image_extension`]) gets Windows' thumbnail, made in
@@ -539,14 +550,25 @@ pub fn can_raw_thumbnail(entry: &Entry) -> bool {
 }
 
 /// Pictures whose size and day the photo wall reads from their header (#289): the formats Arke
-/// decodes and camera raw files. Only a few small reads at the start, whatever the size; never a
-/// cloud placeholder.
+/// decodes, camera raw files and JPEG XL (#1661). Only a few small reads at the start, whatever
+/// the size; never a cloud placeholder.
 pub fn can_read_photo_header(entry: &Entry) -> bool {
     entry.kind == EntryKind::File
         && !entry.is_cloud_placeholder()
         && entry.size > 0
         && (is_decodable_image_extension(entry.extension())
-            || crate::raw::is_raw_extension(entry.extension()))
+            || crate::raw::is_raw_extension(entry.extension())
+            || is_jxl_extension(entry.extension()))
+}
+
+/// Whether `entry` is a video or audio file whose length is worth asking the system for (the
+/// Length column): a file here, not a cloud placeholder (reading it would download it) and not
+/// empty.
+pub fn can_read_media_length(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && matches!(file_kind(entry), FileKind::Video | FileKind::Audio)
 }
 
 /// An SVG is text; one bigger than this is mostly an embedded picture or a hostile file, so it
@@ -1060,6 +1082,32 @@ mod tests {
         assert!(!can_shell_image_thumbnail(&online_only));
         let dir = Entry::new("a.heic", EntryKind::Dir, 0, None, 0);
         assert!(!can_shell_image_thumbnail(&dir));
+    }
+
+    /// JPEG XL is a picture Windows makes the thumbnail and preview of (when its codec is
+    /// installed), as for HEIC; its size, which Windows' picture doesn't give, is read from the
+    /// file's header (#1657 #1661).
+    #[test]
+    fn jpeg_xl_is_a_picture_with_a_size_to_read() {
+        for name in ["a.jxl", "B.JXL"] {
+            let entry = file(name, 1000);
+            assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
+            assert!(can_shell_image_thumbnail(&entry), "{name}");
+            assert!(can_read_photo_header(&entry), "{name}");
+            assert!(!can_thumbnail(&entry), "{name}: Arke has no decoder");
+            assert!(!can_oversized_thumbnail(&entry), "{name}: not asked twice");
+        }
+        assert!(!can_read_photo_header(&file("empty.jxl", 0)));
+        let online_only = Entry::new("a.jxl", EntryKind::File, 1000, None, 0x40_0000);
+        assert!(!can_read_photo_header(&online_only));
+        assert!(
+            !can_read_photo_header(&file("a.heic", 1000)),
+            "no header reader for it"
+        );
+        // A file without an extension is told by the container's signature.
+        let container = b"\0\0\0\x0cJXL \r\n\x87\n\0\0\0\x14ftypjxl \0\0\0\0jxl ";
+        assert_eq!(kind_of_content(container), FileKind::Image);
+        assert_ne!(kind_of_content(b"\xff\x0a"), FileKind::Image);
     }
 
     #[test]

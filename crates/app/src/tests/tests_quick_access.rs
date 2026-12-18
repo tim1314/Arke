@@ -111,3 +111,19 @@ fn reads_are_not_repeated_within_the_pause(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!current(cx).is_pinned(&p("b"), &[]), "too soon");
 }
+
+/// A command of Windows' menu may have pinned a folder: the pins are read again at once, not
+/// only when the window is activated (#1735).
+#[gpui::test]
+fn a_command_of_the_windows_menu_reads_again_at_once(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    *shell.quick_access.lock() = Some(vec![p("a")]);
+    refresh(cx, &shell);
+    settle(cx, |st| st.quick_access_seen.is_some());
+
+    *shell.quick_access.lock() = Some(vec![p("a"), p("b")]);
+    cx.executor().allow_parking();
+    let dynamic: Arc<dyn Shell> = Arc::<FakeShell>::clone(&shell);
+    cx.update(|cx| crate::quick_access::refresh_after_command(&dynamic, places(), cx));
+    settle(cx, |st| st.is_pinned(&p("b"), &[]));
+}

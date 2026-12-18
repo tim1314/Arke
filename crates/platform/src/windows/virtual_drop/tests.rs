@@ -24,11 +24,11 @@ use windows::Win32::System::Com::StructuredStorage::{
     IStorage, STGFMT_STORAGE, StgCreateStorageEx,
 };
 use windows::Win32::System::Com::{
-    FORMATETC, IAdviseSink, IBindCtx, IDataObject, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA,
-    ISequentialStream_Impl, IStream, IStream_Impl, LOCKTYPE, STATFLAG, STATSTG, STGC, STGC_DEFAULT,
-    STGM_CREATE, STGM_READWRITE, STGM_SHARE_EXCLUSIVE, STGMEDIUM, STGMEDIUM_0, STREAM_SEEK,
-    STREAM_SEEK_CUR, STREAM_SEEK_END, STREAM_SEEK_SET, TYMED_HGLOBAL, TYMED_ISTORAGE,
-    TYMED_ISTREAM,
+    DVASPECT_CONTENT, FORMATETC, IAdviseSink, IBindCtx, IDataObject, IDataObject_Impl,
+    IEnumFORMATETC, IEnumSTATDATA, ISequentialStream_Impl, IStream, IStream_Impl, LOCKTYPE,
+    STATFLAG, STATSTG, STGC, STGC_DEFAULT, STGM_CREATE, STGM_READWRITE, STGM_SHARE_EXCLUSIVE,
+    STGMEDIUM, STGMEDIUM_0, STREAM_SEEK, STREAM_SEEK_CUR, STREAM_SEEK_END, STREAM_SEEK_SET,
+    TYMED_HGLOBAL, TYMED_ISTORAGE, TYMED_ISTREAM,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_HDROP;
@@ -37,7 +37,7 @@ use windows::Win32::System::Ole::DROPEFFECT_COPY;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Shell::{
     DROPFILES, FD_ATTRIBUTES, FD_FILESIZE, FD_WRITESTIME, FILEDESCRIPTORA, FILEDESCRIPTORW,
-    IDataObjectAsyncCapability, IDataObjectAsyncCapability_Impl,
+    IDataObjectAsyncCapability, IDataObjectAsyncCapability_Impl, SHCreateStdEnumFmtEtc,
 };
 use windows::core::{BOOL, HRESULT, Interface as _, PCWSTR, Ref, implement};
 
@@ -46,6 +46,8 @@ use super::reader::{ChunkSize, FIRST_CHUNK};
 #[cfg(test)]
 use super::safe_parts;
 use super::{CHUNK, ComThread, VirtualDrop, registered};
+#[cfg(test)]
+use crate::error::PlatformError;
 use crate::types::OpProgress;
 
 /// What an item of the fake source hands over.
@@ -226,6 +228,17 @@ pub(crate) struct Seen {
     pub(crate) largest_after_choke: AtomicUsize,
     /// Calls refused for coming from another thread than the one the source is bound to.
     pub(crate) refused: AtomicUsize,
+    /// Each request for the files a source makes later ([`FakeSource::downloading`]) once the
+    /// drop was told it finishes later: the thread that asked.
+    pub(crate) listed: Mutex<Vec<ThreadId>>,
+}
+
+/// The file a fake source makes only once the drop has returned ([`FakeSource::downloading`]).
+pub(crate) struct MadeLater {
+    /// The file it lists then; `None`: making it fails.
+    file: Option<PathBuf>,
+    /// Holds the making until the test opens it.
+    gate: Option<Gate>,
 }
 
 /// A program's data object offering [`FakeItem`]s as virtual files, as Outlook or a browser
@@ -248,6 +261,10 @@ pub struct FakeSource {
     /// Only answers this thread, it and its streams, while saying any thread may call them
     /// (they are agile): `RPC_E_WRONG_THREAD` anywhere else, as Splashtop's clipboard (#1324).
     bound: Option<ThreadId>,
+    /// Lists a file on disk only once the drop finishes later ([`FakeSource::downloading`]).
+    made_later: Option<MadeLater>,
+    /// Says no when asked whether it has the file it lists ([`FakeSource::denying`]).
+    denies: bool,
 }
 
 impl FakeSource {
@@ -262,7 +279,51 @@ impl FakeSource {
             started: AtomicBool::new(false),
             pace: Pace::Instant,
             bound: None,
+            made_later: None,
+            denies: false,
         }
+    }
+
+    /// Like a file transfer program: `file` is in its list of formats (`CF_HDROP`) and handed
+    /// over when asked for, but `QueryGetData` says there is none.
+    pub fn denying(file: PathBuf) -> Self {
+        let mut source = Self::new(Vec::new());
+        source.on_disk = Some(file);
+        source.denies = true;
+        source
+    }
+
+    /// Like a browser handing over what a web page drags out (a mail's attachment): `file` is
+    /// listed on disk (`CF_HDROP`) only once the drop is told it finishes later, when the browser
+    /// downloads it, and the list of formats names it first. The items are the link's shortcut,
+    /// offered as virtual files; with none, no descriptor is offered either. `None`: the
+    /// download fails.
+    pub fn downloading(items: Vec<FakeItem>, file: Option<PathBuf>) -> Self {
+        let mut source = Self::new(items);
+        source.later = true;
+        source.made_later = Some(MadeLater { file, gate: None });
+        source
+    }
+
+    /// Whether it offers the descriptor of virtual files.
+    fn describes(&self) -> bool {
+        (self.made_later.is_none() && !self.denies) || !self.items.is_empty()
+    }
+
+    /// `CF_HDROP` of a source that makes its file later: refused until the drop was told it
+    /// finishes later, as a browser refuses it; then made (held by the gate, if any) and listed.
+    fn made_file(&self, made: &MadeLater) -> windows::core::Result<STGMEDIUM> {
+        if !self.started.load(Ordering::Relaxed) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        self.seen.listed.lock().push(std::thread::current().id());
+        if let Some(gate) = &made.gate {
+            gate.wait();
+        }
+        made.file
+            .as_deref()
+            .map(|file| global(&Self::hdrop(file)))
+            .ok_or_else(|| DV_E_FORMATETC.into())
     }
 
     #[cfg_attr(
@@ -443,9 +504,16 @@ impl IDataObject_Impl for FakeSource_Impl {
         }
         // SAFETY: the caller passes a valid FORMATETC.
         let format = unsafe { &*format };
-        if format.cfFormat == self.descriptor_format() && format.tymed & TYMED_HGLOBAL.0 as u32 != 0
+        if format.cfFormat == self.descriptor_format()
+            && format.tymed & TYMED_HGLOBAL.0 as u32 != 0
+            && self.describes()
         {
             return Ok(global(&self.descriptor()));
+        }
+        if format.cfFormat == CF_HDROP.0
+            && let Some(made) = &self.made_later
+        {
+            return self.made_file(made);
         }
         if format.cfFormat == CF_HDROP.0
             && let Some(path) = &self.on_disk
@@ -508,9 +576,11 @@ impl IDataObject_Impl for FakeSource_Impl {
         }
         // SAFETY: the caller passes a valid FORMATETC.
         let format = unsafe { &*format };
-        let offered = format.cfFormat == self.descriptor_format()
+        let offered = (format.cfFormat == self.descriptor_format() && self.describes())
             || format.cfFormat == registered(windows::core::w!("FileContents"))
-            || (format.cfFormat == CF_HDROP.0 && self.on_disk.is_some());
+            || (format.cfFormat == CF_HDROP.0
+                && !self.denies
+                && (self.on_disk.is_some() || self.made_later.is_some()));
         if offered { S_OK } else { DV_E_FORMATETC }
     }
 
@@ -527,8 +597,26 @@ impl IDataObject_Impl for FakeSource_Impl {
         Err(E_NOTIMPL.into())
     }
 
+    /// A source that makes its file later, or denies having it, lists its formats, that file
+    /// first; the others don't list theirs.
     fn EnumFormatEtc(&self, _: u32) -> windows::core::Result<IEnumFORMATETC> {
-        Err(E_NOTIMPL.into())
+        if self.made_later.is_none() && !self.denies {
+            return Err(E_NOTIMPL.into());
+        }
+        let format = |cf_format: u16| FORMATETC {
+            cfFormat: cf_format,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
+        let mut formats = vec![format(CF_HDROP.0)];
+        if self.describes() {
+            formats.push(format(self.descriptor_format()));
+            formats.push(format(registered(windows::core::w!("FileContents"))));
+        }
+        // SAFETY: the list outlives the call; the enumerator copies it.
+        unsafe { SHCreateStdEnumFmtEtc(&formats) }
     }
 
     fn DAdvise(
@@ -1441,4 +1529,150 @@ fn only_shell_items_give_a_data_object_of_their_own() {
     let _com = ComThread::init();
     let source = FakeSource::new(vec![FakeItem::memory("a.txt", b"a")]);
     assert!(super::from_shell_items(&source.data()).is_none());
+}
+
+/// What a fake browser downloads.
+#[cfg(test)]
+const REPORT: &[u8] = b"%PDF-1.7 report";
+/// The mark a browser gives what it downloads: it came from the internet.
+#[cfg(test)]
+const ZONE: &[u8] = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+
+/// The `Zone.Identifier` stream of `file`.
+#[cfg(test)]
+fn zone_of(file: &Path) -> PathBuf {
+    let mut stream = file.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    PathBuf::from(stream)
+}
+
+/// `report.pdf` in `dir`, as a browser leaves a download: marked as coming from the internet.
+#[cfg(test)]
+fn downloaded(dir: &Path) -> PathBuf {
+    let file = dir.join("report.pdf");
+    std::fs::write(&file, REPORT).unwrap();
+    std::fs::write(zone_of(&file), ZONE).unwrap();
+    file
+}
+
+/// The shortcut to a link a browser offers as a virtual file beside the download.
+#[cfg(test)]
+fn link_shortcut() -> FakeItem {
+    FakeItem::memory(
+        "report.pdf.url",
+        b"[InternetShortcut]\r\nURL=https://mail.example/attachment/1\r\n",
+    )
+}
+
+/// A file a web page drags out of a browser (a mail's attachment) is one the browser downloads
+/// once told the drop finishes later, listed before the virtual file of the link's shortcut.
+/// The drop takes the file, as File Explorer does: its own name, its bytes and the mark of where
+/// it came from, not the shortcut. Nothing is downloaded while the drop is handled, and the
+/// browser's own copy stays where it is.
+#[test]
+fn a_file_a_browser_downloads_is_taken_rather_than_its_link() {
+    let _com = ComThread::init();
+    let (downloads, _downloads) = scratch("downloads");
+    let file = downloaded(&downloads);
+    let source = FakeSource::downloading(vec![link_shortcut()], Some(file.clone()));
+    let seen = source.seen();
+    let drop = VirtualDrop::take(&source.data()).unwrap();
+    assert!(
+        seen.listed.lock().is_empty(),
+        "nothing is downloaded while the drop is handled"
+    );
+
+    let (stage, _guard) = scratch("download");
+    let progress = Arc::new(OpProgress::default());
+    let out = extract_on_worker(drop, &stage, &progress);
+    assert!(out.failed.is_none() && !out.cancelled, "{:?}", out.failed);
+    let taken = stage.join("report.pdf");
+    assert_eq!(out.top, std::slice::from_ref(&taken));
+    assert_eq!(std::fs::read(&taken).unwrap(), REPORT);
+    assert_eq!(
+        std::fs::read(zone_of(&taken)).unwrap(),
+        ZONE,
+        "the mark of the web stays"
+    );
+    assert!(file.exists(), "the browser's own copy stays");
+    let here = std::thread::current().id();
+    assert!(seen.listed.lock().iter().all(|thread| *thread != here));
+    assert_eq!(*seen.ended.lock(), [(S_OK, DROPEFFECT_COPY.0)]);
+    assert_eq!(progress.bytes.load(Ordering::Relaxed), REPORT.len() as u64);
+}
+
+/// The same download dragged out of something that isn't a link: no virtual files are offered
+/// besides, and the file is still taken.
+#[test]
+fn a_file_a_browser_downloads_without_a_link_is_taken_too() {
+    let _com = ComThread::init();
+    let (downloads, _downloads) = scratch("downloads-unlinked");
+    let source = FakeSource::downloading(Vec::new(), Some(downloaded(&downloads)));
+    let drop = VirtualDrop::take(&source.data());
+    assert!(drop.is_ok(), "a download without a link is taken");
+    let (stage, _guard) = scratch("download-unlinked");
+    let out = extract_on_worker(drop.unwrap(), &stage, &Arc::default());
+    assert!(out.failed.is_none(), "{:?}", out.failed);
+    assert_eq!(out.top, [stage.join("report.pdf")]);
+    assert_eq!(std::fs::read(stage.join("report.pdf")).unwrap(), REPORT);
+}
+
+/// A download that fails leaves nothing behind (no shortcut in its place either), says that the
+/// program it came from didn't hand it over, and the browser hears the drop failed.
+#[test]
+fn a_download_that_fails_leaves_nothing_and_says_so() {
+    let _com = ComThread::init();
+    let source = FakeSource::downloading(vec![link_shortcut()], None);
+    let seen = source.seen();
+    let drop = VirtualDrop::take(&source.data()).unwrap();
+    let (stage, _guard) = scratch("download-failed");
+    let out = extract_on_worker(drop, &stage, &Arc::default());
+    assert!(
+        matches!(out.failed, Some(PlatformError::VirtualNone)),
+        "{:?}",
+        out.failed
+    );
+    assert!(!out.cancelled);
+    assert!(out.top.is_empty());
+    assert!(
+        std::fs::read_dir(&stage).unwrap().next().is_none(),
+        "nothing is left behind"
+    );
+    assert_eq!(*seen.ended.lock(), [(E_FAIL, 0)]);
+}
+
+/// A download that never ends: Cancel still ends the drop at once, with nothing left behind.
+#[test]
+fn cancel_leaves_a_download_that_never_ends() {
+    let _com = ComThread::init();
+    let (downloads, _downloads) = scratch("downloads-stuck");
+    let (gate, keeper) = Gate::new();
+    let mut source = FakeSource::downloading(vec![link_shortcut()], Some(downloaded(&downloads)));
+    if let Some(made) = &mut source.made_later {
+        made.gate = Some(gate);
+    }
+    let drop = VirtualDrop::take(&source.data()).unwrap();
+    let (stage, _guard) = scratch("download-stuck");
+    let progress = Arc::new(OpProgress::default());
+    let done = extract_in_background(drop, &stage, &progress);
+    keeper
+        .entered
+        .recv_timeout(NEVER)
+        .expect("the download is under way");
+
+    let cancelled = Instant::now();
+    progress.cancel.store(true, Ordering::Relaxed);
+    let out = done
+        .recv_timeout(NEVER)
+        .expect("Cancel ends the drop although the download never ends");
+    assert!(
+        cancelled.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        cancelled.elapsed()
+    );
+    assert!(out.cancelled);
+    assert!(out.top.is_empty());
+    assert!(std::fs::read_dir(&stage).unwrap().next().is_none());
+    // The browser answers at last, and the thread left waiting on it ends.
+    std::mem::drop(keeper.opener);
 }

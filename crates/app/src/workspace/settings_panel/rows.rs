@@ -16,6 +16,7 @@ use rust_i18n::t;
 use super::{SettingsPanel, reset, search};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+pub(super) use crate::components::dropdown::{max_h as dropdown_max_h, min_w as dropdown_min_w};
 use crate::keynav::KeyStop as _;
 use crate::settings::{Settings, SettingsStore};
 use crate::text_input::TextInput;
@@ -64,13 +65,6 @@ pub(super) fn anim() -> Animation {
     crate::motion::enter()
 }
 
-/// Minimum width of dropdown buttons and lists.
-pub(super) fn dropdown_min_w() -> gpui::Pixels {
-    crate::theme::scaled_px(148.)
-}
-pub(super) fn dropdown_max_h() -> gpui::Pixels {
-    crate::theme::scaled_px(340.)
-}
 /// Lists longer than this only build the rows in view (hundreds of fonts, each in its own font).
 pub(super) const LONG_LIST: usize = 12;
 /// Width of the font list, which shows a sample next to each name.
@@ -142,16 +136,17 @@ pub(super) fn sub_row_with(
         })
         .child(row_text(title, desc.map(row_desc)))
         .children(reset)
-        .child(div().flex_none().child(control))
+        .child(row_control(control))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()));
     search::light(row, lit)
 }
 
-/// A text box for an external program's command line (`external.rs`), as wide as the update
-/// route's.
+/// A text box for an external program's command line (`external.rs`), narrower where the row has
+/// less room.
 pub(super) fn command_field((input, focused): (&Entity<TextInput>, bool)) -> AnyElement {
     crate::components::field_frame(focused)
         .w(theme::scaled_px(240.))
+        .max_w_full()
         .child(input.clone())
         .into_any_element()
 }
@@ -272,7 +267,7 @@ pub(super) fn row_with(
         .child(row_icon(icon, theme::text_muted()))
         .child(row_text(title, desc))
         .children(reset)
-        .child(div().flex_none().child(control))
+        .child(row_control(control))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()));
     search::light(row, lit)
 }
@@ -306,38 +301,31 @@ pub(super) fn row_over(
         .into_any_element()
 }
 
-/// A row whose control is a set of chips: they wrap to more lines as the row narrows, and the
-/// title keeps a third of the row, instead of the chips staying on one line and squeezing the
-/// title to a letter a line (#313, with a wider fallback font or a narrow window).
-pub(super) fn wrapping_card(
-    id: &'static str,
-    icon: Icon,
-    title: impl Into<SharedString>,
-    desc: Option<Cow<'static, str>>,
-    control: AnyElement,
+/// The control at the end of a row, after [`row_text`]: as wide as it wants while the title has
+/// its room, narrower past that (#1825). What is in it then gives way: a dropdown's or a button's
+/// text ends in "…", chips (#313) and [`two_controls`] go onto more lines.
+pub(in crate::workspace) fn row_control(control: impl IntoElement) -> gpui::Div {
+    div().min_w_0().child(control)
+}
+
+/// Two controls at the end of a row, `gap` apart: the second under the first where the row hasn't
+/// the room for both side by side.
+pub(super) fn two_controls(
+    first: impl IntoElement,
+    gap: gpui::Pixels,
+    second: impl IntoElement,
 ) -> AnyElement {
-    let title = title.into();
-    let a11y = crate::a11y::active();
-    let spoken = desc.as_ref().map(|d| SharedString::from(d.to_string()));
-    let lit = search::note(&title, spoken.as_deref());
-    let reset = reset::take_reset(false);
-    let row = div()
-        .debug_selector(move || id.to_owned())
-        .min_h(card_min_h())
-        .px(theme::s_16())
-        .py(theme::s_12())
+    div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(theme::s_16())
-        .when(a11y, |d| {
-            d.child(crate::a11y::described_scope(title.clone(), spoken))
-        })
-        .child(row_icon(icon, theme::text_muted()))
-        .child(row_text(title, desc.map(row_desc)).min_w(gpui::relative(1. / 3.)))
-        .children(reset)
-        .child(div().min_w_0().child(control))
-        .when(a11y, |d| d.child(crate::a11y::end_label_scope()));
-    search::light(row, lit)
+        .justify_end()
+        .gap_y(theme::s_8())
+        .child(row_control(first))
+        // Room before it rather than a gap between: the row's width then adds up the same when it
+        // is measured and when it is laid out, so a rounding never wraps two that fit.
+        .child(row_control(second).ml(gap))
+        .into_any_element()
 }
 
 /// Icon centered in the fixed icon column.
@@ -356,11 +344,14 @@ pub(in crate::workspace) fn row_icon(icon: Icon, color: gpui::Rgba) -> gpui::Div
         )
 }
 
-/// Title and an optional second line.
+/// Title and an optional second line. They keep a third of the row whatever is beside them
+/// ([`row_control`]): squeezed, the words broke to a letter a line (#313, #1825).
 pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElement>) -> gpui::Div {
+    let name = title.clone();
     div()
+        .debug_selector(move || format!("row-text {name}"))
         .flex_1()
-        .min_w_0()
+        .min_w(gpui::relative(1. / 3.))
         .flex()
         .flex_col()
         .gap(theme::s_2())
@@ -401,10 +392,6 @@ pub(in crate::workspace) fn choice<T: Copy + PartialEq + 'static>(
 
 /// [`choice`] where picking runs `pick` (not necessarily a setting), and `fonts` optionally gives
 /// each option's label its own font.
-#[expect(
-    clippy::too_many_lines,
-    reason = "Button, list and outside layer are parts of one control; splitting them makes it harder to read"
-)]
 pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
     id: &'static str,
     options: &[(T, Cow<'static, str>)],
@@ -413,6 +400,52 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
     fonts: Option<OptionFont>,
     ui: &Ui,
 ) -> AnyElement {
+    choice_core(id, options, current, &[], pick, fonts, ui)
+}
+
+/// An option of [`choice_flagged`] that is a switch.
+pub(in crate::workspace) struct Flag<T> {
+    pub(in crate::workspace) value: T,
+    /// Checked.
+    pub(in crate::workspace) on: bool,
+    /// Flipping it changes something; greyed out otherwise.
+    pub(in crate::workspace) usable: bool,
+}
+
+/// [`choice_with`] where the last options are switches, not alternatives to `current`: each of
+/// `toggles` is one of `options`, checked while on, and picking it flips it (`pick` is told, as
+/// for any option). The arrow keys of the closed button don't step onto them.
+pub(in crate::workspace) fn choice_flagged<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: &[(T, Cow<'static, str>)],
+    (current, toggles): (T, &[Flag<T>]),
+    pick: impl Fn(T, &mut App) + Clone + 'static,
+    ui: &Ui,
+) -> AnyElement {
+    choice_core(id, options, current, toggles, pick, None, ui)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "Button, list and outside layer are parts of one control; splitting them makes it harder to read"
+)]
+fn choice_core<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: &[(T, Cow<'static, str>)],
+    current: T,
+    toggles: &[Flag<T>],
+    pick: impl Fn(T, &mut App) + Clone + 'static,
+    fonts: Option<OptionFont>,
+    ui: &Ui,
+) -> AnyElement {
+    // The alternatives come first: the arrow keys of the closed button step through those.
+    let steps = options.len().saturating_sub(toggles.len());
+    let switched_on: Vec<T> = toggles.iter().filter(|f| f.on).map(|f| f.value).collect();
+    let greyed: Vec<T> = toggles
+        .iter()
+        .filter(|f| !f.usable)
+        .map(|f| f.value)
+        .collect();
     let (open, cursor) = match ui.open {
         Some((open, cursor)) if open == id => (true, cursor),
         _ => (false, None),
@@ -428,48 +461,17 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
     let label_font = fonts.as_ref().and_then(|font| font(at));
     let view = ui.view.clone();
     let long = options.len() > LONG_LIST;
-    let button = div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y_combo(label.clone(), open)
-        .key_stop()
-        .h(theme::h_ctl())
-        .min_w(dropdown_min_w())
-        .pl(theme::s_12())
-        .pr(theme::s_8())
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(theme::s_12())
-        .rounded(theme::r_8())
-        .border_1()
-        .border_color(theme::line_strong())
-        .cursor_pointer()
-        .when(open, |d| d.bg(theme::wash_strong()))
-        .when(!open, |d| {
-            d.bg(theme::wash()).hover(|s| s.bg(theme::wash_strong()))
-        })
-        .child(
-            div()
-                .when_some(label_font, gpui::Styled::font_family)
-                .child(label),
-        )
-        .child(
-            svg()
-                .path(Icon::ChevronRight.path())
-                .flex_none()
-                .size(theme::icon_sm())
-                .text_color(theme::text_subtle())
-                .with_transformation(gpui::Transformation::rotate(gpui::radians(
-                    std::f32::consts::FRAC_PI_2,
-                ))),
-        );
+    let button = crate::components::dropdown_button(id, label, label_font, open);
     // Hand the per-option actions to the keyboard handling: the open list's, and the closed
     // button's, whose arrow keys pick the neighbouring option as a Windows combo box does (#322).
     let appliers: std::rc::Rc<[Applier]> = options
         .iter()
         .map(|(value, _)| {
             let value = *value;
+            // Enter on a greyed out one only closes the list.
+            if greyed.contains(&value) {
+                return std::rc::Rc::new(|_: &mut App| {}) as Applier;
+            }
             let pick = pick.clone();
             std::rc::Rc::new(move |cx: &mut App| pick(value, cx)) as Applier
         })
@@ -512,19 +514,16 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
                 if open {
                     return;
                 }
-                let key = event.keystroke.key.as_str();
-                let mods = event.keystroke.modifiers;
-                if (mods.alt && key == "down" && !mods.control && !mods.shift && !mods.platform)
-                    || (key == "f4" && !mods.modified())
-                {
+                if crate::components::dropdown::opens(&event.keystroke) {
                     cx.stop_propagation();
                     open_list(true, cx);
                     return;
                 }
-                if mods.modified() {
+                if event.keystroke.modifiers.modified() {
                     return;
                 }
-                let Some(to) = crate::components::dropdown::step(at, appliers.len(), key) else {
+                let key = event.keystroke.key.as_str();
+                let Some(to) = crate::components::dropdown::step(at, steps, key) else {
                     return;
                 };
                 cx.stop_propagation();
@@ -547,20 +546,26 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
         });
     // Where each button is, for its list to open under it.
     let buttons = std::rc::Rc::clone(&ui.buttons);
-    let button = div().relative().child(button).child(
-        canvas(
-            move |bounds, _, _| {
-                buttons.borrow_mut().insert(id, bounds);
-            },
-            |_, (), _, _| {},
-        )
-        // Pinned to the corner: without insets an absolute child sits where it would flow, here
-        // below the button, and the list opened a button's height too low.
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full(),
-    );
+    let button = div()
+        .relative()
+        // The least a button is wide, held open by an empty line rather than its own minimum: in
+        // a row with less room than that the button gives way too, its text cut.
+        .child(div().w(dropdown_min_w()).max_w_full())
+        .child(button.min_w_0())
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    buttons.borrow_mut().insert(id, bounds);
+                },
+                |_, (), _, _| {},
+            )
+            // Pinned to the corner: without insets an absolute child sits where it would flow,
+            // here below the button, and the list opened a button's height too low.
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        );
     if !open {
         return div().child(button).into_any_element();
     }
@@ -575,13 +580,14 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
         let view = view.clone();
         move |ix: usize| {
             let (value, label) = rows[ix].clone();
-            let on = value == current;
+            let on = value == current || switched_on.contains(&value);
             let font = fonts.as_ref().and_then(|font| font(ix));
             let view = view.clone();
             let pick = pick.clone();
             crate::components::DropdownOption::new((id, ix), label.clone())
                 .selector(format!("{id}-{ix}"))
                 .selected(on)
+                .disabled(greyed.contains(&value))
                 .highlighted(cursor == Some(ix))
                 .position(ix, count)
                 .map(|row| match font {
@@ -634,7 +640,8 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
                 .child(
                     uniform_list((id, usize::MAX - 3), count, move |range, _, _| {
                         range
-                            .map(|ix| row(ix).into_any_element())
+                            // A row here is only as wide as its text by itself.
+                            .map(|ix| div().w_full().child(row(ix)))
                             .collect::<Vec<_>>()
                     })
                     .track_scroll(&list_scroll)
@@ -647,15 +654,20 @@ pub(in crate::workspace) fn choice_with<T: Copy + PartialEq + 'static>(
                 ))
                 .into_any_element()
         } else {
+            // The switches after the alternatives are set apart by a line.
+            let line = div().my(theme::s_4()).h(px(1.)).bg(theme::line());
             div()
                 .flex()
                 .flex_col()
-                .children((0..count).map(|ix| row(ix)))
+                .children((0..steps).map(|ix| row(ix)))
+                .when(steps < count, |d| d.child(line))
+                .children((steps..count).map(|ix| row(ix)))
                 .into_any_element()
         };
         crate::components::Dropdown::new((id, usize::MAX - 1), count)
             .scrolls(!long)
-            .max_h(dropdown_max_h())
+            // A short list is whole: one row out of sight looks like it isn't there.
+            .when(long, |d| d.max_h(dropdown_max_h()))
             .min_w(min_w)
             .child(list)
             .into_any_element()
@@ -751,7 +763,7 @@ pub(in crate::workspace) fn expander_spoken(
                 .child(row_icon(icon, theme::text_muted()))
                 .child(row_text(title, Some(row_desc(desc))))
                 .children(reset)
-                .child(div().flex_none().child(summary))
+                .child(row_control(summary))
                 .child(
                     svg()
                         .path(Icon::ChevronRight.path())

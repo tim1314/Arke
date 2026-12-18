@@ -246,8 +246,8 @@ pub(crate) struct TopRow {
     /// The search box was being typed in when the last press on it began.
     search_typing_on_press: bool,
     /// What the search box's placeholder was made for: the scope, the folder it names, and
-    /// whether it is the short one.
-    placeholder_for: Option<(Scope, Option<String>, bool)>,
+    /// whether it is the short one, and the key it names (it may be changed in Settings).
+    placeholder_for: Option<(Scope, Option<String>, bool, Option<String>)>,
     /// What the path box showed at the last frame (`true`: the search), to tell a screen reader
     /// when it switches.
     path_shown: Option<bool>,
@@ -387,7 +387,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let locale = rust_i18n::locale();
-        let full = self.filter_placeholder(&locale, false);
+        let full = self.filter_placeholder(&locale, false, cx);
         let normal = gpui::FontWeight::NORMAL;
         // Padding and border, the magnifier and the gaps around the text, and the scope chip.
         let chrome = theme::s_12()
@@ -406,12 +406,13 @@ impl Explorer {
             self.scope(),
             self.search_in_name().or_else(|| self.folder_label()),
             short,
+            crate::commands::key_now("focus_filter", cx),
         );
         if self.top_row.placeholder_for.as_ref() == Some(&key) {
             return;
         }
         let text = if short {
-            self.filter_placeholder(&locale, true)
+            self.filter_placeholder(&locale, true, cx)
         } else {
             full
         };
@@ -601,7 +602,7 @@ impl Explorer {
         // The bar is the pane's own again, not Home's.
         self.path_bar.home = None;
         // From a drive's root Up goes to Home (#878).
-        let can_up = self.can_go_up();
+        let can_up = self.can_go_up(cx);
         // How the row fits (#388, #474, #528), from the pane's width alone: the path bar keeps
         // its share whatever folder it shows, and collapses levels to fit its box.
         let selecting = !self.search.mode && !self.selection.is_empty();
@@ -636,7 +637,7 @@ impl Explorer {
             "up",
             Icon::ArrowUp,
             can_up,
-            t!("nav.up"),
+            crate::commands::with_key(t!("nav.up"), "go_up", cx),
             cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
         )
         .into_any_element();
@@ -714,8 +715,14 @@ impl Explorer {
         self.path_bar.home = Some(home);
         let path = self.render_path_slot(false, false, window, cx);
         let overlays = self.render_path_overlays(window, cx);
-        let up = super::ghost_button("up", Icon::ArrowUp, false, t!("nav.up"), |_, _, _| {})
-            .into_any_element();
+        let up = super::ghost_button(
+            "up",
+            Icon::ArrowUp,
+            false,
+            crate::commands::with_key(t!("nav.up"), "go_up", cx),
+            |_, _, _| {},
+        )
+        .into_any_element();
         // The navigation group where a folder's pane bar has it (moved there, or there because
         // the sidebar isn't drawn): Back steps through the pane's history, Home included, as
         // Alt+Left does here. Not while the layout editor is open, which arranges the pane bar.
@@ -804,11 +811,13 @@ impl Explorer {
     /// The magnifier at the end of the path box (tabs in the title bar): opens the search in the
     /// same box, as Ctrl+F does.
     pub(super) fn path_search_magnifier(cx: &mut Context<Self>) -> AnyElement {
-        crate::components::IconButton::new("path-search", Icon::Search, t!("filter.placeholder"))
+        let tip = crate::commands::with_key(t!("filter.placeholder"), "focus_filter", cx);
+        let key = crate::commands::key_now("focus_filter", cx);
+        crate::components::IconButton::new("path-search", Icon::Search, tip.clone())
             .size(crate::components::IconButtonSize::Compact)
             .into_div()
-            .aria_keyshortcuts("Ctrl+F")
-            .tooltip_below(t!("filter.placeholder").into_owned())
+            .when_some(key, gpui::StatefulInteractiveElement::aria_keyshortcuts)
+            .tooltip_below(tip)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 // Not a click on the bar, which would start editing the path.
                 cx.stop_propagation();

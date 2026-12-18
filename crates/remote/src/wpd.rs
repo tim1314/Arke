@@ -1,14 +1,15 @@
 //! [`Portable`] over Windows Portable Devices (#292): the WPD API, Windows' own interface to
-//! phones and cameras over MTP. See `mtp.rs` for what this version does and doesn't do.
+//! phones and cameras over MTP. See `mtp.rs` for what it does and doesn't do, and `wpd/change.rs`
+//! for the changes (#737).
 //!
 //! WPD is COM. Everything runs on one thread of its own in the multithreaded apartment: MTP
 //! does one thing at a time anyway, and the opened devices and the object ids learnt so far live
 //! there. Callers hand it jobs and wait with a timeout ([`STEP_TIMEOUT`]); a file comes back in
 //! chunks, each with its own timeout ([`CHUNK_TIMEOUT`]), so a big video isn't cut short and a
-//! stuck device doesn't hang the caller.
+//! stuck device doesn't hang the caller. A file written goes the other way, chunk by chunk.
 
-use std::collections::HashMap;
-use std::io::Write;
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
 use std::time::{Duration, Instant, SystemTime};
 
 use arke_core::wide;
@@ -32,7 +33,10 @@ use windows::core::{GUID, HRESULT, PCWSTR, PWSTR};
 
 use crate::error::{RemoteError, RemoteResult};
 use crate::hub::TransferSink;
-use crate::mtp::{Device, DeviceInfo, Object, Portable, device_key, is_portable, segments};
+use crate::mtp::{
+    Access, Commands, Device, DeviceInfo, Object, Portable, WriteFailure, child_path, device_key,
+    is_portable, segments,
+};
 
 /// One request to a device: listing a big folder over MTP can take a minute, after
 /// [`bulk::SILENCE`] on a device that doesn't answer when asked for all of it at once.
@@ -45,6 +49,7 @@ const BATCH: usize = 64;
 const MAX_THUMBNAIL: u64 = 4 * 1024 * 1024;
 
 mod bulk;
+mod change;
 
 /// MTP response 0x2009 (invalid object handle) as WPD hands it over. Some devices answer it for an
 /// object they listed, when asked for its file name or id; they do answer for the rest.
@@ -109,7 +114,7 @@ impl Wpd {
             return Err(RemoteError::DeviceGone);
         }
         rx.recv_timeout(STEP_TIMEOUT)
-            .unwrap_or(Err(RemoteError::Timeout))
+            .unwrap_or(Err(RemoteError::DeviceSilent))
     }
 }
 
@@ -183,7 +188,9 @@ impl Portable for Wpd {
                 match read {
                     Ok(()) => Ok((!picture.is_empty()).then_some(picture)),
                     // The device says in its own ways that a file has none.
-                    Err(RemoteError::Server(_) | RemoteError::NotFound) => Ok(None),
+                    Err(
+                        RemoteError::Server(_) | RemoteError::NotFound | RemoteError::Unsupported,
+                    ) => Ok(None),
                     Err(err) => Err(err),
                 }
             })
@@ -229,9 +236,97 @@ impl Portable for Wpd {
                 }
                 Ok(Err(err)) => return Err(err),
                 Err(flume::RecvTimeoutError::Disconnected) => return Ok(copied),
-                Err(flume::RecvTimeoutError::Timeout) => return Err(RemoteError::Timeout),
+                Err(flume::RecvTimeoutError::Timeout) => return Err(RemoteError::DeviceSilent),
             }
         }
+    }
+
+    fn access(&self, device: &str, path: &str) -> RemoteResult<Access> {
+        let (device, path) = (device.to_owned(), path.to_owned());
+        self.run(move |state| state.on(&device, |open| open.access(&path)))
+    }
+
+    fn create_folder(&self, device: &str, path: &str) -> RemoteResult<()> {
+        let (device, path) = (device.to_owned(), path.to_owned());
+        self.run(move |state| state.on(&device, |open| open.create_folder(&path)))
+    }
+
+    fn write(
+        &self,
+        device: &str,
+        path: &str,
+        reader: &mut dyn Read,
+        len: u64,
+        sink: &dyn TransferSink,
+    ) -> Result<u64, WriteFailure> {
+        // This thread reads the file and hands it over in chunks; the WPD thread writes them.
+        // Dropping `pieces` before `Piece::End` (cancel, a local read failing) has the WPD thread
+        // abandon the file.
+        let (pieces, taken) = flume::bounded::<change::Piece>(4);
+        let (said, heard) = flume::bounded::<change::Said>(2);
+        let (device, path) = (device.to_owned(), path.to_owned());
+        let sent = self.jobs.send(Box::new(move |state| {
+            let written = state.on(&device, |open| Ok(open.write(&path, len, &said, &taken)));
+            // Not opened: nothing was begun.
+            let ended = written.unwrap_or_else(|err| Err(WriteFailure::before(err)));
+            if matches!(&ended, Err(failed) if matches!(failed.error, RemoteError::DeviceGone)) {
+                // Opened afresh next time, as `State::on` does for the other requests.
+                state.open.remove(&device);
+            }
+            let _ = said.send(change::Said::Done(ended));
+        }));
+        if sent.is_err() {
+            return Err(WriteFailure::before(RemoteError::DeviceGone));
+        }
+        let chunk = match heard.recv_timeout(STEP_TIMEOUT) {
+            Ok(change::Said::Ready(chunk)) => chunk,
+            Ok(change::Said::Done(ended)) => return ended,
+            Err(_) => return Err(WriteFailure::after(RemoteError::DeviceSilent)),
+        };
+        let mut buf = vec![0u8; chunk];
+        let mut left = len;
+        while left > 0 {
+            if sink.cancelled() {
+                return Err(WriteFailure::after(RemoteError::Cancelled));
+            }
+            let want = usize::try_from(left).map_or(chunk, |left| left.min(chunk));
+            let n = change::fill(reader, &mut buf[..want])
+                .map_err(|e| WriteFailure::after(e.into()))?;
+            if n == 0 {
+                // Shorter than said: the device is told it ended, and refuses it as incomplete.
+                break;
+            }
+            let piece = change::Piece::Bytes(buf[..n].to_vec());
+            if pieces.send_timeout(piece, CHUNK_TIMEOUT).is_err() {
+                // The WPD thread stopped; its answer says why.
+                break;
+            }
+            left -= n as u64;
+            sink.add_bytes(n as u64);
+        }
+        let _ = pieces.send_timeout(change::Piece::End, CHUNK_TIMEOUT);
+        drop(pieces);
+        match heard.recv_timeout(STEP_TIMEOUT) {
+            Ok(change::Said::Done(ended)) => ended,
+            Ok(change::Said::Ready(_)) | Err(_) => {
+                Err(WriteFailure::after(RemoteError::DeviceSilent))
+            }
+        }
+    }
+
+    fn delete(&self, device: &str, path: &str) -> RemoteResult<()> {
+        let (device, path) = (device.to_owned(), path.to_owned());
+        self.run(move |state| state.on(&device, |open| open.delete(&path)))
+    }
+
+    fn rename(&self, device: &str, path: &str, name: &str) -> RemoteResult<()> {
+        let (device, path, name) = (device.to_owned(), path.to_owned(), name.to_owned());
+        self.run(move |state| state.on(&device, |open| open.rename(&path, &name)))
+    }
+
+    fn move_into(&self, device: &str, path: &str, folder: &str) -> RemoteResult<()> {
+        let (device, path, folder) = (device.to_owned(), path.to_owned(), folder.to_owned());
+        self.run(move |state| state.on(&device, |open| open.move_into(&path, &folder)))
     }
 }
 
@@ -358,6 +453,10 @@ struct Open {
     bulk: bool,
     /// Object ids by path, learnt while listing.
     ids: HashMap<String, String>,
+    /// The folders whose items `ids` has all of, as last listed: a name not among them is free.
+    listed: HashSet<String>,
+    /// The commands the device has for changes, once asked.
+    commands: Option<Commands>,
 }
 
 impl Open {
@@ -415,6 +514,8 @@ impl Open {
             plain_keys,
             bulk: true,
             ids: HashMap::from([("/".to_owned(), root)]),
+            listed: HashSet::new(),
+            commands: None,
         })
     }
 
@@ -467,7 +568,7 @@ impl Open {
         }
         let enumerated = started.elapsed();
         let mut bulk = if self.bulk && ids.len() >= bulk::WORTH_IT {
-            bulk::children(&self.properties, &self.keys, parent).unwrap_or_else(|| {
+            bulk::children(&self.properties, &self.keys, &ids).unwrap_or_else(|| {
                 // Not asked again on this device.
                 self.bulk = false;
                 HashMap::new()
@@ -477,6 +578,7 @@ impl Open {
         };
         let (count, at_once) = (ids.len(), bulk.len());
         let mut out = Vec::with_capacity(count);
+        let mut seen = HashSet::new();
         for id in ids {
             let child = match bulk.remove(&id) {
                 Some(child) => child,
@@ -485,15 +587,18 @@ impl Open {
                     None => continue,
                 },
             };
-            let full = if path == "/" {
-                format!("/{}", child.object.name)
-            } else {
-                format!("{path}/{}", child.object.name)
-            };
-            // Two objects of one name (MTP allows it): the first one is the one shown.
-            self.ids.entry(full).or_insert_with(|| child.id.clone());
+            let full = child_path(path, &child.object.name);
+            // Two objects of one name (MTP allows it): the first one is the one shown. An id
+            // learnt before is replaced: the object may have been made anew on the device.
+            if seen.insert(full.clone()) {
+                self.ids.insert(full, child.id.clone());
+            }
             out.push(child);
         }
+        // What was in the folder and isn't now (changed on the device itself) is forgotten, with
+        // what was in it: the listing is what the device holds.
+        self.forget_gone(path, &seen);
+        self.listed.insert(path.to_owned());
         if count >= bulk::WORTH_IT {
             // Timings and counts only, so a report of a slow phone says which part was slow.
             log::info!(
@@ -643,6 +748,42 @@ fn child_from(id: &str, values: &IPortableDeviceValues) -> Option<Child> {
     })
 }
 
+/// The device is full: MTP's "store full" (0x200C) as WPD hands it over, and Windows'
+/// `ERROR_DISK_FULL`, `ERROR_HANDLE_DISK_FULL`.
+const FULL: [HRESULT; 3] = [
+    HRESULT(0x8004_200C_u32.cast_signed()),
+    HRESULT(0x8007_0070_u32.cast_signed()),
+    HRESULT(0x8007_0027_u32.cast_signed()),
+];
+
+/// The device won't change this: MTP's "store read-only" (0x200E), and Windows'
+/// `ERROR_WRITE_PROTECT`.
+const WRITE_PROTECTED: [HRESULT; 2] = [
+    HRESULT(0x8004_200E_u32.cast_signed()),
+    HRESULT(0x8007_0013_u32.cast_signed()),
+];
+
+/// The device won't let this object go or change: MTP's "object write-protected" (0x200D) and
+/// "access denied" (0x200F).
+const OBJECT_PROTECTED: [HRESULT; 2] = [
+    HRESULT(0x8004_200D_u32.cast_signed()),
+    HRESULT(0x8004_200F_u32.cast_signed()),
+];
+
+/// The device has no such command: MTP's "operation not supported" (0x2005), `E_NOTIMPL` and
+/// `ERROR_NOT_SUPPORTED`.
+const NOT_SUPPORTED: [HRESULT; 3] = [
+    HRESULT(0x8004_2005_u32.cast_signed()),
+    HRESULT(0x8000_4001_u32.cast_signed()),
+    HRESULT(0x8007_0032_u32.cast_signed()),
+];
+
+/// A name taken: Windows' `ERROR_FILE_EXISTS`, `ERROR_ALREADY_EXISTS`.
+const TAKEN: [HRESULT; 2] = [
+    HRESULT(0x8007_0050_u32.cast_signed()),
+    HRESULT(0x8007_00B7_u32.cast_signed()),
+];
+
 /// A WPD failure as what the user should know.
 fn wpd_error(err: windows::core::Error) -> RemoteError {
     let code = err.code();
@@ -650,13 +791,23 @@ fn wpd_error(err: windows::core::Error) -> RemoteError {
         RemoteError::Locked
     } else if GONE.contains(&code) {
         RemoteError::DeviceGone
+    } else if FULL.contains(&code) {
+        RemoteError::NoSpace
+    } else if WRITE_PROTECTED.contains(&code) {
+        RemoteError::ReadOnly
+    } else if OBJECT_PROTECTED.contains(&code) {
+        RemoteError::Denied
+    } else if NOT_SUPPORTED.contains(&code) {
+        RemoteError::Unsupported
+    } else if TAKEN.contains(&code) {
+        RemoteError::Exists
     } else {
         RemoteError::Server(err.message())
     }
 }
 
 /// An OLE date (days since 1899-12-30, local time, as WPD gives dates) as a point in time.
-fn ole_date(days: f64) -> Option<SystemTime> {
+pub(crate) fn ole_date(days: f64) -> Option<SystemTime> {
     if !days.is_finite() || days < 1.0 {
         return None;
     }
@@ -678,6 +829,41 @@ fn ole_date(days: f64) -> Option<SystemTime> {
     let ticks = (u64::from(file.dwHighDateTime) << 32) | u64::from(file.dwLowDateTime);
     // Before 1970 counts as unknown, as it always did.
     arke_core::time::system_time_from_filetime(ticks).filter(|t| *t >= SystemTime::UNIX_EPOCH)
+}
+
+/// A point in time as an OLE date in local time, as WPD takes dates.
+pub(crate) fn to_ole_date(time: SystemTime) -> Option<f64> {
+    let ticks = arke_core::time::filetime_from_system_time(time)?;
+    let file = FILETIME {
+        dwLowDateTime: u32::try_from(ticks & 0xFFFF_FFFF).ok()?,
+        dwHighDateTime: u32::try_from(ticks >> 32).ok()?,
+    };
+    let mut utc = SYSTEMTIME::default();
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: plain conversions between stack values.
+    unsafe { windows::Win32::System::Time::FileTimeToSystemTime(&raw const file, &raw mut utc) }
+        .ok()?;
+    // SAFETY: as above.
+    unsafe {
+        windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime(
+            None,
+            &raw const utc,
+            &raw mut local,
+        )
+    }
+    .ok()?;
+    let date = jiff::civil::date(
+        i16::try_from(local.wYear).ok()?,
+        i8::try_from(local.wMonth).ok()?,
+        i8::try_from(local.wDay).ok()?,
+    );
+    let days = jiff::civil::date(1899, 12, 30)
+        .until((jiff::Unit::Day, date))
+        .ok()?
+        .get_days();
+    let seconds =
+        u32::from(local.wHour) * 3600 + u32::from(local.wMinute) * 60 + u32::from(local.wSecond);
+    Some(f64::from(days) + f64::from(seconds) / 86_400.0)
 }
 
 /// The calendar date and time an OLE date stands for.
@@ -718,6 +904,10 @@ mod tests {
         );
         let t = ole_to_systemtime(25_569.0).unwrap();
         assert_eq!((t.wYear, t.wMonth, t.wDay), (1970, 1, 1));
+        // And back: a time given to the device is read back as the same time.
+        let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_hours(499_300);
+        let back = ole_date(to_ole_date(now).unwrap()).unwrap();
+        assert_eq!(back, now);
         assert!(ole_date(0.0).is_none());
         assert!(ole_date(f64::NAN).is_none());
     }
@@ -732,6 +922,21 @@ mod tests {
             wpd_error(windows::core::Error::from(E_WPD_DEVICE_NOT_OPEN)),
             RemoteError::DeviceGone
         ));
+    }
+
+    /// A full device, a read-only storage, a protected file, a missing command and a taken name
+    /// each say so, in MTP's words as WPD hands them over and in Windows' own.
+    #[test]
+    fn what_a_device_refuses_says_why() {
+        let said = |code: u32| wpd_error(windows::core::Error::from(HRESULT(code.cast_signed())));
+        assert!(matches!(said(0x8004_200C), RemoteError::NoSpace));
+        assert!(matches!(said(0x8007_0070), RemoteError::NoSpace));
+        assert!(matches!(said(0x8004_200E), RemoteError::ReadOnly));
+        assert!(matches!(said(0x8004_200D), RemoteError::Denied));
+        assert!(matches!(said(0x8004_2005), RemoteError::Unsupported));
+        assert!(matches!(said(0x8000_4001), RemoteError::Unsupported));
+        assert!(matches!(said(0x8007_00B7), RemoteError::Exists));
+        assert!(matches!(said(0x8004_2009), RemoteError::Server(_)));
     }
 
     #[test]

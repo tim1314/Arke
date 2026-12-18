@@ -16,8 +16,13 @@
 //! - [`scan_sizes`]: one directory read for the folder size walk, with `FindFirstFileExW` (basic
 //!   info, large fetch) and no allocation per file.
 //! - [`read_dir`]: folder listings, the same entries as std's but fetched in large batches (one
-//!   round trip to a file server per few hundred entries instead of a few dozen).
+//!   round trip to a file server per few hundred entries instead of a few dozen), on this PC's
+//!   drives without a call per entry ([`by_handle`]). `ARKE_OLD_LISTING=1` keeps to
+//!   `FindFirstFileExW` ([`crate::fs::old_listing`]), and [`check`] compares the two.
 //! - [`is_network`]: whether a path is on a file server, from the drive type Windows records.
+
+mod by_handle;
+pub mod check;
 
 use crate::wide;
 use std::collections::HashMap;
@@ -881,10 +886,9 @@ impl Drop for Find {
 /// need the `\\?\` form, which std builds (see [`read_dir`]).
 const FIND_PATTERN_MAX: usize = 247;
 
-/// Lists `dir` with `FindFirstFileExW` asking for large fetches, the same entries as
-/// `std::fs::read_dir` (which asks for small ones). On a network share each fetch is a round
-/// trip to the server, so a folder of a few hundred files comes back in one instead of a dozen.
-/// `None` for paths too long for a plain pattern: std lists those.
+/// Lists `dir`, the same entries as `std::fs::read_dir`: by its handle where that works
+/// ([`by_handle`]), else with [`find_dir`]. `None` for paths too long for a plain pattern: std
+/// lists those.
 pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
     // std refuses a path with a NUL in it; passed on, Windows would read it only up to the NUL.
     if dir.as_os_str().encode_wide().any(|c| c == 0) {
@@ -901,6 +905,19 @@ pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
     if no_large_fetch().lock().contains(&volume) {
         return None;
     }
+    if !crate::fs::old_listing()
+        && let Some(listed) = by_handle::open(dir, &pattern)
+    {
+        return Some(listed.map(|entries| Box::new(entries) as crate::fs::DirIter));
+    }
+    find_dir(&pattern, volume)
+}
+
+/// Lists what `pattern` (`dir\*`, NUL-terminated) names with `FindFirstFileExW`, asking for large
+/// fetches (std asks for small ones). On a network share each fetch is a round trip to the
+/// server, so a folder of a few hundred files comes back in one instead of a dozen. `None` where
+/// `volume` doesn't take them: std lists it, from then on.
+fn find_dir(pattern: &[u16], volume: String) -> Option<io::Result<crate::fs::DirIter>> {
     let mut data = WIN32_FIND_DATAW::default();
     // SAFETY: `pattern` is NUL-terminated; `data` is a WIN32_FIND_DATAW as FindExInfoBasic wants.
     let find = unsafe {
@@ -916,7 +933,9 @@ pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
     match find {
         Ok(find) => Some(Ok(Box::new(FindEntries {
             find: Some(Find(find)),
-            first: Some(data),
+            data,
+            first: true,
+            text: Vec::new(),
         }))),
         Err(err) => match find_failure(win32_code(&err)) {
             // Nothing matched, as for the root of an empty drive (which has no `.`): std lists
@@ -935,7 +954,7 @@ pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
     }
 }
 
-/// What a failed `FindFirstFileExW` means for [`read_dir`].
+/// What a failed `FindFirstFileExW` means for [`find_dir`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FindFailure {
     /// Nothing matched: an empty listing.
@@ -1007,8 +1026,12 @@ pub(crate) fn is_network(path: &Path) -> bool {
 struct FindEntries {
     /// `None` once the listing has ended (or failed).
     find: Option<Find>,
-    /// What `FindFirstFileExW` returned, not handed out yet.
-    first: Option<WIN32_FIND_DATAW>,
+    /// The record read last. It stays here, half a kilobyte, instead of moving for every item.
+    data: WIN32_FIND_DATAW,
+    /// `data` is what `FindFirstFileExW` returned, not handed out yet.
+    first: bool,
+    /// Where names are converted ([`text_of`]).
+    text: Vec<u8>,
 }
 
 // SAFETY: a find handle may be used from any thread, one at a time (the iterator is not Sync).
@@ -1020,19 +1043,14 @@ impl Iterator for FindEntries {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let find = self.find.as_ref()?;
-            let data = if let Some(first) = self.first.take() {
-                first
-            } else {
-                let mut data = WIN32_FIND_DATAW::default();
+            if !std::mem::take(&mut self.first)
                 // SAFETY: valid find handle and output buffer.
-                if let Err(err) = unsafe { FindNextFileW(find.0, &raw mut data) } {
-                    self.find = None;
-                    return (err.code() != ERROR_NO_MORE_FILES.to_hresult())
-                        .then(|| Err(err.into()));
-                }
-                data
-            };
-            if let Some(entry) = entry_of(&data) {
+                && let Err(err) = unsafe { FindNextFileW(find.0, &raw mut self.data) }
+            {
+                self.find = None;
+                return (err.code() != ERROR_NO_MORE_FILES.to_hresult()).then(|| Err(err.into()));
+            }
+            if let Some(entry) = entry_of(&self.data, &mut self.text) {
                 return Some(Ok(entry));
             }
         }
@@ -1040,47 +1058,90 @@ impl Iterator for FindEntries {
 }
 
 /// The entry `std::fs::DirEntry` would give for this find record; `None` for `.` and `..`.
-fn entry_of(data: &WIN32_FIND_DATAW) -> Option<Entry> {
-    let len = data
-        .cFileName
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(data.cFileName.len());
-    let name = &data.cFileName[..len];
-    if name == [u16::from(b'.')] || name == [u16::from(b'.'), u16::from(b'.')] {
-        return None;
+fn entry_of(data: &WIN32_FIND_DATAW, text: &mut Vec<u8>) -> Option<Entry> {
+    let ticks = |t: windows::Win32::Foundation::FILETIME| {
+        (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+    };
+    Listed {
+        name: &data.cFileName,
+        attributes: data.dwFileAttributes,
+        reparse_tag: data.dwReserved0,
+        size: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),
+        modified: ticks(data.ftLastWriteTime),
+        created: ticks(data.ftCreationTime),
     }
-    let attributes = data.dwFileAttributes;
-    let is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
-    // dwReserved0 holds the reparse tag when the entry is a reparse point; std counts name
-    // surrogates (symlinks, junctions) as links.
-    let kind = if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
-        && data.dwReserved0 & NAME_SURROGATE != 0
-    {
-        EntryKind::Link { is_dir }
-    } else if is_dir {
-        EntryKind::Dir
-    } else {
-        EntryKind::File
-    };
-    let size = if kind == EntryKind::File {
-        (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow)
-    } else {
-        0
-    };
-    let time =
-        |t: windows::Win32::Foundation::FILETIME| filetime(t.dwLowDateTime, t.dwHighDateTime);
-    let name = OsString::from_wide(name);
-    Some(
-        Entry::new(
-            name.to_string_lossy(),
-            kind,
-            size,
-            time(data.ftLastWriteTime),
-            attributes,
+    .entry(text)
+}
+
+/// What a directory read says of one item.
+struct Listed<'a> {
+    /// The name, up to the first NUL if there is one.
+    name: &'a [u16],
+    attributes: u32,
+    /// The reparse tag when `attributes` has the reparse point bit (else anything).
+    reparse_tag: u32,
+    size: u64,
+    /// FILETIMEs.
+    modified: u64,
+    created: u64,
+}
+
+impl Listed<'_> {
+    /// The entry `std::fs::DirEntry` would give for the item; `None` for `.` and `..`. `text` is
+    /// room to convert the name in, for the caller to keep from item to item: with it an item
+    /// costs no allocation but its own names.
+    fn entry(&self, text: &mut Vec<u8>) -> Option<Entry> {
+        /// `.`
+        const DOT: u16 = 0x2E;
+        let len = self.name.iter().position(|&c| c == 0);
+        let name = &self.name[..len.unwrap_or(self.name.len())];
+        if matches!(name, [DOT] | [DOT, DOT]) {
+            return None;
+        }
+        let is_dir = self.attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+        // std counts name surrogates (symlinks, junctions) as links.
+        let kind = if self.attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+            && self.reparse_tag & NAME_SURROGATE != 0
+        {
+            EntryKind::Link { is_dir }
+        } else if is_dir {
+            EntryKind::Dir
+        } else {
+            EntryKind::File
+        };
+        let size = if kind == EntryKind::File {
+            self.size
+        } else {
+            0
+        };
+        let time = crate::time::system_time_from_filetime;
+        Some(
+            Entry::new(
+                text_of(name, text),
+                kind,
+                size,
+                time(self.modified),
+                self.attributes,
+            )
+            .with_created(time(self.created)),
         )
-        .with_created(time(data.ftCreationTime)),
-    )
+    }
+}
+
+/// `name` as `OsString::from_wide(name).to_string_lossy()` has it (U+FFFD for each unpaired
+/// surrogate), converted in `text`, which is overwritten.
+fn text_of<'a>(name: &[u16], text: &'a mut Vec<u8>) -> &'a str {
+    text.clear();
+    if name.iter().fold(0u16, |seen, &unit| seen | unit) < 0x80 {
+        text.extend(name.iter().map(|&unit| unit as u8));
+    } else {
+        for c in char::decode_utf16(name.iter().copied()) {
+            let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+            text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+    }
+    // Always valid: ASCII, or whole `char`s.
+    std::str::from_utf8(text).unwrap_or_default()
 }
 
 /// The name the item at `path` is listed under in its folder (see
@@ -1255,6 +1316,260 @@ mod tests {
         assert_eq!(read_dir(&dir.join("empty")).unwrap().unwrap().count(), 0);
         assert!(read_dir(&dir.join("missing")).unwrap().is_err());
         let _ = std::fs::remove_dir(dir.join("link"));
+    }
+
+    /// What a listing says of one item: name, lowercase name, kind, size, times and attributes.
+    type Row = (
+        String,
+        String,
+        EntryKind,
+        u64,
+        Option<SystemTime>,
+        Option<SystemTime>,
+        u32,
+    );
+
+    fn row(e: &Entry) -> Row {
+        (
+            e.name.to_string(),
+            e.sort_key.to_string(),
+            e.kind,
+            e.size,
+            e.modified,
+            e.created,
+            e.attributes,
+        )
+    }
+
+    fn rows(dir: &Path) -> Vec<Row> {
+        read_dir(dir)
+            .unwrap()
+            .unwrap()
+            .map(|e| row(&e.unwrap()))
+            .collect()
+    }
+
+    /// [`rows`] as std lists `dir`.
+    fn std_rows(dir: &Path) -> Vec<Row> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| row(&Entry::from_dir_entry(&e.unwrap()).unwrap()))
+            .collect()
+    }
+
+    /// [`rows`] as [`find_dir`] lists `dir`, which is what file servers are listed with.
+    fn found_rows(dir: &Path) -> Vec<Row> {
+        find_dir(&wide(dir.join("*")), volume_of(dir))
+            .unwrap()
+            .unwrap()
+            .map(|e| row(&e.unwrap()))
+            .collect()
+    }
+
+    /// Makes `count` folders in `dir`, with names long enough that a few hundred of them fill the
+    /// buffer of a directory read. Folders, because an antivirus doesn't scan them.
+    pub(super) fn fill(dir: &Path, count: usize) {
+        std::fs::create_dir_all(dir).unwrap();
+        let padding = "x".repeat(180);
+        for i in 0..count {
+            std::fs::create_dir(dir.join(format!("{i:04} Name {padding}"))).unwrap();
+        }
+    }
+
+    /// Names that are easy to get wrong come out as std lists them, in the same order: emoji,
+    /// unpaired surrogates (not valid Unicode, valid on NTFS), 255 characters, capitals outside
+    /// ASCII, hidden and system files, a junction and a symlink.
+    #[test]
+    fn awkward_names_are_listed_as_std_lists_them() {
+        use windows::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
+        };
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path();
+        let names: [OsString; 14] = [
+            "\u{1F389} party.txt".into(),
+            "ÉCLAIR Über.TXT".into(),
+            "İstanbul ΟΔΟΣ.md".into(),
+            "報告 ２０２６.docx".into(),
+            "MiXeD.JpG".into(),
+            "no-capitals.txt".into(),
+            ".dot".into(),
+            "...three".into(),
+            " space".into(),
+            OsString::from_wide(&[0xD83D, 0x61]),
+            OsString::from_wide(&[0x62, 0xDE00, 0xD83D]),
+            "X".repeat(255).into(),
+            "長".repeat(255).into(),
+            "hidden.ini".into(),
+        ];
+        for (i, name) in names.iter().enumerate() {
+            std::fs::write(dir.join(name), vec![0u8; i * 1000]).unwrap();
+        }
+        let hidden = wide(dir.join("hidden.ini"));
+        // SAFETY: `hidden` is NUL-terminated and outlives the call.
+        unsafe {
+            SetFileAttributesW(
+                PCWSTR(hidden.as_ptr()),
+                FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
+            )
+        }
+        .unwrap();
+        std::fs::create_dir(dir.join("Sub")).unwrap();
+        let linked = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(dir.join("junction"))
+            .arg(dir.join("Sub"))
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(linked, "failed to create junction");
+        // Ignored: only developers and administrators may make symlinks.
+        let _ = std::os::windows::fs::symlink_file("no-capitals.txt", dir.join("symlink"));
+
+        let listed = rows(dir);
+        assert_eq!(listed, std_rows(dir));
+        assert_eq!(listed, found_rows(dir), "both ways to list a folder");
+        assert!(listed.len() >= names.len() + 2);
+        let find = |name: &str| listed.iter().find(|row| row.0 == name);
+        assert!(find("\u{FFFD}a").is_some(), "one mark for one surrogate");
+        assert!(find("b\u{FFFD}\u{FFFD}").is_some());
+        assert_eq!(find("hidden.ini").map(|row| row.6 & 0x6), Some(0x6));
+        assert_eq!(
+            find("junction").map(|row| row.2),
+            Some(EntryKind::Link { is_dir: true })
+        );
+        assert!(rows(&dir.join("Sub")).is_empty());
+        let _ = std::fs::remove_dir(dir.join("junction"));
+    }
+
+    /// Names are converted as std converts them, whatever was converted before.
+    #[test]
+    fn names_are_converted_as_std_converts_them() {
+        let names: [Vec<u16>; 8] = [
+            "\u{1F389} a long name with an emoji"
+                .encode_utf16()
+                .collect(),
+            "a.txt".encode_utf16().collect(),
+            Vec::new(),
+            "報告 é".encode_utf16().collect(),
+            vec![0x7F, 0x80],
+            vec![0xD83D],
+            vec![0xD83D, 0xD83D, 0xDE00, 0xDE00],
+            vec![0xDC00, 0x61, 0xD800],
+        ];
+        let mut text = Vec::new();
+        for name in names {
+            let expected = OsString::from_wide(&name);
+            assert_eq!(text_of(&name, &mut text), expected.to_string_lossy());
+        }
+    }
+
+    /// A folder that takes many reads is listed whole and in order, and nothing of it stays open:
+    /// neither once the list has ended, nor when it is given up halfway. (An open folder keeps
+    /// Windows from moving the one it is in.)
+    #[test]
+    fn a_big_folder_is_listed_whole_and_closed_again() {
+        const ITEMS: usize = 1500;
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let (outer, moved) = (tmp_dir.path().join("outer"), tmp_dir.path().join("moved"));
+        fill(&outer.join("many"), ITEMS);
+
+        let mut listing = read_dir(&outer.join("many")).unwrap().unwrap();
+        let listed: Vec<Row> = listing.by_ref().map(|e| row(&e.unwrap())).collect();
+        assert_eq!(listed.len(), ITEMS);
+        assert_eq!(listed, std_rows(&outer.join("many")));
+        assert_eq!(listed, found_rows(&outer.join("many")));
+        assert!(listing.next().is_none(), "the end stays the end");
+        std::fs::rename(&outer, &moved).expect("closed at the end");
+        drop(listing);
+
+        let mut listing = read_dir(&moved.join("many")).unwrap().unwrap();
+        assert_eq!(listing.by_ref().take(900).count(), 900);
+        drop(listing);
+        std::fs::rename(&moved, &outer).expect("closed when given up");
+    }
+
+    /// A folder deleted while it is listed ends the list, with nothing made up or listed twice.
+    #[test]
+    fn a_folder_deleted_halfway_ends_the_list() {
+        const ITEMS: usize = 1500;
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().join("going");
+        fill(&dir, ITEMS);
+        let before: std::collections::HashSet<String> =
+            rows(&dir).into_iter().map(|row| row.0).collect();
+        assert_eq!(before.len(), ITEMS);
+
+        let mut listing = read_dir(&dir).unwrap().unwrap();
+        let mut seen: Vec<String> = listing
+            .by_ref()
+            .take(10)
+            .map(|e| e.unwrap().name.to_string())
+            .collect();
+        // Ignored: the folder itself may stay until the listing closes it.
+        let _ = std::fs::remove_dir_all(&dir);
+        seen.extend(listing.filter_map(Result::ok).map(|e| e.name.to_string()));
+        assert!(seen.len() >= 10);
+        assert!(seen.iter().all(|name| before.contains(name)));
+        let count = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), count, "no item twice");
+    }
+
+    /// What listing a folder costs against std, and that both say the same of it: the folder
+    /// `ARKE_LIST_DIR` names (`cargo nextest run --release --workspace -E
+    /// "test(folder_listing_speed)" --run-ignored all --no-capture`). Also worth running on a
+    /// OneDrive folder, an exFAT disk and a subst drive. This crate's tests count every
+    /// allocation, which costs the threads that help with a big folder the most: for real numbers
+    /// take `arke --bench list`.
+    #[test]
+    #[ignore = "benchmark: lists the folder in ARKE_LIST_DIR"]
+    #[expect(
+        clippy::print_stdout,
+        reason = "a benchmark run by hand prints its timings"
+    )]
+    fn folder_listing_speed() {
+        const ROUNDS: usize = 15;
+        let dir = PathBuf::from(std::env::var_os("ARKE_LIST_DIR").expect("ARKE_LIST_DIR"));
+        assert_eq!(rows(&dir), std_rows(&dir));
+        let median = |name: &str, list: &dyn Fn() -> Vec<Entry>| {
+            let mut took: Vec<Duration> = (0..ROUNDS)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    let listed = list();
+                    let took = started.elapsed();
+                    drop(listed);
+                    took
+                })
+                .collect();
+            took.sort_unstable();
+            println!("{name}: {:.2?}", took[ROUNDS / 2]);
+        };
+        println!("{} items", list_of(&dir).len());
+        median("arke", &|| list_of(&dir));
+        median("FindFirstFileExW", &|| {
+            find_dir(&wide(dir.join("*")), volume_of(&dir))
+                .unwrap()
+                .unwrap()
+                .collect::<io::Result<_>>()
+                .unwrap()
+        });
+        median("std", &|| {
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| Entry::from_dir_entry(&e.unwrap()))
+                .collect()
+        });
+    }
+
+    fn list_of(dir: &Path) -> Vec<Entry> {
+        read_dir(dir)
+            .unwrap()
+            .unwrap()
+            .collect::<io::Result<_>>()
+            .unwrap()
     }
 
     /// A path with a NUL in it is refused, as std refuses it, instead of listing what comes

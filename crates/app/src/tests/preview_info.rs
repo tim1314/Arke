@@ -332,6 +332,89 @@ fn a_heic_picture_previews_what_windows_makes(cx: &mut TestAppContext) {
     assert!(rows.iter().all(|(key, _)| *key != dimensions), "{rows:?}");
 }
 
+/// A JPEG XL picture previews what Windows makes of it, and shows the file's own size, which
+/// Windows' picture doesn't have: it is read from the file's header (#1657, #1661). A file whose
+/// header can't be read shows no picture, and no size that isn't its own.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_jpeg_xl_picture_previews_with_its_own_size(cx: &mut TestAppContext) {
+    let dir = r"C:\pics1661";
+    let fs = FakeFs::new();
+    // A bare codestream: a height of 30 eights (240), the ratio 4:3 for the width.
+    fs.set_content(format!(r"{dir}\good.jxl"), vec![0xFF, 0x0A, 0xFB, 0x02]);
+    fs.set_content(format!(r"{dir}\torn.jxl"), vec![0xFF, 0x0A, 0xFB]);
+    // One Windows makes no picture of, as on a PC without its extension for them.
+    fs.set_content(
+        format!(r"{dir}\broken-codec.jxl"),
+        vec![0xFF, 0x0A, 0xFB, 0x02],
+    );
+    fs.insert_dir(
+        dir,
+        vec![
+            Entry::new("broken-codec.jxl", EntryKind::File, 4, None, 0),
+            Entry::new("good.jxl", EntryKind::File, 4, None, 0),
+            Entry::new("torn.jxl", EntryKind::File, 3, None, 0),
+        ],
+    );
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "its size said without a picture", |v, cx| {
+        v.preview.read(cx).media_shown().is_some()
+    });
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Nothing)
+    )));
+    assert_eq!(
+        info_value(cx, &t!("preview.dimensions")).as_deref(),
+        Some("320 × 240")
+    );
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "previewed", |v, cx| {
+        previewed(v, cx)
+            && v.preview
+                .read(cx)
+                .shown()
+                .is_some_and(|p| p.path.ends_with("good.jxl"))
+    });
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Image {
+            width: 320,
+            height: 240,
+            ..
+        })
+    )));
+    assert!(
+        shell
+            .video_thumbs
+            .lock()
+            .contains(&PathBuf::from(r"C:\pics1661\good.jxl"))
+    );
+    assert_eq!(
+        info_value(cx, &t!("preview.dimensions")).as_deref(),
+        Some("320 × 240")
+    );
+
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "the torn file previewed", |v, cx| {
+        v.preview.read(cx).shown().is_some_and(|p| {
+            p.path.ends_with("torn.jxl") && !matches!(p.body, PreviewBody::Loading(_))
+        })
+    });
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Nothing)
+    )));
+    assert_eq!(info_value(cx, &t!("preview.dimensions")), None);
+}
+
 /// Put a video into the loading state (past the grace period) and keep the real load from
 /// replacing it.
 fn video_loading(view: &Entity<Explorer>, cx: &mut VisualTestContext) {

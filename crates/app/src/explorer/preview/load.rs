@@ -7,8 +7,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::archive::{ArchiveListing, archive_kind};
+use arke_core::archive_path::in_archive;
 use arke_core::filetype::{FileKind, file_kind, known_kind, sniffed_kind};
 use arke_core::format::format_size;
+use arke_core::site::off_disk;
 use arke_core::text::decode_text;
 use arke_core::{Entry, Fs};
 use gpui::{App, Context, Pixels, point, px};
@@ -149,6 +151,11 @@ pub(super) fn load_pdf(
                     },
                 },
             )
+        }
+        // Not the file's fault: Windows lacks its PDF component. Said so, and not logged for
+        // each file (the thumbnails note it once).
+        Err(e) if e.pdf_component_missing() => {
+            PreviewData::Unreadable(t!("preview.pdf_missing").into_owned())
         }
         Err(e) => {
             log::info!("pdf preview of {} failed: {e}", path.display());
@@ -333,9 +340,9 @@ pub(super) fn load_svg(
 
 /// A plain `.gz`: the inner name and size, and the content when it is small text. Reads the
 /// header, the last four bytes and at most `TEXT_HEAD` of content, however large the file is.
-/// Not on a server (opening would fetch the whole file).
+/// Not on a server (opening would fetch the whole file) or in an archive (it would unpack it).
 pub(super) fn load_gzip(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
-    if arke_core::remote::is_remote(path) {
+    if off_disk(path) {
         return PreviewData::Nothing;
     }
     let Ok(reader) = fs.open(path) else {
@@ -402,8 +409,8 @@ const MD_IMAGE_SIDE: u32 = 1000;
 /// The pictures of a Markdown file in `dir`: each source that [`local_image_path`] accepts, read
 /// and decoded like an image preview (same size limit and decoder, shrunk to [`MD_IMAGE_SIDE`]).
 /// A picture that is missing, too big, damaged, or not really inside `dir` (a link or junction
-/// leading out of it) is left out and shows its description. On a server nothing is read.
-/// Background thread.
+/// leading out of it) is left out and shows its description. On a server and in an archive
+/// nothing is read. Background thread.
 ///
 /// [`local_image_path`]: arke_core::markdown::local_image_path
 pub(super) fn load_markdown_images(
@@ -411,7 +418,7 @@ pub(super) fn load_markdown_images(
     dir: &Path,
     sources: &[String],
 ) -> Vec<(String, MdImage)> {
-    if arke_core::remote::is_remote(dir) {
+    if off_disk(dir) {
         return Vec::new();
     }
     let inside = std::fs::canonicalize(dir).ok();
@@ -472,14 +479,66 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
     })
 }
 
+/// A picture Arke has no decoder for (HEIC, AVIF, JPEG XL): the picture Windows' provider for it
+/// makes (#1392, #1657), at the preview's size, in the thumbnail host. With no provider there is
+/// none and the preview is empty. That picture's size isn't the file's ([`shows_pixel_size`]),
+/// but JPEG XL's own is read from its header (#1661) and given instead, so the details and the
+/// zoom are the file's; a file whose header can't be read has no size to give, and no preview.
+fn shell_picture(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+    let Some(picture) = shell.video_thumbnail(path, IMAGE_SIDE).ok().flatten() else {
+        return PreviewData::Nothing;
+    };
+    if !arke_core::filetype::is_jxl_extension(entry.extension()) {
+        return picture_data(picture);
+    }
+    let cache = crate::media::thumb_cache();
+    let meta = arke_core::photo_meta::load(cache, fs, path, entry.modified, entry.size);
+    if meta.aspect().is_none() {
+        return PreviewData::Nothing;
+    }
+    crate::media::to_render_image(picture).map_or(PreviewData::Nothing, |image| {
+        PreviewData::Image {
+            image,
+            width: meta.width,
+            height: meta.height,
+            info: None,
+        }
+    })
+}
+
+/// The size of a JPEG XL picture that has no preview, as on a PC without Windows' extension for
+/// them: the details still say it, as the Dimensions column does (#1661).
+fn unseen_size(
+    fs: &dyn Fs,
+    path: &Path,
+    entry: &Entry,
+) -> Option<arke_core::media_info::MediaDetails> {
+    if !arke_core::filetype::is_jxl_extension(entry.extension())
+        || !arke_core::filetype::can_read_photo_header(entry)
+    {
+        return None;
+    }
+    let cache = crate::media::thumb_cache();
+    let meta = arke_core::photo_meta::load(cache, fs, path, entry.modified, entry.size);
+    meta.aspect()?;
+    Some(arke_core::media_info::MediaDetails {
+        width: Some(meta.width),
+        height: Some(meta.height),
+        ..Default::default()
+    })
+}
+
 /// Whether an image preview's size is the file's own, to show as its dimensions: not for the
 /// picture that stands for a video, an audio file or a design file, nor for a drawing (SVG), which
-/// has no pixel size of its own.
+/// has no pixel size of its own, nor for one only Windows decodes, whose picture is the size of
+/// the preview (JPEG XL's is given the file's, [`shell_picture`]).
 pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
+    let ext = entry.extension();
     !matches!(known_kind(path, entry), FileKind::Video | FileKind::Audio)
-        && entry.extension() != "svg"
-        && !arke_core::filetype::is_shell_image_extension(entry.extension())
-        && arke_core::filetype::design_file(entry.extension()).is_none()
+        && ext != "svg"
+        && (!arke_core::filetype::is_shell_image_extension(ext)
+            || arke_core::filetype::is_jxl_extension(ext))
+        && arke_core::filetype::design_file(ext).is_none()
 }
 
 /// Media details already read, per file as listed (path, modified, size): moving back to a video
@@ -495,8 +554,9 @@ pub(super) const MEDIA_DETAILS_MAX: usize = 512;
 
 /// A video's or audio file's details (#574), from the shell (Windows: the property system, in the
 /// thumbnail host), cached like the pictures. `None` for other files, files that aren't here
-/// (cloud placeholders, servers) and files the system knows nothing about. Background thread.
-pub(super) fn media_details_of(
+/// (cloud placeholders, servers, archives) and files the system knows nothing about. Background
+/// thread.
+pub(in crate::explorer) fn media_details_of(
     shell: &dyn Shell,
     path: &Path,
     entry: &Entry,
@@ -505,7 +565,7 @@ pub(super) fn media_details_of(
     if !matches!(known_kind(path, entry), FileKind::Video | FileKind::Audio)
         || entry.is_cloud_placeholder()
         || entry.size == 0
-        || arke_core::remote::is_remote(path)
+        || off_disk(path)
     {
         return None;
     }
@@ -534,24 +594,41 @@ fn load_archive(
     archive: arke_core::archive::ArchiveKind,
 ) -> PreviewData {
     let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
-    let remote = arke_core::remote::is_remote(path);
-    if archive.needs_path() || entry.name.ends_with(".001") {
-        // RAR and compressed tars are read by Windows' libarchive, which opens the file (and any
-        // further volumes) itself rather than through `Fs`, and a split set (`x.7z.001`) is
-        // several files, so neither can be read from a server.
-        if remote {
-            return PreviewData::Nothing;
-        }
-        return archive_preview(arke_core::archive::list_path(
+    let remote = off_disk(path);
+    let by_path = |archive| {
+        archive_preview(arke_core::archive::list_path(
             archive,
             path,
             ARCHIVE_ITEMS,
             &decode,
-        ));
+        ))
+    };
+    if archive.needs_path() || entry.name.ends_with(".001") {
+        // RAR and compressed tars are read by Windows' libarchive, which opens the file (and any
+        // further volumes) itself rather than through `Fs`, and a split set (`x.7z.001`) is
+        // several files, so neither can be read from a server or out of another archive.
+        // `list_path` goes by the file's first bytes itself.
+        if remote {
+            return PreviewData::Nothing;
+        }
+        return by_path(archive);
     }
     let Ok(reader) = fs.open(path) else {
         return PreviewData::Nothing;
     };
+    // The bytes say what the archive is, the name only when they say nothing: peeked from the
+    // stream being opened anyway, so no other request is made.
+    let mut reader = std::io::BufReader::with_capacity(8 << 10, reader);
+    let head = std::io::BufRead::fill_buf(&mut reader).unwrap_or_default();
+    let head = &head[..head.len().min(arke_core::archive::HEAD_LEN)];
+    let archive = arke_core::archive::kind_by_head(head).unwrap_or(archive);
+    if archive.needs_path() {
+        return if remote {
+            PreviewData::Nothing
+        } else {
+            by_path(archive)
+        };
+    }
     let listing = arke_core::archive::list(archive, reader, ARCHIVE_ITEMS, &decode);
     // A zip that spans disks isn't readable from this one file: read it from the disk.
     archive_preview(match listing {
@@ -560,6 +637,63 @@ fn load_archive(
         }
         listing => listing,
     })
+}
+
+/// Largest file that is unpacked from an archive only to be looked at.
+const UNPACK_MAX: u64 = 512 << 20;
+
+/// Why a file in an archive isn't read for its preview.
+enum Refused {
+    /// Its password isn't given yet.
+    Locked,
+    TooLarge,
+    Failed(String),
+    /// Another item is previewed by now.
+    MovedOn,
+}
+
+/// Whether the preview of a file in an archive is made from a copy on the disk: by Windows, or
+/// by reading here and there in the file. Everything else is read out of the archive as it is.
+fn wants_file(kind: FileKind, entry: &Entry) -> bool {
+    if arke_core::office::office_kind(&entry.name).is_some() {
+        return false;
+    }
+    if let Some(archive) = archive_kind(&entry.name) {
+        return archive.needs_path() || entry.name.ends_with(".001");
+    }
+    entry.extension() == "gz"
+        || arke_core::filetype::design_file(entry.extension()).is_some()
+        || arke_core::filetype::can_raw_thumbnail(entry)
+        || arke_core::filetype::can_shell_image_thumbnail(entry)
+        || matches!(kind, FileKind::Pdf | FileKind::Video | FileKind::Audio)
+}
+
+/// Where the preview of `path` is read from: `path` itself, or for a file in an archive its copy
+/// in the download cache when the preview needs one ([`wants_file`]). Background thread.
+fn readable(
+    fs: &dyn Fs,
+    shell: &dyn Shell,
+    path: &Path,
+    entry: &Entry,
+    unpacking: &crate::shell::OpProgress,
+) -> Result<PathBuf, Refused> {
+    if !in_archive(path) || entry.is_dir_like() {
+        return Ok(path.to_path_buf());
+    }
+    if shell.needs_password(path) {
+        return Err(Refused::Locked);
+    }
+    if !wants_file(sniffed_kind(fs, path, entry), entry) {
+        return Ok(path.to_path_buf());
+    }
+    if entry.size > UNPACK_MAX {
+        return Err(Refused::TooLarge);
+    }
+    match shell.local_copies(&[path.to_path_buf()], false, unpacking) {
+        Ok(mut copies) => copies.pop().ok_or(Refused::MovedOn),
+        Err(error) if error.is_cancelled() => Err(Refused::MovedOn),
+        Err(error) => Err(Refused::Failed(error.to_string())),
+    }
 }
 
 /// Read and decode on a background thread.
@@ -593,27 +727,22 @@ pub(super) fn load(
     // where opening the file could fetch all of it.
     if let Some(design) = arke_core::filetype::design_file(entry.extension())
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
-        .filter(|_| !arke_core::remote::is_remote(path))
+        .filter(|_| !off_disk(path))
     {
         return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
             .map_or(PreviewData::Nothing, picture_data);
     }
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.
-    if arke_core::filetype::can_raw_thumbnail(entry) && !arke_core::remote::is_remote(path) {
+    if arke_core::filetype::can_raw_thumbnail(entry) && !off_disk(path) {
         return arke_core::thumbs::raw_photo(fs, path, IMAGE_SIDE)
             .map_or(PreviewData::Nothing, photo_data);
     }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
-        // A picture Arke has no decoder for (HEIC): the picture Windows' provider for it makes
-        // (#1392), at the preview's size, in the thumbnail host. It has no pixel size of its own to
-        // show ([`shows_pixel_size`]); with no provider there is none and the preview is empty.
-        FileKind::Image if arke_core::filetype::can_shell_image_thumbnail(entry) => shell
-            .video_thumbnail(path, IMAGE_SIDE)
-            .ok()
-            .flatten()
-            .map_or(PreviewData::Nothing, picture_data),
+        FileKind::Image if arke_core::filetype::can_shell_image_thumbnail(entry) => {
+            shell_picture(fs, shell, path, entry)
+        }
         FileKind::Image if size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE => {
             let Ok(bytes) = fs.read(path, arke_core::filetype::MAX_THUMBNAIL_SOURCE) else {
                 return PreviewData::Nothing;
@@ -658,7 +787,7 @@ pub(super) fn load(
             // file on a server or a network share is read only this far, as before: indexing
             // would read all of it over the network.
             let more = bytes.len() as u64 >= TEXT_HEAD
-                && !arke_core::remote::is_remote(path)
+                && !off_disk(path)
                 && !arke_core::fs::is_network_path(path);
             PreviewData::Text(TextHead {
                 lines: split_lines(&text, &marks),
@@ -870,6 +999,7 @@ impl PreviewPane {
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
+        let unpacking = Arc::clone(&self.previewer.unpacking);
         let svg = cx.svg_renderer();
         self.previewer.task = Some(cx.spawn(async move |this, cx| {
             if !PREVIEW_DELAY.is_zero() {
@@ -885,7 +1015,7 @@ impl PreviewPane {
                 // Search hits come without a creation time; a local stat is cheap, a server
                 // round trip isn't worth it for one row.
                 if target.created.is_none()
-                    && !arke_core::remote::is_remote(&path)
+                    && !off_disk(&path)
                     && let Some(created) = fs.stat(&path).ok().and_then(|e| e.created)
                 {
                     let _ = tx.send(AppEvent::PreviewCreated {
@@ -893,10 +1023,30 @@ impl PreviewPane {
                         created,
                     });
                 }
+                let file = match readable(&*fs, &*shell, &path, &target, &unpacking) {
+                    Ok(file) => file,
+                    Err(refused) => {
+                        let data = match refused {
+                            Refused::Locked => PreviewData::Locked,
+                            Refused::TooLarge => {
+                                let reason = t!("preview.office_too_large");
+                                PreviewData::Unreadable(reason.into_owned())
+                            }
+                            Refused::Failed(reason) => PreviewData::Unreadable(reason),
+                            Refused::MovedOn => return,
+                        };
+                        let _ = tx.send(AppEvent::Preview { generation, data });
+                        return;
+                    }
+                };
+                if file != path {
+                    let copy = file.clone();
+                    let _ = tx.send(AppEvent::PreviewUnpacked { generation, copy });
+                }
                 let data = load(
                     fs.as_ref(),
                     shell.as_ref(),
-                    &path,
+                    &file,
                     &target,
                     show_hidden,
                     sort,
@@ -909,7 +1059,14 @@ impl PreviewPane {
                     PreviewData::Markdown(doc) => doc.local_images(),
                     _ => Vec::new(),
                 };
+                let unseen = matches!(data, PreviewData::Nothing);
                 let _ = tx.send(AppEvent::Preview { generation, data });
+                if unseen && let Some(details) = unseen_size(fs.as_ref(), &path, &target) {
+                    let _ = tx.send(AppEvent::PreviewMedia {
+                        generation,
+                        details,
+                    });
+                }
                 if !pictures.is_empty()
                     && let Some(dir) = path.parent()
                 {
@@ -919,7 +1076,7 @@ impl PreviewPane {
                     }
                 }
                 // A video's or audio file's details after its picture, which shows first.
-                if let Some(details) = media_details_of(shell.as_ref(), &path, &target) {
+                if let Some(details) = media_details_of(shell.as_ref(), &file, &target) {
                     let _ = tx.send(AppEvent::PreviewMedia {
                         generation,
                         details,
@@ -927,6 +1084,27 @@ impl PreviewPane {
                 }
             });
         }));
+    }
+
+    /// The file on the disk that has the content of `path`: itself, or the copy of a file in an
+    /// archive once its preview unpacked it.
+    pub(super) fn on_disk<'a>(&'a self, path: &'a Path) -> Option<&'a Path> {
+        if !off_disk(path) {
+            return Some(path);
+        }
+        let unpacked = self.previewer.unpacked.as_ref();
+        unpacked
+            .filter(|(of, _)| of == path)
+            .map(|(_, copy)| copy.as_path())
+    }
+
+    /// The file on screen was unpacked to `copy`.
+    pub(in crate::explorer) fn unpacked(&mut self, generation: u64, copy: PathBuf) {
+        if generation == self.previewer.generation
+            && let Some(preview) = &self.preview
+        {
+            self.previewer.unpacked = Some((preview.path.clone(), copy));
+        }
     }
 
     /// Lets go of the picture kept while the next item loaded (`Previewer::leaving`), from the
@@ -947,6 +1125,10 @@ impl PreviewPane {
         self.reset_text_selection();
         // A folder's size being worked out belongs to the item that goes.
         self.previewer.stop_folder_total();
+        // And so does what is unpacked for it, when none comes after it.
+        if preview.is_none() {
+            self.previewer.stop_unpacking();
+        }
         // A picture going while the next item loads stays for Quick Look to draw meanwhile
         // (#1184), also through several items stepped past quickly; anything else shown lets it go.
         let loading = preview
@@ -1101,6 +1283,7 @@ impl PreviewPane {
                     PreviewBody::Slides(SlidesView::new(deck, thumb))
                 }
                 PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
+                PreviewData::Locked => PreviewBody::Locked,
                 PreviewData::Nothing => PreviewBody::Nothing,
             };
             cx.notify();
@@ -1186,8 +1369,9 @@ impl PreviewPane {
         cx.notify();
     }
 
-    /// The details of the video or audio file previewed, once read.
-    pub(super) fn media_shown(&self) -> Option<&arke_core::media_info::MediaDetails> {
+    /// The details of the video or audio file previewed, once read; the size of a picture that
+    /// couldn't be shown ([`unseen_size`]).
+    pub(crate) fn media_shown(&self) -> Option<&arke_core::media_info::MediaDetails> {
         self.previewer
             .media
             .as_ref()

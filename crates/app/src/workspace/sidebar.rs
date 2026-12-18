@@ -19,6 +19,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use arke_core::file_look::Look;
+use arke_core::filetype::FileKind;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, ScrollHandle, SharedString,
     Subscription, Window, div, prelude::*,
@@ -27,11 +29,11 @@ use gpui::{
 use super::pindrop;
 use super::sidebar_keys::NavRow;
 use super::{Tab, Workspace};
-use crate::assets::Icon;
+use crate::assets::{Icon, archive_look};
 use crate::explorer::drop_policy::Target as DropTarget;
-use crate::explorer::{Added, DropPlace, Explorer, TakesDrops as _};
+use crate::explorer::{Added, DropPlace, Explorer, TakesDrops as _, kind_icon};
 use crate::redraw::Stores;
-use crate::shell::{KnownFolder, PlaceKind};
+use crate::shell::{KnownFolder, Place, PlaceKind};
 use crate::text_input::TextInput;
 use crate::theme;
 
@@ -187,6 +189,8 @@ pub(super) enum SidebarAction {
     /// A file (a recent file on Home): open it, go to it in its folder, copy its path, show its
     /// properties.
     OpenFile(PathBuf),
+    /// A file that is an archive: goes to this place, the top of it.
+    OpenAsFolder(PathBuf),
     RevealFile(PathBuf),
     /// Takes a recent file off Windows' recent list and off Home at once (#696).
     RemoveRecent(PathBuf),
@@ -215,6 +219,29 @@ pub(super) enum SidebarAction {
     DiskCleanup(PathBuf),
     /// Arranging a region: a row of its menu (`workspace/arrange.rs`).
     Layout(super::arrange::LayoutAction),
+    /// Takes a part off Home, as its switch in Settings does.
+    HideHomePart(crate::settings::HomePart),
+    /// Settings, at what Home shows: where a hidden part comes back.
+    HomeSettings,
+}
+
+/// The menu of a part's heading on Home, in the words the sidebar's headings use.
+pub(super) fn home_part_menu(part: crate::settings::HomePart) -> Vec<SidebarRow> {
+    use crate::settings::HomePart;
+    use rust_i18n::t;
+    let name = match part {
+        HomePart::Favorites => t!("sidebar.favorites"),
+        HomePart::Drives => t!("home.drives"),
+        HomePart::Network => t!("home.network"),
+        HomePart::Recent => t!("home.recent"),
+    };
+    vec![
+        row(
+            t!("layout.hide_item", name = name),
+            SidebarAction::HideHomePart(part),
+        ),
+        row(t!("cmd.open_settings"), SidebarAction::HomeSettings),
+    ]
 }
 
 /// One row of a sidebar or Home menu.
@@ -292,6 +319,12 @@ pub(super) struct TabRow {
     pub(super) id: u64,
     /// Each pane's title: the page's name over it (Home, Settings...) or its folder's.
     pub(super) titles: Vec<SharedString>,
+    /// The icon of each pane that is on an archive opened as a folder, by the order of `titles`.
+    pub(super) archives: Vec<Option<Look>>,
+    /// The icon of each pane that is on a drive or a server ([`root_icon`]); `None` under a page.
+    pub(super) roots: Vec<Option<Icon>>,
+    /// Each pane's folder, whose own icon the tab shows (#1176); `None` under a page.
+    pub(super) folders: Vec<Option<PathBuf>>,
     /// The page over the active pane, whose icon the tab shows instead of a folder's.
     pub(super) page: Option<Icon>,
     pub(super) pinned: bool,
@@ -311,6 +344,20 @@ impl TabRow {
     /// Two panes side by side.
     pub(super) const fn is_split(&self) -> bool {
         self.titles.len() > 1
+    }
+
+    /// What the folder of pane `pane` is drawn as: a folder, an archive opened as one, with the
+    /// icon its file has in the list, or a drive or a server, with the sidebar's.
+    pub(super) fn folder_icon(&self, pane: usize) -> AnyElement {
+        match self.archives.get(pane).copied().flatten() {
+            Some(look) => crate::file_icons::icon(look, theme::icon()),
+            None => folder_or_root(self.root(pane)),
+        }
+    }
+
+    /// The icon of pane `pane` if it is on a drive or a server.
+    pub(super) fn root(&self, pane: usize) -> Option<Icon> {
+        self.roots.get(pane).copied().flatten()
     }
 
     /// The tab's whole name, as the drag card and the "All tabs" list give it: each side of a
@@ -460,15 +507,12 @@ pub(crate) struct Sidebar {
     /// The current folder's row is to be scrolled into view the next time it is drawn.
     pub(super) reveal: std::cell::Cell<bool>,
     /// The current folder is a favorite shown in the sidebar (a tile or a row of the list), drawn
-    /// last frame: that favorite is the selected one, not the folder's row under This PC, and
-    /// following has nothing to open for it (#424).
+    /// last frame: that favorite is the selected one, not the folder's row under This PC, which
+    /// the tree still opens to (#424, #1486).
     pub(super) fav_here: std::cell::Cell<bool>,
     /// The window's scale factor as of the last frame: what a favorite's icon is asked for at
     /// (#761). The active view's own is only set while it draws a list, which a page hides.
     pub(super) window_scale: std::cell::Cell<f32>,
-    /// Tests: how many follows were scheduled after a frame.
-    #[cfg(test)]
-    pub(super) follows_scheduled: std::cell::Cell<usize>,
     /// Index among the places of the current folder's row under This PC, while drawing it.
     pub(super) here_row: std::cell::Cell<Option<usize>>,
     /// The places were just scrolled to the current folder's row: next frame, a row of tiles cut
@@ -549,8 +593,6 @@ impl Sidebar {
             reveal: std::cell::Cell::new(false),
             fav_here: std::cell::Cell::new(false),
             window_scale: std::cell::Cell::new(1.),
-            #[cfg(test)]
-            follows_scheduled: std::cell::Cell::new(0),
             here_row: std::cell::Cell::new(None),
             snap_tiles: std::cell::Cell::new(false),
             tile_rows: std::cell::Cell::new(0),
@@ -693,11 +735,6 @@ impl Sidebar {
         self.fav_here.get()
     }
 
-    /// How many times following the folder was scheduled after a frame.
-    pub(crate) fn follows_scheduled(&self) -> usize {
-        self.follows_scheduled.get()
-    }
-
     /// How far the places scroll past what is shown.
     pub(crate) fn places_overflow(&self) -> Pixels {
         self.places_scroll.max_offset().y
@@ -801,12 +838,10 @@ pub(super) enum SidebarEvent {
 
 impl gpui::EventEmitter<SidebarEvent> for Sidebar {}
 
-/// Display name: the folder name, or the full path for a drive root (C:\).
+/// Display name: the folder name (an archive's is its file's), or the full path for a drive root
+/// (C:\).
 pub(super) fn display_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    )
+    crate::place_names::folder_name(path)
 }
 
 /// Name of a history entry: its folder's name, or the page's title.
@@ -832,6 +867,58 @@ pub(crate) const fn place_icon(kind: PlaceKind) -> Icon {
         PlaceKind::Phone => Icon::Phone,
         PlaceKind::Cloud => Icon::Cloud,
     }
+}
+
+/// The icon of `path` where it is a root, which is in no other folder: a drive, a phone or a Linux
+/// distribution as its place in the sidebar has it (`places`), and a server or one of its shares.
+/// `None` for any other folder. From the places known and the path's text alone: it is asked while
+/// drawing, and touches neither the disk nor the network.
+pub(crate) fn root_icon(path: &Path, places: &[Place]) -> Option<Icon> {
+    // Only roots are compared, so this stays a look at a few bytes for each place.
+    let listed = places.iter().find(|place| {
+        matches!(
+            place.kind,
+            PlaceKind::Drive { .. } | PlaceKind::Wsl | PlaceKind::Phone
+        ) && bare_text(&place.path).eq_ignore_ascii_case(bare_text(path))
+    });
+    if let Some(place) = listed {
+        return Some(place_icon(place.kind));
+    }
+    if let Some(url) = arke_core::remote::RemoteUrl::from_path(path) {
+        // A phone that was just unplugged is still one.
+        let icon = if url.scheme.is_mtp() {
+            Icon::Phone
+        } else {
+            Icon::NetDrive
+        };
+        return url.is_root().then_some(icon);
+    }
+    let share = arke_core::net::is_share_root(path);
+    if arke_core::net::is_wsl(path) {
+        return share.then_some(Icon::Terminal);
+    }
+    if share || arke_core::net::bare_server(path).is_some() {
+        return Some(Icon::NetDrive);
+    }
+    // A drive that isn't listed, such as a stick that was just taken out.
+    (path.has_root() && path.parent().is_none()).then_some(Icon::Drive)
+}
+
+/// The icon of a folder known to be the root `root` draws ([`root_icon`]), or an ordinary one.
+pub(super) fn folder_or_root(root: Option<Icon>) -> AnyElement {
+    match root {
+        Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+        None => kind_icon(FileKind::Folder, theme::icon()),
+    }
+}
+
+/// `path`'s text without separators at its end (`C:\` and `C:` are one drive).
+fn bare_text(path: &Path) -> &[u8] {
+    let mut text = path.as_os_str().as_encoded_bytes();
+    while let [rest @ .., b'\\' | b'/'] = text {
+        text = rest;
+    }
+    text
 }
 
 pub(super) const fn known_icon(kf: KnownFolder) -> Icon {
@@ -918,7 +1005,7 @@ impl Workspace {
                     .view
                     .read(cx)
                     .display_path()
-                    .map(|path| path.display().to_string()),
+                    .map(arke_core::path::shown_text),
             })
             .collect();
         (!lines.is_empty()).then(|| {
@@ -940,6 +1027,7 @@ impl Workspace {
     /// the active pane, the tabs. The sidebar redraws only when it changed.
     pub(super) fn sidebar_props(&self, cx: &mut App) -> SidebarProps {
         let mut rows = Vec::with_capacity(self.tabs.len());
+        let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
         for (ix, tab) in self.tabs.iter().enumerate() {
             // Tabs showing Home, Settings or the Recycle Bin use that page's name and icon.
             let pages = self.pane_pages(tab);
@@ -968,6 +1056,30 @@ impl Workspace {
                     .and_then(Option::as_ref)
                     .map(|&(_, icon)| icon),
                 tip: Self::tip_of(tab, &pages, cx),
+                archives: tab
+                    .panes
+                    .iter()
+                    .map(|p| p.view.read(cx).display_path().and_then(archive_look))
+                    .collect(),
+                roots: tab
+                    .panes
+                    .iter()
+                    .zip(&pages)
+                    .map(|(p, page)| {
+                        let folder = p.view.read(cx).display_path();
+                        let folder = folder.filter(|_| page.is_none());
+                        folder.and_then(|path| root_icon(path, &places))
+                    })
+                    .collect(),
+                folders: tab
+                    .panes
+                    .iter()
+                    .zip(&pages)
+                    .map(|(p, page)| {
+                        let folder = p.view.read(cx).display_path();
+                        folder.filter(|_| page.is_none()).map(Path::to_path_buf)
+                    })
+                    .collect(),
                 titles,
                 pinned: tab.pinned,
                 active_pane: tab.active_pane,
@@ -1169,6 +1281,9 @@ mod tab_row_tests {
                 .iter()
                 .map(|t| SharedString::from((*t).to_owned()))
                 .collect(),
+            archives: Vec::new(),
+            roots: Vec::new(),
+            folders: Vec::new(),
             page: None,
             pinned,
             active_pane: 0,
@@ -1176,6 +1291,57 @@ mod tab_row_tests {
             flash: None,
             drop_folder: None,
             view: gpui::WeakEntity::new_invalid(),
+        }
+    }
+
+    /// A drive, a share, a server, a phone and a Linux distribution have their place's icon
+    /// wherever a folder is shown by its path (a tab, a history menu), however the path is
+    /// written; a folder in them doesn't.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_root_has_the_icon_of_its_place() {
+        let drive = |remote| PlaceKind::Drive {
+            remote,
+            space: None,
+        };
+        let places: Vec<Place> = [
+            (r"C:\", drive(false)),
+            (r"R:\", drive(true)),
+            (r"C:\Users\me\Cloud", PlaceKind::Cloud),
+            (r"\\wsl.localhost\Ubuntu", PlaceKind::Wsl),
+            ("mtp://phone1", PlaceKind::Phone),
+        ]
+        .into_iter()
+        .map(|(path, kind)| Place {
+            label: String::new(),
+            path: path.into(),
+            kind,
+        })
+        .collect();
+        for (path, icon) in [
+            (r"C:\", Some(Icon::Drive)),
+            (r"c:\", Some(Icon::Drive)),
+            (r"R:\", Some(Icon::NetDrive)),
+            // Taken out since: it was a drive all the same.
+            (r"E:\", Some(Icon::Drive)),
+            (r"C:\Users", None),
+            (r"R:\media", None),
+            (r"C:\Users\me\Cloud", None),
+            (r"\\nas", Some(Icon::NetDrive)),
+            (r"\\nas\media", Some(Icon::NetDrive)),
+            (r"\\nas\media\", Some(Icon::NetDrive)),
+            (r"\\nas\media\films", None),
+            (r"\\wsl.localhost\Ubuntu\", Some(Icon::Terminal)),
+            (r"\\wsl.localhost\Ubuntu\home", None),
+            ("mtp://phone1", Some(Icon::Phone)),
+            ("mtp://phone1/Internal storage", None),
+            ("mtp://phone2/", Some(Icon::Phone)),
+            ("ftp://nas/", Some(Icon::NetDrive)),
+            ("sftp://me@nas/", Some(Icon::NetDrive)),
+            ("sftp://me@nas/srv", None),
+            ("https://nas/", Some(Icon::NetDrive)),
+        ] {
+            assert_eq!(root_icon(Path::new(path), &places), icon, "{path}");
         }
     }
 

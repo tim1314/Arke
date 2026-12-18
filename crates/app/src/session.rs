@@ -4,17 +4,43 @@
 //! The session is what was open when Arke last quit. Closing one of several windows drops it from
 //! the session; the last window closing keeps it, and Quit in the notification area or Windows
 //! shutting down closes no window one by one, so every window open then stays.
+//!
+//! The windows are kept the one used last first, which is how they come back stacked, each with
+//! its place in the taskbar, the order they opened in, which is how they come back opened (#1730).
 
 use gpui::{AnyWindowHandle, App, Global, WindowId};
 
 use crate::settings::{Session, SessionWindow, SettingsStore, WindowPlace};
 use crate::workspace::{LastActiveWindow, Workspace};
 
+/// An open window's part of the session.
+#[derive(Clone, PartialEq)]
+struct Open {
+    id: WindowId,
+    /// The order it opened in ([`number_window`]).
+    number: u64,
+    saved: SessionWindow,
+}
+
 /// The open windows' part of the session, the window used last first.
 #[derive(Default)]
-struct OpenWindows(Vec<(WindowId, SessionWindow)>);
+struct OpenWindows(Vec<Open>);
 
 impl Global for OpenWindows {}
+
+/// The number the last window that opened got.
+#[derive(Default)]
+struct Opened(u64);
+
+impl Global for Opened {}
+
+/// A number for a window that is opening, higher than any before it: the order the windows opened
+/// in, which is the order of their buttons in the taskbar.
+pub(crate) fn number_window(cx: &mut App) -> u64 {
+    let opened = cx.default_global::<Opened>();
+    opened.0 += 1;
+    opened.0
+}
 
 /// Starts following windows closing, once per app, with the first window saved.
 fn init(cx: &mut App) {
@@ -26,18 +52,31 @@ fn init(cx: &mut App) {
 }
 
 /// A window's tabs changed, or are saved for the first time: a window new to the session is the
-/// one used last. `place` is where a new one is.
+/// one used last. `number` is the window's from [`number_window`], `place` where a new one is.
 pub(crate) fn save_tabs(
     window: WindowId,
+    number: u64,
     session: Session,
     place: Option<WindowPlace>,
     cx: &mut App,
 ) {
     change(cx, |open| {
-        if let Some((_, saved)) = open.iter_mut().find(|(id, _)| *id == window) {
-            saved.session = session;
+        if let Some(saved) = open.iter_mut().find(|w| w.id == window) {
+            saved.saved.session = session;
         } else {
-            open.insert(0, (window, SessionWindow { session, place }));
+            let saved = SessionWindow {
+                session,
+                place,
+                taskbar: None,
+            };
+            open.insert(
+                0,
+                Open {
+                    id: window,
+                    number,
+                    saved,
+                },
+            );
         }
     });
 }
@@ -45,8 +84,8 @@ pub(crate) fn save_tabs(
 /// A window moved or was resized.
 pub(crate) fn save_place(window: WindowId, place: WindowPlace, cx: &mut App) {
     change(cx, |open| {
-        if let Some((_, saved)) = open.iter_mut().find(|(id, _)| *id == window) {
-            saved.place = Some(place);
+        if let Some(saved) = open.iter_mut().find(|w| w.id == window) {
+            saved.saved.place = Some(place);
         }
     });
 }
@@ -57,12 +96,26 @@ pub(crate) fn activated(handle: AnyWindowHandle, cx: &mut App) {
     cx.set_global(LastActiveWindow(Some(handle)));
     let window = handle.window_id();
     change(cx, |open| {
-        if let Some(ix) = open.iter().position(|(id, _)| *id == window)
+        if let Some(ix) = open.iter().position(|w| w.id == window)
             && ix > 0
         {
             let entry = open.remove(ix);
             open.insert(0, entry);
         }
+    });
+}
+
+/// The last session's windows came back, `front_to_back` as they were stacked: they were used last
+/// in that order, whatever order they opened and saved themselves in. Any other keeps its order
+/// after them.
+pub(crate) fn restored(front_to_back: &[AnyWindowHandle], cx: &mut App) {
+    change(cx, |open| {
+        open.sort_by_key(|w| {
+            front_to_back
+                .iter()
+                .position(|h| h.window_id() == w.id)
+                .unwrap_or(usize::MAX)
+        });
     });
 }
 
@@ -80,7 +133,7 @@ fn closed(cx: &mut App, window: WindowId) {
         .iter()
         .any(|w| w.downcast::<Workspace>().is_some());
     if others {
-        change(cx, |open| open.retain(|(id, _)| *id != window));
+        change(cx, |open| open.retain(|w| w.id != window));
     } else {
         // The last window: the saved session keeps it. The next window to save starts the session
         // anew, so this one isn't saved beside it.
@@ -88,8 +141,24 @@ fn closed(cx: &mut App, window: WindowId) {
     }
 }
 
+/// The open windows as the session keeps them: the one used last first, each with its place in
+/// the taskbar.
+fn in_session(open: &[Open]) -> Vec<SessionWindow> {
+    let mut numbers: Vec<u64> = open.iter().map(|w| w.number).collect();
+    numbers.sort_unstable();
+    open.iter()
+        .map(|w| SessionWindow {
+            taskbar: numbers
+                .binary_search(&w.number)
+                .ok()
+                .and_then(|ix| u32::try_from(ix).ok()),
+            ..w.saved.clone()
+        })
+        .collect()
+}
+
 /// Applies `f` to the open windows and writes the session if that changed anything.
-fn change(cx: &mut App, f: impl FnOnce(&mut Vec<(WindowId, SessionWindow)>)) {
+fn change(cx: &mut App, f: impl FnOnce(&mut Vec<Open>)) {
     init(cx);
     let open = &mut cx.global_mut::<OpenWindows>().0;
     let before = open.clone();
@@ -97,7 +166,7 @@ fn change(cx: &mut App, f: impl FnOnce(&mut Vec<(WindowId, SessionWindow)>)) {
     if *open == before || open.is_empty() {
         return;
     }
-    let windows: Vec<SessionWindow> = open.iter().map(|(_, w)| w.clone()).collect();
+    let windows = in_session(open);
     SettingsStore::global(cx).update(cx, |store, cx| {
         store.update(
             |st| {

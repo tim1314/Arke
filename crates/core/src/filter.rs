@@ -1,4 +1,6 @@
-//! Live filter for the current folder: nucleo fuzzy match on names, keeping the sort order.
+//! Live filter for the current folder, keeping the sort order: the names that have the text as
+//! typed, and those that only have its letters in order (nucleo's fuzzy match) when asked for or
+//! when there are no others ([`filter_by_query`]).
 //!
 //! Same syntax as fzf / Helix: space-separated terms (all must match), `'exact`, `^prefix`,
 //! `suffix$`, `!exclude`. Case is ignored, whatever the term has: "Heronite" finds `heronite#2.0.0.zip`. Chinese names
@@ -11,7 +13,7 @@ use nucleo::Utf32Str;
 use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 
 use crate::entry::Entry;
-use crate::index_query::Query;
+use crate::index_query::{Query, exact_text, fuzzy_text, has_similar};
 
 /// Matching entries in input order. `None` for a blank query, meaning "no filter".
 pub fn filter_entries(entries: &[Entry], query: &str) -> Option<Vec<Entry>> {
@@ -36,30 +38,85 @@ fn name_matches(pattern: &Pattern, name: &str, matcher: &mut Matcher, buf: &mut 
     crate::pinyin::name_score(pattern, name, matcher, buf).is_some()
 }
 
+/// Whether `name` has the letters of every term of `pattern` in order, as typed or by its pinyin:
+/// what [`name_matches`] says, sooner. nucleo's greedy walk finds them in one pass over the name
+/// and leaves out the search for the best score, which a list that keeps its own order has no use
+/// for.
+fn has_letters(pattern: &Pattern, name: &str, matcher: &mut Matcher, buf: &mut Vec<char>) -> bool {
+    let mut has = |text: &str| {
+        let text = Utf32Str::new(text, buf);
+        pattern.atoms.iter().all(|atom| {
+            let letters = atom.needle_text();
+            if atom.kind != AtomKind::Fuzzy || atom.negative || !letters.is_ascii() {
+                return atom.score(text, matcher).is_some();
+            }
+            // What the atom sets for itself when it is scored.
+            matcher.config.ignore_case = true;
+            matcher.config.normalize = true;
+            matcher.fuzzy_match_greedy(text, letters).is_some()
+        })
+    };
+    has(name) || crate::pinyin::spellings(name).iter().any(|text| has(text))
+}
+
+/// The entries [`filter_by_query`] found: those with the text as typed, then the similar ones,
+/// both in input order.
+#[derive(Clone, Debug, Default)]
+pub struct NameHits {
+    /// All of them.
+    pub entries: Vec<Entry>,
+    /// How many of them, the last, only have the text's letters in order.
+    pub similar: usize,
+}
+
 /// Like [`filter_entries`], but with the search box syntax ([`Query`]): filters (`ext:`, `size:`,
-/// `dm:`, `type:`...) narrow the list first, then the name text matches fuzzily. Content search is
-/// not done here (it reads files; see [`crate::content`]), but folders drop out when it is on.
-/// `None` when the query is empty, meaning "no filter".
-pub fn filter_by_query(entries: &[Entry], query: &Query) -> Option<Vec<Entry>> {
+/// `dm:`, `type:`...) narrow the list first, then the names that have the name text as typed are
+/// found ([`exact_text`]), as a search of the subfolders finds them. The names that only have its
+/// letters in order follow when `similar` asks for them, or when no name has it as typed. Content
+/// search is not done here (it reads files; see [`crate::content`]), but folders drop out when it
+/// is on. `None` when the query is empty, meaning "no filter".
+pub fn filter_by_query(entries: &[Entry], query: &Query, similar: bool) -> Option<NameHits> {
     if query.is_empty() && query.content.is_none() {
         return None;
     }
-    let pattern = (!query.text.trim().is_empty())
-        .then(|| Pattern::parse(&query.text, CaseMatching::Ignore, Normalization::Smart));
+    let accepted = entries.iter().filter(|e| entry_accepted(query, e));
+    if query.text.trim().is_empty() {
+        return Some(NameHits {
+            entries: accepted.cloned().collect(),
+            similar: 0,
+        });
+    }
+    let parse = |text: &str| Pattern::parse(text, CaseMatching::Ignore, Normalization::Smart);
+    let exact = parse(&exact_text(&query.text));
+    let fuzzy = has_similar(&query.text).then(|| parse(&fuzzy_text(&query.text)));
     let mut matcher = Matcher::default();
     let mut buf = Vec::new();
-    Some(
-        entries
-            .iter()
-            .filter(|e| entry_accepted(query, e))
-            .filter(|e| {
-                pattern
-                    .as_ref()
-                    .is_none_or(|p| name_matches(p, e.shown_name(), &mut matcher, &mut buf))
-            })
-            .cloned()
-            .collect(),
-    )
+    let mut found: Vec<Entry> = Vec::new();
+    let mut others: Vec<&Entry> = Vec::new();
+    for entry in accepted {
+        let name = entry.shown_name();
+        // Similar names only matter while none was found as typed, unless they are asked for. A
+        // name that has the text as typed has its letters in order too, so one that hasn't is out
+        // after a single look, whichever of the two is wanted.
+        let letters = fuzzy.as_ref().filter(|_| similar || found.is_empty());
+        if letters.is_some_and(|fuzzy| !has_letters(fuzzy, name, &mut matcher, &mut buf)) {
+            continue;
+        }
+        if name_matches(&exact, name, &mut matcher, &mut buf) {
+            found.push(entry.clone());
+        } else if letters.is_some() {
+            others.push(entry);
+        }
+    }
+    if !(similar || found.is_empty()) {
+        others.clear();
+    }
+    let count = others.len();
+    found.extend(others.into_iter().cloned());
+    Some(NameHits {
+        entries: found,
+        similar: count,
+    })
 }
 
 /// Whether an entry passes the query's filters (not the name text).
@@ -264,6 +321,102 @@ mod tests {
         list.iter().map(|e| &*e.name).collect()
     }
 
+    /// What the box lists for `query` before similar results are opened.
+    fn filter_by_query(entries: &[Entry], query: &Query) -> Option<Vec<Entry>> {
+        super::filter_by_query(entries, query, false).map(|hits| hits.entries)
+    }
+
+    /// The names with the text as typed come first, the similar ones only when asked for or when
+    /// there is nothing else; each part keeps the folder's order, whatever comes first in it.
+    #[test]
+    fn similar_names_follow_the_ones_as_typed() {
+        let list: Vec<Entry> = [
+            "a-4-8-0.txt",
+            "The Show 480P.mkv",
+            "x4x8x0.txt",
+            "old 480.avi",
+            "zebra.txt",
+        ]
+        .iter()
+        .map(|n| Entry::new(*n, EntryKind::File, 0, None, 0))
+        .collect();
+        let run = |text: &str, similar: bool| {
+            let query = Query::parse(text, crate::index_query::Clock::default());
+            let hits = super::filter_by_query(&list, &query, similar).unwrap();
+            let names: Vec<String> = hits.entries.iter().map(|e| e.name.to_string()).collect();
+            (names, hits.similar)
+        };
+        let owned = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let exact = ["The Show 480P.mkv", "old 480.avi"];
+        assert_eq!(run("480", false), (owned(&exact), 0));
+        assert_eq!(
+            run("480", true),
+            (
+                owned(&[
+                    "The Show 480P.mkv",
+                    "old 480.avi",
+                    "a-4-8-0.txt",
+                    "x4x8x0.txt"
+                ]),
+                2
+            )
+        );
+        // None as typed: the similar ones without asking, and none for a text that has none.
+        assert_eq!(run("shw480", false), (owned(&["The Show 480P.mkv"]), 1));
+        assert_eq!(run("'shw480", true), (Vec::new(), 0));
+        assert_eq!(run("ext:avi", true), (owned(&["old 480.avi"]), 0));
+        assert_eq!(run("480 ext:txt", false).1, 2);
+    }
+
+    /// Asked in one pass, the letters are found in the same names the fuzzy match finds them in.
+    #[test]
+    fn the_letters_are_found_where_the_fuzzy_match_finds_them() {
+        let names = [
+            "Report final.txt",
+            "r_e_p_o_r_t",
+            "résumé.pdf",
+            "RESUME",
+            "报告 2026.docx",
+            "ＲＥＰＯＲＴ.txt",
+            "4_🌷_x.png",
+            "e\u{301}te\u{301}.png",
+            "rep",
+            "",
+        ];
+        let texts = [
+            "rep",
+            "rpt",
+            "report",
+            "resume",
+            "résumé",
+            "bg26",
+            "baogao",
+            "报告",
+            "x.png",
+            "ete",
+            "ｒｅｐ",
+            "^rep",
+            "txt$",
+            "rep !fin",
+            "fin rep",
+        ];
+        for text in texts {
+            let pattern = Pattern::parse(
+                &fuzzy_text(text),
+                CaseMatching::Ignore,
+                Normalization::Smart,
+            );
+            let (mut matcher, mut buf) = (Matcher::default(), Vec::new());
+            for name in names {
+                assert_eq!(
+                    has_letters(&pattern, name, &mut matcher, &mut buf),
+                    name_matches(&pattern, name, &mut matcher, &mut buf),
+                    "{text} in {name}"
+                );
+            }
+        }
+    }
+
     /// A folder named by its desktop.ini is found by the name shown, not the one on disk (#370).
     #[test]
     fn a_shown_name_is_what_the_filter_matches() {
@@ -431,6 +584,68 @@ mod tests {
             names(&filter_by_query(&list, &q("TRIP size:>1mb")).unwrap()),
             ["trip.jpg"]
         );
+    }
+
+    /// What a key typed in the box costs in a folder of 100,000 items, query by query (`cargo
+    /// nextest run --release --workspace -E "test(folder_filter_speed)" --run-ignored all
+    /// --no-capture`).
+    #[test]
+    #[ignore = "benchmark; run manually"]
+    #[expect(
+        clippy::print_stdout,
+        reason = "a benchmark run by hand prints its timings"
+    )]
+    fn folder_filter_speed() {
+        let list: Vec<Entry> = (0..100_000u32)
+            .map(|i| {
+                let n = i.wrapping_mul(2_654_435_761) % 1_000_000;
+                let name = match i % 5 {
+                    0 => format!("Report {n} final.txt"),
+                    1 => format!("img_{n:06}.JPG"),
+                    2 => format!("notes-{n}.md"),
+                    3 => format!("報告 {n}.docx"),
+                    _ => format!("Data{n}"),
+                };
+                Entry::new(name, EntryKind::File, 0, None, 0)
+            })
+            .collect();
+        // Many names as typed, few, only similar ones (`rprt`), none, and two words.
+        for text in [
+            "report", "img_04", "jpg", "rprt", "ntsmd", "zzz", "rp", "baogao", "報告", "final 12",
+        ] {
+            let query = Query::parse(text, crate::index_query::Clock::default());
+            let mut found = 0;
+            let mut took: Vec<std::time::Duration> = (0..15)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    let hits = filter_by_query(&list, &query);
+                    let took = started.elapsed();
+                    found = hits.map_or(0, |hits| hits.len());
+                    took
+                })
+                .collect();
+            took.sort_unstable();
+            println!("{text}: {:.2?}, {found} names", took[took.len() / 2]);
+        }
+    }
+
+    /// Text that starts with digits is found as typed like any other: whatever the case of the
+    /// letters after them, and at the very end of a name (#1364). As the exact searches match it.
+    #[test]
+    fn digits_before_letters_match_in_any_case() {
+        let found = |text: &str, name: &str| {
+            let pattern = Pattern::parse(
+                &crate::index_query::exact_text(text),
+                CaseMatching::Ignore,
+                Normalization::Smart,
+            );
+            name_matches(&pattern, name, &mut Matcher::default(), &mut Vec::new())
+        };
+        assert!(found("1080p", "Film 1080p.mkv"), "the same case");
+        assert!(found("1080p", "Film 1080P.mkv"), "a capital in the name");
+        assert!(found("480p", "Show 480p"), "the end of the name");
+        assert!(found("11a", "1-111a.txt"), "the digits start one later");
+        assert!(!found("1080p", "Film 1080.p.mkv"));
     }
 
     /// A Scoop cache file is found by the product's name as typed, capitals and all.

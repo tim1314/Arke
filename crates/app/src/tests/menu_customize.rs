@@ -1,11 +1,10 @@
 //! GPUI tests for the context menu as customized in Settings › Context menu: the shorter New
-//! entries (#190), the order dragged to (#263) and whole Windows submenus pinned to the main
-//! menu (#88).
+//! entries (#190), the layout arranged on the menu order's page (#263, #1431, #823) and whole
+//! Windows submenus pinned to the main menu (#88).
 
 use gpui::{Bounds, Modifiers, MouseButton, Pixels, point, px, size};
 
 use super::*;
-use crate::menu_order::{DEFAULT, moved};
 use crate::settings::{Settings, SettingsStore};
 use crate::shell::ShellMenuEntry;
 
@@ -43,13 +42,25 @@ fn drag(cx: &mut VisualTestContext, from: Bounds<Pixels>, to: Bounds<Pixels>) {
     refresh(cx);
 }
 
-/// `DEFAULT` with `key` moved to the top, as stored.
-fn first(key: &str) -> Vec<String> {
-    let at = DEFAULT.iter().position(|k| *k == key).unwrap();
-    moved(&DEFAULT, at, 0)
-        .into_iter()
+/// Where entry `key` is in the layout `s` has: what decides where its rows are drawn.
+fn place_of(s: &Settings, key: &str) -> usize {
+    crate::menu_layout::resolve(&s.menu_layout, &s.menu_pinned)
+        .iter()
+        .position(|t| t.key() == Some(key))
+        .unwrap_or_else(|| panic!("{key} in the layout"))
+}
+
+/// The built-in layout with entry `key` moved to the top, into Open's group, as stored.
+fn layout_first(key: &str) -> Vec<String> {
+    let mut layout: Vec<String> = crate::menu_layout::DEFAULT
+        .iter()
+        .copied()
+        .filter(|t| *t != key)
         .map(ToString::to_string)
-        .collect()
+        .collect();
+    let open = layout.iter().position(|t| t == "open").unwrap();
+    layout.insert(open, key.to_owned());
+    layout
 }
 
 /// Highlights the row labelled `label` in the level the keys move in, as the keyboard does.
@@ -147,120 +158,292 @@ fn turning_view_off_takes_sort_by_off_too(cx: &mut TestAppContext) {
     assert!(!labels.contains(&sort), "{labels:?}");
 }
 
-/// Settings › Context menu: a row dragged onto another takes its place, the list and the
-/// preview follow at once, and only a changed order is stored. Reset puts it back (#263).
-#[gpui::test]
-fn menu_entries_reorder_by_drag_in_settings(cx: &mut TestAppContext) {
+/// Settings › Context menu › "Edit…": the menu order's page, with a screen reader connected.
+fn menu_order_page(cx: &mut TestAppContext) -> &mut VisualTestContext {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.simulate_resize(size(px(1400.), px(3000.)));
+    screen::connect(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.context_menu"));
     refresh(cx);
-    let above = |cx: &mut VisualTestContext, what: &str, a: &str, b: &str| {
-        drawn(cx, &format!("{what} {a}")).top() < drawn(cx, &format!("{what} {b}")).top()
-    };
-    assert!(above(cx, "menu-row", "open", "properties"));
-    assert!(above(cx, "menu-preview", "open", "properties"));
-    // The preview shows the menu opened down from the pointer: the icon row on top (#671).
-    assert!(above(cx, "menu-preview", "actions", "open"));
+    let edit = drawn(cx, "menu-order-edit");
+    cx.simulate_click(edit.center(), Modifiers::none());
+    refresh(cx);
+    cx
+}
 
-    // Properties dragged up onto Open.
-    let (from, to) = (drawn(cx, "menu-row properties"), drawn(cx, "menu-row open"));
-    drag(cx, from, to);
-    assert_eq!(settings(cx).menu_order, first("properties"));
-    assert!(above(cx, "menu-row", "properties", "open"));
-    assert!(above(cx, "menu-preview", "properties", "open"));
+/// "Edit…" opens the page that shows a file's menu as a right click does, the icon row on top;
+/// Esc goes back to the Context menu page (#1431).
+#[gpui::test]
+fn the_menu_order_page_opens_and_goes_back(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let open = drawn(cx, "menu-editor entry open");
+    let properties = drawn(cx, "menu-editor entry properties");
+    assert!(open.top() < properties.top());
     assert!(
-        above(cx, "menu-preview", "open", "new_tab"),
-        "the rest stay"
+        drawn(cx, "menu-editor icon 0").top() < open.top(),
+        "the icon row on top"
     );
+    assert!(cx.debug_bounds("menu-editor-hidden").is_some());
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(cx.debug_bounds("menu-editor-menu").is_none());
+    assert!(
+        cx.debug_bounds("menu-order-edit").is_some(),
+        "back on Context menu"
+    );
+}
 
-    // Dragged back down onto the row it came after: the built-in order again, so nothing is
-    // stored.
+/// A row let go on the upper half of another goes right before it in the one order; one let go
+/// on the box is turned off, and dragged back it shows again where it was put; what can't be
+/// turned off isn't taken (#1431).
+#[gpui::test]
+fn rows_are_dragged_to_their_place_and_into_the_box(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
     let (from, to) = (
-        drawn(cx, "menu-row properties"),
-        drawn(cx, "menu-row reveal"),
+        drawn(cx, "menu-editor entry properties"),
+        drawn(cx, "menu-editor entry open"),
     );
     drag(cx, from, to);
-    assert!(settings(cx).menu_order.is_empty());
+    let st = settings(cx);
+    assert!(place_of(&st, "properties") < place_of(&st, "open"));
+    assert!(st.menu_hidden.is_empty());
+    assert!(
+        drawn(cx, "menu-editor entry properties").top() < drawn(cx, "menu-editor entry open").top()
+    );
 
-    // Pinned Windows commands are reordered among themselves the same way.
-    change(cx, |st| {
-        st.menu_pinned = vec!["Send to › Desktop".into(), "Compress with 7-Zip".into()];
-    });
-    refresh(cx);
     let (from, to) = (
-        drawn(cx, "menu-pinned Compress with 7-Zip"),
-        drawn(cx, "menu-pinned Send to › Desktop"),
+        drawn(cx, "menu-editor entry shelf"),
+        drawn(cx, "menu-editor-hidden"),
     );
     drag(cx, from, to);
-    assert_eq!(
-        settings(cx).menu_pinned,
-        ["Compress with 7-Zip", "Send to › Desktop"]
+    assert_eq!(settings(cx).menu_hidden, ["shelf"]);
+    assert!(cx.debug_bounds("menu-editor entry shelf").is_none());
+    let (from, to) = (
+        drawn(cx, "menu-editor hidden shelf"),
+        drawn(cx, "menu-editor entry open"),
     );
-    assert!(settings(cx).menu_order.is_empty(), "the entries stay put");
+    drag(cx, from, to);
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert!(cx.debug_bounds("menu-editor entry shelf").is_some());
 
-    // Reset brings back the order and the entries turned off.
-    change(cx, |st| {
-        st.menu_order = first("more_options");
-        st.menu_hidden = vec!["shelf".into()];
-    });
+    let (from, to) = (
+        drawn(cx, "menu-editor entry open"),
+        drawn(cx, "menu-editor-hidden"),
+    );
+    drag(cx, from, to);
+    assert!(settings(cx).menu_hidden.is_empty(), "Open stays");
+}
+
+/// Another program's item goes into the box like Arke's rows, from the mouse and with Delete, and
+/// is dragged back among the others; a row that is always shown says so while it is over the box.
+/// The line where a row lands is only there while the pointer is over the menu (#1431).
+#[gpui::test]
+fn the_box_takes_other_programs_items_and_says_what_it_does_not(cx: &mut TestAppContext) {
+    use crate::menu_rows::{Place, Row, remember};
+    let item = |text: &str| {
+        Place::Row(Row {
+            text: text.to_owned(),
+            submenu: false,
+            enabled: true,
+            access: None,
+            icon: None,
+            apart: false,
+        })
+    };
+    remember(".txt", None, vec![item("Print"), item("Sign it")], true);
+    let cx = menu_order_page(cx);
+    change(cx, |st| st.expand_more_options = true);
     refresh(cx);
-    assert!(above(cx, "menu-preview", "more_options", "open"));
-    let reset = drawn(cx, "menu-pref-reset");
-    cx.simulate_click(reset.center(), Modifiers::none());
+    let (from, to) = (
+        drawn(cx, "menu-editor item Print"),
+        drawn(cx, "menu-editor-hidden"),
+    );
+    drag(cx, from, to);
+    assert_eq!(settings(cx).menu_hidden, ["item:Print"]);
+    assert!(cx.debug_bounds("menu-editor item Print").is_none());
+    let (from, to) = (
+        drawn(cx, "menu-editor hidden item:Print"),
+        drawn(cx, "menu-editor entry open"),
+    );
+    drag(cx, from, to);
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert!(settings(cx).menu_pinned.is_empty(), "not pinned there");
+    on_row(cx, "menu-editor item Print");
+    cx.simulate_keystrokes("delete");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_hidden, ["item:Print"]);
+
+    // Open, held: over another row, over the box, over nothing, and over the row again.
+    let open = drawn(cx, "menu-editor entry open");
+    let row = drawn(cx, "menu-editor entry shelf").center();
+    let hidden = drawn(cx, "menu-editor-hidden");
+    let nothing = point(hidden.right() + px(60.), hidden.bottom() + px(60.));
+    cx.simulate_mouse_down(open.center(), MouseButton::Left, Modifiers::none());
+    let start = open.center() + point(px(8.), px(-2.));
+    for (at, line, refused) in [
+        (start, true, false),
+        (row, true, false),
+        (hidden.center(), false, true),
+        (nothing, false, false),
+        (row, true, false),
+    ] {
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        // The move that starts the drag is told to no row yet.
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        refresh(cx);
+        let shown = cx.debug_bounds("menu-editor-drop-line").is_some();
+        assert_eq!(shown, line, "the line at {at:?}");
+        let shown = cx.debug_bounds("menu-editor-refused").is_some();
+        assert_eq!(shown, refused, "the box's answer at {at:?}");
+    }
+    cx.simulate_mouse_move(nothing, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(nothing, MouseButton::Left, Modifiers::none());
+    refresh(cx);
+    assert!(settings(cx).menu_layout.is_empty(), "let go over nothing");
+}
+
+/// The rows of one entry ("Open" and "Open as folder", "Extract to" and "Extract here") move as one:
+/// the keyboard is on the first of them, and a screen reader is told that one only (#1431).
+#[gpui::test]
+fn rows_that_move_as_one_have_the_keyboard_once(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    on_row(cx, "menu-editor entry open");
+    assert_eq!(reads(cx).as_deref(), Some(&*t!("menu.open")));
+    on_row(cx, "menu-editor entry extract");
+    assert!(reads(cx).is_some());
+    cx.simulate_keystrokes("delete");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_hidden, ["extract"]);
+    on_row(cx, "menu-editor hidden extract");
+    cx.simulate_keystrokes("delete");
+    refresh(cx);
+    assert!(settings(cx).menu_hidden.is_empty(), "shown again");
+    assert!(cx.debug_bounds("menu-editor entry extract").is_some());
+    assert!(settings(cx).menu_layout.is_empty(), "the order as built");
+}
+
+/// The first drag changes the one thing dragged: the menu's other rows stay in their order, with
+/// the lines between them (#1431). A line moved with the keyboard keeps the keyboard.
+#[gpui::test]
+fn the_first_change_leaves_the_other_rows_alone(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let labels = |cx: &mut VisualTestContext| -> Vec<String> {
+        crate::explorer::menu_sample(crate::explorer::MenuKind::File, &settings(cx))
+            .iter()
+            .filter_map(|shown| match shown {
+                crate::explorer::Shown::Row(row) => Some(row.label.to_string()),
+                crate::explorer::Shown::Line(_) => Some("—".to_owned()),
+                crate::explorer::Shown::Icons(_) => None,
+            })
+            .collect()
+    };
+    let mut rows = labels(cx);
+    // "Copy path" onto the upper half of "Add to favorites": right under "Open with".
+    let (from, to) = (
+        drawn(cx, "menu-editor entry copy_path"),
+        drawn(cx, "menu-editor entry pin"),
+    );
+    drag(cx, from, to);
+    let at = |rows: &[String], key: &str| {
+        let label = t!(key).into_owned();
+        rows.iter().position(|r| *r == label).unwrap()
+    };
+    let copy_path = rows.remove(at(&rows, "menu.copy_path"));
+    let pin = at(&rows, "sidebar.add_favorite");
+    rows.insert(pin, copy_path);
+    assert_eq!(labels(cx), rows);
+
+    // The line under "Open as folder" one place down: the first one where it is between two rows,
+    // past the entries that have a group to themselves. And back up.
+    let line = at(&rows, "menu.open_as_folder") + 1;
+    assert_eq!(rows[line], "—");
+    let selector = format!("menu-editor line-row {line}");
+    on_row(cx, &selector);
+    cx.simulate_keystrokes("alt-shift-down");
+    refresh(cx);
+    let once = labels(cx);
+    assert_ne!(once, rows);
+    cx.simulate_keystrokes("alt-shift-up");
+    refresh(cx);
+    assert_eq!(labels(cx), rows, "still on the line, which went back");
+}
+
+/// #836 on the menu order's page: a row is a Tab stop, Shift+Alt with the arrows moves it as a
+/// drag does and screen readers are told where it went; Delete puts it into the box, and Ctrl+Z
+/// takes that back.
+#[gpui::test]
+fn rows_move_and_hide_from_the_keyboard(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let told = |cx: &mut VisualTestContext, text: &str| {
+        screen::Screen::read(cx)
+            .with_role("Status")
+            .any(|n| n.label() == text)
+    };
+    on_row(cx, "menu-editor entry shelf");
+    let was = place_of(&settings(cx), "shelf");
+    // The places a row can take: the menu's rows and lines, each once.
+    let count = {
+        let shown = crate::explorer::menu_sample(crate::explorer::MenuKind::File, &settings(cx));
+        let mut owners = Vec::new();
+        for owner in shown.iter().filter_map(|place| match place {
+            crate::explorer::Shown::Row(row) => row.owner.clone(),
+            crate::explorer::Shown::Line(owner) => owner.clone(),
+            crate::explorer::Shown::Icons(_) => None,
+        }) {
+            if !owners.contains(&owner) {
+                owners.push(owner);
+            }
+        }
+        owners.len()
+    };
+    cx.simulate_keystrokes("alt-shift-home");
     refresh(cx);
     let st = settings(cx);
-    assert!(st.menu_order.is_empty() && st.menu_hidden.is_empty());
-    assert!(above(cx, "menu-preview", "open", "more_options"));
+    assert!(place_of(&st, "shelf") < place_of(&st, "open"), "first now");
+    assert_ne!(place_of(&st, "shelf"), was);
+    assert!(drawn(cx, "menu-editor entry shelf").top() < drawn(cx, "menu-editor entry open").top());
+    assert!(
+        told(cx, &crate::key_reorder::position_text(0, count)),
+        "its new place is told"
+    );
+
+    cx.simulate_keystrokes("delete");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_hidden, ["shelf"]);
+    assert!(told(cx, &t!("menuorder.hidden")));
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert!(settings(cx).menu_hidden.is_empty(), "taken back");
 }
 
-/// Settings › Context menu drags with the favorites' reorder (`arke_ui::reorder`): the order
-/// changes and is saved while the row is still held, the row's own place stays empty meanwhile,
-/// and once let go it is drawn in its new place.
+/// Opening a menu doesn't work the layout out again: the plan is made once per change of the
+/// setting, however many menus open (#1431, never slower).
 #[gpui::test]
-fn menu_rows_reorder_live_with_the_shared_drag(cx: &mut TestAppContext) {
+fn menus_open_with_the_plan_made_once(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
-    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    cx.simulate_resize(size(px(1400.), px(3000.)));
-    cx.dispatch_action(crate::workspace::OpenSettings);
-    cx.run_until_parked();
-    settings_category(cx, &t!("settings.context_menu"));
-    refresh(cx);
-    let (from, to) = (drawn(cx, "menu-row properties"), drawn(cx, "menu-row open"));
-    cx.simulate_mouse_down(from.center(), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        from.center() + point(px(8.), px(-2.)),
-        Some(MouseButton::Left),
-        Modifiers::none(),
-    );
-    refresh(cx);
-    cx.simulate_mouse_move(to.center(), Some(MouseButton::Left), Modifiers::none());
-    refresh(cx);
-    // Held: already in its new place in the stored order.
-    assert_eq!(settings(cx).menu_order, first("properties"));
-    let open = drawn(cx, "menu-row open");
-    assert!(
-        open.top() > to.top(),
-        "Open made room below: {open:?} {to:?}"
-    );
-    cx.simulate_mouse_up(to.center(), MouseButton::Left, Modifiers::none());
-    refresh(cx);
-    assert_eq!(settings(cx).menu_order, first("properties"));
-    let properties = drawn(cx, "menu-row properties");
-    assert!(
-        properties.top() < drawn(cx, "menu-row open").top(),
-        "drawn at the top once let go: {properties:?}"
-    );
+    fs.insert_dir(r"C:\m", vec![dir("docs"), file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    change(cx, |st| st.menu_layout = layout_first("properties"));
+    right_click(&view, cx, Some(1));
+    cx.simulate_keystrokes("escape");
+    let made = crate::menu_layout::plans_made();
+    for _ in 0..20 {
+        right_click(&view, cx, Some(0));
+        cx.simulate_keystrokes("escape");
+        right_click(&view, cx, Some(1));
+        cx.simulate_keystrokes("escape");
+    }
+    assert_eq!(crate::menu_layout::plans_made(), made, "none made again");
 }
 
-/// The menus follow the order set in Settings: an entry moved to the top comes first in a
-/// folder's and a file's menu, joining Open's group. Unknown keys are ignored and entries
-/// turned off stay off (#263).
+/// The menus follow the layout set in Settings: an entry moved to the top comes first in a
+/// folder's and a file's menu, in Open's group, and the lines are the layout's. Unknown tokens
+/// are ignored and entries turned off stay off (#263, #1431).
 #[gpui::test]
 fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -269,7 +452,7 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     let properties = t!("menu.properties").into_owned();
     let open = t!("menu.open").into_owned();
-    change(cx, |st| st.menu_order = first("properties"));
+    change(cx, |st| st.menu_layout = layout_first("properties"));
 
     right_click(&view, cx, Some(0));
     let labels = menu_labels(&view, cx).unwrap();
@@ -295,19 +478,20 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
 
     right_click(&view, cx, Some(1));
     let labels = menu_labels(&view, cx).unwrap();
-    // A file can be a favorite too (#348), with Open's rows.
+    // A file can be a favorite too (#348), in the layout's group of its own.
     assert_eq!(
-        labels[..3],
+        labels[..4],
         [
             properties.clone(),
             open.clone(),
+            "—".to_owned(),
             t!("sidebar.add_favorite").into_owned()
         ]
     );
     cx.simulate_keystrokes("escape");
 
     change(cx, |st| {
-        st.menu_order.insert(0, "from a later version".into());
+        st.menu_layout.insert(0, "from a later version".into());
         st.menu_hidden = vec!["properties".into()];
     });
     right_click(&view, cx, Some(1));
@@ -315,6 +499,54 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
     assert_eq!(labels.first(), Some(&open));
     assert!(!labels.contains(&properties), "{labels:?}");
     cx.simulate_keystrokes("escape");
+}
+
+/// Buttons the layout takes out of the icon row are rows of their own where it puts them; the
+/// icon row keeps the others in the layout's order, a folder's New folder first (#1431).
+#[gpui::test]
+fn buttons_taken_out_of_the_icon_row_are_rows(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\b", vec![dir("docs"), file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\b");
+    wait_until(cx, &view, "load", loaded(r"C:\b"));
+    let mut layout: Vec<String> = crate::menu_layout::DEFAULT
+        .iter()
+        .copied()
+        .filter(|t| !["icon:copy", "icon:rename", "icon:delete"].contains(t))
+        .map(ToString::to_string)
+        .collect();
+    layout.insert(0, "icon:copy".into());
+    let open = layout.iter().position(|t| t == "open").unwrap();
+    layout.insert(open, "rename".into());
+    let properties = layout.iter().position(|t| t == "properties").unwrap();
+    layout.insert(properties + 1, "delete".into());
+    change(cx, move |st| st.menu_layout = layout);
+    let (copy, cut) = (t!("menu.copy"), t!("menu.cut"));
+
+    // a.txt, a file.
+    right_click(&view, cx, Some(1));
+    let labels = menu_labels(&view, cx).unwrap();
+    assert_eq!(labels.first(), Some(&t!("menu.rename").into_owned()));
+    let at = labels
+        .iter()
+        .position(|l| *l == t!("menu.properties"))
+        .unwrap();
+    assert_eq!(labels[at + 1], t!("menu.delete"), "{labels:?}");
+    assert_eq!(labels.last(), Some(&format!("[{copy} {cut}]")));
+    cx.simulate_keystrokes("escape");
+
+    // docs, a folder.
+    right_click(&view, cx, Some(0));
+    let labels = menu_labels(&view, cx).unwrap();
+    assert_eq!(
+        labels.last(),
+        Some(&format!("[{} {copy} {cut}]", t!("menu.new_folder")))
+    );
+    assert_eq!(
+        labels.iter().filter(|l| **l == t!("menu.delete")).count(),
+        1,
+        "{labels:?}"
+    );
 }
 
 fn wait_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
@@ -405,6 +637,43 @@ fn a_whole_windows_submenu_can_be_pinned(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 }
 
+/// A pinned command the layout places among Arke's rows is drawn there, not above "More options",
+/// and works as a pinned command does (#1431).
+#[gpui::test]
+fn a_pinned_command_is_drawn_where_the_layout_puts_it(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let mut layout: Vec<String> = crate::menu_layout::DEFAULT
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let open = layout.iter().position(|t| t == "open").unwrap();
+    layout.insert(open + 1, "pin:Send to".into());
+    change(cx, move |st| {
+        st.menu_pinned = vec!["Send to".into()];
+        st.menu_layout = layout;
+    });
+    let more = format!("{} ›", t!("menu.more_options"));
+
+    right_click(&view, cx, Some(0));
+    wait_more_options(&view, cx);
+    let open = row_of(&view, cx, &t!("menu.open"));
+    let labels = menu_labels(&view, cx).unwrap();
+    assert_eq!(labels[open + 1], "Send to ›", "{labels:?}");
+    assert_eq!(
+        labels.iter().filter(|l| *l == "Send to ›").count(),
+        1,
+        "{labels:?}"
+    );
+    assert_ne!(labels[row_of(&view, cx, &more) - 1], "Send to ›");
+    highlight(cx, "Send to");
+    cx.simulate_keystrokes("right");
+    assert_eq!(labels_at(&view, cx, 1), ["Desktop", "Mail recipient"]);
+}
+
 /// A pinned submenu that Windows fills only when it is opened fills as it opens up top, once: the
 /// same submenu under "More options" isn't asked again. The keyboard, already in it, gets its
 /// first row as it comes in (#88).
@@ -473,13 +742,9 @@ fn a_pinned_submenu_filled_on_opening_fills_once(cx: &mut TestAppContext) {
     assert_eq!(*shell.shell_invoked.lock(), [(session, 30)]);
 }
 
-/// Settings › Context menu on its "Open with" programs and pinned commands, opened on rows
-/// `pinned` and programs `programs`, with a screen reader connected.
-fn menu_rows_page<'a>(
-    cx: &'a mut TestAppContext,
-    pinned: &[&str],
-    programs: &[&str],
-) -> &'a mut VisualTestContext {
+/// Settings › Context menu with the "Open with" programs `programs`, with a screen reader
+/// connected.
+fn menu_rows_page<'a>(cx: &'a mut TestAppContext, programs: &[&str]) -> &'a mut VisualTestContext {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
@@ -488,12 +753,8 @@ fn menu_rows_page<'a>(
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.context_menu"));
-    let pinned: Vec<String> = pinned.iter().map(ToString::to_string).collect();
     let programs: Vec<PathBuf> = programs.iter().map(PathBuf::from).collect();
-    change(cx, move |st| {
-        st.menu_pinned = pinned;
-        st.open_with_extra = programs;
-    });
+    change(cx, move |st| st.open_with_extra = programs);
     refresh(cx);
     cx
 }
@@ -513,80 +774,36 @@ fn on_row(cx: &mut VisualTestContext, selector: &str) {
     refresh(cx);
 }
 
-/// #836: a pinned command's row is a Tab stop, and Shift+Alt with the arrows moves it as a drag
-/// does: saved at once, the keyboard staying on it, a screen reader told where it went, Home and
-/// End to the first or last place.
-#[gpui::test]
-fn shift_alt_arrows_move_a_pinned_command(cx: &mut TestAppContext) {
-    let cx = menu_rows_page(cx, &["Alpha", "Beta", "Gamma"], &[]);
-    let told = |cx: &mut VisualTestContext, position: &str| {
-        let text = t!("a11y.position", position = position, count = "3").into_owned();
-        screen::Screen::read(cx)
-            .with_role("Status")
-            .any(|n| n.label() == text)
-    };
-    on_row(cx, "menu-pinned Alpha");
-    assert_eq!(reads(cx).as_deref(), Some("Alpha"));
-
-    cx.simulate_keystrokes("alt-shift-down");
-    assert_eq!(settings(cx).menu_pinned, ["Beta", "Alpha", "Gamma"]);
-    assert_eq!(
-        reads(cx).as_deref(),
-        Some("Alpha"),
-        "the keyboard stays on it"
-    );
-    assert!(told(cx, "2"));
-    cx.simulate_keystrokes("alt-shift-end");
-    assert_eq!(settings(cx).menu_pinned, ["Beta", "Gamma", "Alpha"]);
-    assert!(told(cx, "3"));
-    cx.simulate_keystrokes("alt-shift-home");
-    assert_eq!(settings(cx).menu_pinned, ["Alpha", "Beta", "Gamma"]);
-    assert_eq!(reads(cx).as_deref(), Some("Alpha"));
-    assert!(told(cx, "1"));
-    cx.simulate_keystrokes("alt-shift-up");
-    assert_eq!(
-        settings(cx).menu_pinned,
-        ["Alpha", "Beta", "Gamma"],
-        "already first"
-    );
-
-    // Tab goes on from row to row.
-    cx.simulate_keystrokes("tab");
-    assert_eq!(reads(cx).as_deref(), Some("Beta"));
-}
-
-/// Delete on a pinned command's or an "Open with" program's row removes it, as its Remove button
-/// does, and the keyboard goes on to the next row (the one before after the last), and to the
-/// page once none is left (#836).
+/// Delete on an "Open with" program's row removes it, as its Remove button does, and the
+/// keyboard goes on to the next row (the one before after the last), and to the page once none
+/// is left (#836).
 #[gpui::test]
 fn delete_removes_the_row_the_keyboard_is_on(cx: &mut TestAppContext) {
-    let (one, two) = (r"C:\tools\one.exe", r"C:\tools\two.exe");
-    let cx = menu_rows_page(cx, &["Alpha", "Beta", "Gamma"], &[one, two]);
-    on_row(cx, "menu-pinned Alpha");
-    cx.simulate_keystrokes("delete");
-    assert_eq!(settings(cx).menu_pinned, ["Beta", "Gamma"]);
-    assert_eq!(reads(cx).as_deref(), Some("Beta"), "on to the next row");
-
-    on_row(cx, "menu-pinned Gamma");
-    cx.simulate_keystrokes("delete");
-    assert_eq!(settings(cx).menu_pinned, ["Beta"]);
-    assert_eq!(
-        reads(cx).as_deref(),
-        Some("Beta"),
-        "the last gone: the one before"
+    let (one, two, three) = (
+        r"C:\tools\one.exe",
+        r"C:\tools\two.exe",
+        r"C:\tools\three.exe",
     );
+    let cx = menu_rows_page(cx, &[one, two, three]);
+    let name = |exe: &str| crate::explorer::app_name(Path::new(exe));
+    on_row(cx, &format!("openwith-row {one}"));
+    assert_eq!(reads(cx), Some(name(one)));
     cx.simulate_keystrokes("delete");
-    assert!(settings(cx).menu_pinned.is_empty());
+    assert_eq!(
+        settings(cx).open_with_extra,
+        [PathBuf::from(two), PathBuf::from(three)]
+    );
+    assert_eq!(reads(cx), Some(name(two)), "on to the next program");
+
+    on_row(cx, &format!("openwith-row {three}"));
+    cx.simulate_keystrokes("delete");
+    assert_eq!(settings(cx).open_with_extra, [PathBuf::from(two)]);
+    assert_eq!(reads(cx), Some(name(two)), "the last gone: the one before");
+    cx.simulate_keystrokes("delete");
+    assert!(settings(cx).open_with_extra.is_empty());
     refresh(cx);
     assert!(
         cx.update(|window, cx| window.focused(cx).is_some()),
         "the keyboard stays on the page"
     );
-
-    let name = |exe: &str| crate::explorer::app_name(Path::new(exe));
-    on_row(cx, &format!("openwith-row {one}"));
-    assert_eq!(reads(cx), Some(name(one)));
-    cx.simulate_keystrokes("delete");
-    assert_eq!(settings(cx).open_with_extra, [PathBuf::from(two)]);
-    assert_eq!(reads(cx), Some(name(two)), "on to the next program");
 }

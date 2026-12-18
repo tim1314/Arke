@@ -1138,9 +1138,7 @@ mod tests {
     /// for that, the saved file dragged in. In every language the page has.
     #[test]
     fn the_page_and_the_form_say_how_to_bring_in_the_whole_report() {
-        for locale in [
-            "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko", "th",
-        ] {
+        for locale in arke_lang::codes() {
             let text = t!("report.paste_hint", locale = locale);
             assert!(text != "report.paste_hint", "{locale}: not translated");
             assert!(text.contains("+V"), "{locale}: {text}");

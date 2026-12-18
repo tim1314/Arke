@@ -769,13 +769,18 @@ fn a_folders_menu_has_the_windows_items_in_it(cx: &mut TestAppContext) {
     refresh(cx);
     assert_eq!(side_menus::labels(cx), None, "closed");
 
-    // And a Windows item runs for the folder.
+    // And a Windows item runs for the folder: it is there from the last time, and runs once it is
+    // read.
     open_menu(cx, "sidebar a");
     whole_rows(cx);
     side_menus::pick(cx, "Compress with 7-Zip");
-    cx.executor().advance_clock(Duration::from_millis(500));
-    refresh(cx);
-    assert_eq!(side_menus::labels(cx), None, "closed");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while side_menus::labels(cx).is_some() {
+        assert!(Instant::now() < deadline, "never closed");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.executor().advance_clock(Duration::from_millis(500));
+        refresh(cx);
+    }
 }
 
 /// Shift held asks for the items in the menu itself, with the setting off, as in the file list

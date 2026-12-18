@@ -41,6 +41,17 @@ impl MediaDetails {
         }
     }
 
+    /// The details of a video stored turned by `degrees` (clockwise or not, any multiple of 90)
+    /// and shown upright: a quarter turn swaps the picture's width and height, so a phone's
+    /// 1920 × 1080 clip filmed upright is the 1080 × 1920 one sees.
+    #[must_use]
+    pub const fn turned(mut self, degrees: i64) -> Self {
+        if degrees.rem_euclid(180) == 90 {
+            std::mem::swap(&mut self.width, &mut self.height);
+        }
+        self
+    }
+
     /// Nothing is known.
     pub const fn is_empty(&self) -> bool {
         self.width.is_none()
@@ -112,6 +123,18 @@ mod tests {
         assert!(!MediaDetails::from_raw(0, 0, 0, 0, 25_000).is_empty());
         // Half a size isn't a size.
         assert_eq!(MediaDetails::from_raw(1920, 0, 0, 0, 0).width, None);
+    }
+
+    #[test]
+    fn a_quarter_turn_swaps_the_size() {
+        let clip = MediaDetails::from_raw(1920, 1080, 0, 0, 0);
+        for degrees in [90, 270, -90, -270, 450] {
+            assert_eq!(clip.turned(degrees).resolution(), Some((1080, 1920)));
+        }
+        for degrees in [0, 180, -180, 360] {
+            assert_eq!(clip.turned(degrees).resolution(), Some((1920, 1080)));
+        }
+        assert_eq!(MediaDetails::default().turned(90), MediaDetails::default());
     }
 
     #[test]

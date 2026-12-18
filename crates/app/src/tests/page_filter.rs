@@ -78,7 +78,10 @@ fn ctrl_f_on_the_recycle_bin_filters_it_by_name_and_location(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(shown_page(cx), bin, "the bin stays");
     assert!(
-        in_page_box(cx, &t!("recycle.search_placeholder")),
+        in_page_box(
+            cx,
+            &format!("{} (Ctrl+F)", t!("recycle.search_placeholder"))
+        ),
         "Ctrl+F is in the bin's own box, which says what it searches"
     );
     assert!(!super::search::in_search_box(cx));
@@ -233,7 +236,7 @@ fn ctrl_f_elsewhere_is_unchanged(cx: &mut TestAppContext) {
     screen::connect(cx);
     let page_boxes = [
         t!("filter.computer_placeholder").into_owned(),
-        t!("recycle.search_placeholder").into_owned(),
+        format!("{} (Ctrl+F)", t!("recycle.search_placeholder")),
     ];
     assert!(
         !screen::Screen::read(cx)
@@ -371,7 +374,7 @@ impl FilterPage for FakePage {
         (crate::assets::Icon::Folder, "Fakes".into())
     }
 
-    fn search_placeholder(&self) -> gpui::SharedString {
+    fn search_placeholder(&self, _: &App) -> gpui::SharedString {
         "Search the fakes".into()
     }
 

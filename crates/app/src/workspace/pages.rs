@@ -48,6 +48,8 @@ pub(super) struct Pages {
     )>,
     /// Open Home pages, one per tab at most.
     pub(super) homes: Vec<super::home_page::HomeView>,
+    /// Home was off when this window was last drawn (`Settings::home_on`).
+    pub(super) home_off: bool,
     /// Open What's new page.
     pub(super) whats_new: Option<super::whats_new_page::WhatsNewView>,
     /// Open welcome page (`welcome.rs`).

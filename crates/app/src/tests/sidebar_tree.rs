@@ -569,59 +569,93 @@ fn following_a_folder_in_a_favorite_leaves_the_favorite_closed(cx: &mut TestAppC
     assert!(!favorite_expanded(&ws, cx, r"C:\work\reports"));
 }
 
-/// #424: the current folder is a favorite: its own row is the selected one and nothing opens
-/// for it, neither under the favorite nor under This PC.
+/// #1486 (it was #424: nothing opened): the current folder is a favorite: the tree under This PC
+/// opens to it all the same, while the favorite's own row stays the one marked (the twin under
+/// This PC is not, so a screen reader hears one selected row) and the favorite stays closed.
 #[gpui::test]
-fn a_favorite_that_is_the_current_folder_is_selected_as_it_is(cx: &mut TestAppContext) {
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_favorite_that_is_the_current_folder_is_marked_and_the_tree_opens_to_it(
+    cx: &mut TestAppContext,
+) {
     // Following is off while the window goes to the favorite, so the tree is still closed.
     let (ws, cx) = window_following(cx, fs(), r"C:\music", false);
     change(cx, |st| st.pinned = vec![PathBuf::from(r"C:\work\reports")]);
     open(&ws, cx, r"C:\work\reports");
     refresh(cx);
     change(cx, |st| st.sidebar_follow = true);
-    for _ in 0..5 {
-        refresh(cx);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!expanded(&ws, cx, r"C:\"), "nothing opened under This PC");
-    assert!(!expanded(&ws, cx, r"C:\work"));
+    settle(cx, "the tree opens to reports", |cx| {
+        expanded(&ws, cx, r"C:\") && expanded(&ws, cx, r"C:\work")
+    });
+    assert!(
+        !expanded(&ws, cx, r"C:\work\reports"),
+        "the current folder itself stays closed"
+    );
     assert!(!favorite_expanded(&ws, cx, r"C:\work\reports"));
     assert!(
         ws.update(cx, |ws, cx| ws.sidebar().read(cx).favorite_selected()),
         "the favorite's row is the selected one"
     );
+    assert_eq!(
+        marked(cx),
+        ["reports"],
+        "one row is selected, not the favorite and its twin"
+    );
 }
 
-/// #424: the favorite that was the current folder is unpinned: the tree opens to the folder, as
-/// it does for any folder.
+/// #1486: the favorite that was the current folder is unpinned: the tree is open to the folder
+/// already, and its row under This PC is the marked one now.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "Windows drive letters")]
-fn unpinning_the_current_folder_follows_it(cx: &mut TestAppContext) {
+fn unpinning_the_current_folder_marks_its_row_in_the_tree(cx: &mut TestAppContext) {
     let (ws, cx) = window_following(cx, fs(), r"C:\music", false);
     change(cx, |st| st.pinned = vec![PathBuf::from(r"C:\work\reports")]);
     open(&ws, cx, r"C:\work\reports");
     refresh(cx);
     change(cx, |st| st.sidebar_follow = true);
-    for _ in 0..5 {
-        refresh(cx);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!expanded(&ws, cx, r"C:\work"), "a favorite: nothing opens");
-    // Frames at a favorite schedule nothing: there is nothing to follow.
-    let scheduled = ws.update(cx, |ws, cx| ws.sidebar().read(cx).follows_scheduled());
-    for _ in 0..5 {
-        refresh(cx);
-    }
-    assert_eq!(
-        ws.update(cx, |ws, cx| ws.sidebar().read(cx).follows_scheduled()),
-        scheduled
-    );
-
-    change(cx, |st| st.pinned = Vec::new());
     settle(cx, "the tree opens to reports", |cx| {
         expanded(&ws, cx, r"C:\work")
     });
     assert!(expanded(&ws, cx, r"C:\"));
+
+    change(cx, |st| st.pinned = Vec::new());
+    settle(cx, "the row under This PC is marked", |cx| {
+        !ws.update(cx, |ws, cx| ws.sidebar().read(cx).favorite_selected())
+            && marked(cx) == ["reports"]
+    });
+    assert!(expanded(&ws, cx, r"C:\work"), "still open");
+}
+
+/// #1486: a favorite shown as a tile that is the current folder: the tree opens to it, and the
+/// sidebar doesn't scroll the tile out of view to show the row under This PC.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_favorite_tile_that_is_the_current_folder_stays_in_view_while_the_tree_opens(
+    cx: &mut TestAppContext,
+) {
+    let (ws, cx) = deep_window(cx);
+    change(cx, |st| {
+        st.favorites = Some(vec![PathBuf::from(r"C:\work\zeta\deep")]);
+    });
+    open(&ws, cx, r"C:\work\zeta\deep");
+    settle(cx, "the tree opens to deep", |cx| {
+        expanded(&ws, cx, r"C:\work\zeta")
+    });
+    for _ in 0..5 {
+        refresh(cx);
+    }
+    assert!(
+        ws.update(cx, |ws, cx| ws.sidebar().read(cx).places_overflow()) > gpui::px(0.),
+        "the places overflow"
+    );
+    let frame = cx
+        .debug_bounds("sidebar-places-frame")
+        .expect("the places are drawn");
+    let tile = cx.debug_bounds("tile-slot-0").expect("the tile is drawn");
+    assert!(
+        tile.top() >= frame.top() - gpui::px(1.) && tile.bottom() <= frame.bottom() + gpui::px(1.),
+        "the tile {tile:?} stays in {frame:?}"
+    );
+    assert_eq!(marked(cx), ["deep"], "the tile, not its twin as well");
 }
 
 /// #424: a favorite's row and the row of the same folder under This PC open and close on their

@@ -183,8 +183,8 @@ pub fn parse_multistatus(xml: &str) -> RemoteResult<Vec<DavItem>> {
 const PROPFIND_BODY: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>"#;
 
-/// Whether `host` is this computer (Basic auth over http is allowed there).
-fn is_loopback(host: &str) -> bool {
+/// Whether `host` is this computer (a password sent unencrypted is allowed there).
+pub(crate) fn is_loopback(host: &str) -> bool {
     host == "localhost"
         || host
             .parse::<std::net::IpAddr>()

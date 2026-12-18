@@ -1,51 +1,68 @@
-//! Column view (like Finder's columns): parent | current folder | preview.
+//! Column view (like Finder's columns): … | parent | current folder | preview.
 //!
-//! - Left column lists the parent folder with the current folder marked; clicking another folder
-//!   goes there. At a drive root, which has no parent, it lists the computer's drives instead
-//!   (#523): the drives of the sidebar's This PC, the current one marked.
-//! - Middle column is the current folder (names only); Left goes up, Right enters a folder.
-//! - Right column shows the preview without opening the preview pane.
+//! - A column for every level of the path (#247), from the drive down to the parent folder, each
+//!   with the folder gone into marked; clicking another folder goes there. A drive root has no
+//!   parent: above it are the computer's drives (#523), those of the sidebar's This PC.
+//! - After them the current folder (names only); Left goes up, Right enters a folder.
+//! - Right column shows the preview without opening the preview pane. It stays where it is.
 //!
-//! The parent has its own [`DirService`], like an expanded folder of the Details tree: listed off
+//! The columns before the preview are a strip that scrolls sideways (its scrollbar, Shift and the
+//! wheel, a touchpad). Its end, the parent and the current folder filling the room beside the
+//! preview, is what shows on opening a folder, and what the keyboard brings back; the levels above
+//! the parent are reached by scrolling and take no room from the others.
+//!
+//! Each level has its own [`DirService`], like an expanded folder of the Details tree: listed off
 //! the UI thread with the tab's sort and hidden-items setting, then watched, so items copied or
-//! moved into it, or changed by other programs, show up (#524). It is listed again only when the
-//! parent changes (moving among the folders it lists costs nothing), on F5 and when hidden items
-//! are toggled, and its watch stops once the parent changes or the column view is left. A listing
-//! that fails says why in the column and is tried again on the next navigation or F5.
+//! moved into it, or changed by other programs, show up (#524). The parent is listed on opening a
+//! folder, a level above it only once it comes on screen; a level that stays on the path keeps its
+//! listing (moving among the folders it lists costs nothing). It is listed again on F5 and when
+//! hidden items are toggled, and its watch stops once it is off the path or the column view is
+//! left. A listing that fails says why in the column and is tried again on the next navigation or
+//! F5.
 //!
-//! The parent and current columns can be sized like Finder's: drag the divider on a column's right
-//! edge (the current column's is the preview's edge), double-click it to fit the column to its
-//! longest name. The widths are app-wide, the same in every folder. Names cut off by a narrow
-//! column show in full in a tooltip.
+//! The levels and the current column can be sized like Finder's: drag the divider on a column's
+//! right edge (the current column's is the preview's edge), double-click it to fit the column to
+//! its longest name. The levels share one width. The widths are app-wide, the same in every folder.
+//! Names cut off by a narrow column show in full in a tooltip.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arke_core::filetype::FileKind;
 use arke_core::{DeltaOutcome, DirModel, DirService, Entry, IoEvent, NavKind, service};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, MouseDownEvent, Pixels, ScrollStrategy,
-    SharedString, UniformListScrollHandle, Window, div, prelude::*, px, svg, uniform_list,
+    AnyElement, ClickEvent, Context, Div, ElementId, Entity, MouseDownEvent, Pixels, ScrollHandle,
+    ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, point,
+    prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
 use super::drop_policy::Role;
+use super::enter::{into_zip, is_zip};
 use super::view::decor::Marks;
 use super::{
     AppEvent, DragPreview, DraggedFiles, DropPlace, Explorer, Look, TakesDrops as _, ViewMode,
     layout,
 };
+use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::folder_views::folder_key;
 use crate::media::MediaKey;
 use crate::prefs::ViewColumn;
-use crate::settings::{Density, KeepsUnknownKeys};
+use crate::scrollbar::ScrollbarDrag;
+use crate::settings::KeepsUnknownKeys;
 use crate::shell::{Place, PlaceKind};
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
 
-/// Default width of the left (parent) column
+/// A row's answer to the drag over it, for its highlight ([`Look::Told`]).
+type Told = Rc<Cell<bool>>;
+
+/// Default width of the columns left of the current one
 pub(super) fn parent_w() -> gpui::Pixels {
     crate::theme::scaled_px(240.)
 }
@@ -56,36 +73,70 @@ const FIT_CANDIDATES: usize = 256;
 /// Tells a parent listing's events apart from an earlier one's.
 static NEXT_LISTING: AtomicU64 = AtomicU64::new(0);
 
-/// What the parent column lists.
+/// What a column left of the current folder's lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ParentLevel {
-    /// The current folder's parent (for a share root, its server's shares).
+    /// A folder of the path (above a share root, its server's shares).
     Folder(PathBuf),
-    /// The computer's drives: the current folder is a drive root (#523).
+    /// The computer's drives, above a drive root (#523).
     Drives,
 }
 
+/// A level of the path above the current folder: the parent's column, or one above it.
 pub(crate) struct ParentColumn {
     pub(crate) level: ParentLevel,
-    /// The parent folder's live listing (`None` for the drives, which are the sidebar's places).
+    /// What the path goes on to from here, marked in the column: the next column's folder, or
+    /// for the parent the current folder.
+    marked: PathBuf,
+    /// The folder's live listing: `None` for the drives, which are the sidebar's places, and for
+    /// a level that wasn't on screen yet.
     listing: Option<ParentListing>,
     pub(crate) scroll: UniformListScrollHandle,
+    /// The marked item has been scrolled into view.
+    placed: bool,
+    /// The sort changed while the column was off screen: it follows once it is back.
+    unsorted: bool,
 }
 
-/// The parent folder, listed and watched (#524). Dropping it stops the watch.
+impl ParentColumn {
+    fn new(level: ParentLevel, marked: PathBuf) -> Self {
+        Self {
+            level,
+            marked,
+            listing: None,
+            scroll: UniformListScrollHandle::new(),
+            placed: false,
+            unsorted: false,
+        }
+    }
+
+    /// The path goes on to `marked` from here now: marked, and scrolled to if it is out of view.
+    fn mark(&mut self, marked: PathBuf) {
+        if self.marked == marked {
+            return;
+        }
+        self.marked = marked;
+        if let Some(listing) = &self.listing
+            && let Some(name) = arke_core::path::leaf_name(&self.marked)
+            && let Some(ix) = listing.model.index_of(&name)
+        {
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
+    }
+}
+
+/// A level's folder, listed and watched (#524). Dropping it stops the watch.
 struct ParentListing {
     id: u64,
     service: DirService,
     model: DirModel,
-    /// The current folder has been scrolled into view.
-    placed: bool,
     failed: Option<ParentFailure>,
 }
 
-/// Why the parent folder couldn't be listed.
+/// Why a level's folder couldn't be listed.
 struct ParentFailure {
     reason: String,
-    /// The current folder then: the parent is listed again once it changes.
+    /// The current folder then: the level is listed again once it changes.
     from: Option<PathBuf>,
 }
 
@@ -99,8 +150,8 @@ pub(super) fn is_drive_root(path: &Path) -> bool {
     disk && parts.next() == Some(Component::RootDir) && parts.next().is_none()
 }
 
-/// What the parent column lists for the folder `here`: its parent (a share root's is its
-/// server, listed as its shares), or the drives for a drive root, which has none.
+/// What the column left of the folder `here` lists: its parent (a share root's is its server,
+/// listed as its shares), or the drives for a drive root, which has none.
 fn parent_level(here: &Path) -> Option<ParentLevel> {
     match arke_core::path::parent(here) {
         Some(parent) => Some(ParentLevel::Folder(parent)),
@@ -108,32 +159,135 @@ fn parent_level(here: &Path) -> Option<ParentLevel> {
     }
 }
 
-/// The column view's own state: the parent folder's column, and the column divider being
-/// dragged or not saved yet. Only this module reads or changes it, except that the preview's
-/// edge is the current column's divider in this view (`preview.rs` starts and ends that drag)
-/// and leaving the column view drops the parent's column.
+/// Every level above the folder `here`, the topmost first and its parent last, each with what
+/// the path goes on to from there.
+fn levels_above(here: &Path) -> Vec<(ParentLevel, PathBuf)> {
+    let mut levels = Vec::new();
+    let mut below = here.to_path_buf();
+    while let Some(level) = parent_level(&below) {
+        let next = match &level {
+            ParentLevel::Folder(dir) if *dir != below => Some(dir.clone()),
+            _ => None,
+        };
+        levels.push((level, below));
+        let Some(dir) = next else {
+            break;
+        };
+        below = dir;
+    }
+    levels.reverse();
+    levels
+}
+
+/// Which of the `above` columns before the parent's, `step` wide each, are on screen when the
+/// strip is scrolled `at` from its start in a list `view_w` wide. A column reaching in by less than
+/// a pixel (rounding) isn't.
+fn on_screen(at: Pixels, view_w: Pixels, step: Pixels, above: usize) -> Range<usize> {
+    if above == 0 || step <= px(0.) {
+        return above..above;
+    }
+    let first = ((at + px(1.)) / step).floor().max(0.) as usize;
+    let last = ((at + view_w - px(1.)) / step).ceil().max(0.) as usize;
+    let first = first.min(above);
+    first..last.clamp(first, above)
+}
+
+/// The column view's own state: the columns of the path's levels, how far their strip is scrolled,
+/// and the column divider being dragged or not saved yet. Only this module reads or changes it,
+/// except that the preview's edge is the current column's divider in this view (`preview.rs`
+/// starts and ends that drag) and leaving the column view drops the columns.
 pub(super) struct ColumnView {
-    /// Left column (the parent folder).
-    parent: Option<ParentColumn>,
+    /// The levels above the current folder, the topmost first: the last is the parent.
+    levels: Vec<ParentColumn>,
+    /// The folder they are the levels of.
+    here: Option<PathBuf>,
+    /// The strip's sideways scroll.
+    strip: ScrollHandle,
+    strip_bar: ScrollbarDrag,
+    /// Bring the strip's end, the current column and its parent, into view on the next frame.
+    follow: Cell<bool>,
+    /// A level's column as drawn, in whole device pixels, so the strip's end is where the columns
+    /// add up to at any scale.
+    step: Pixels,
+    /// How far the strip scrolls: to the parent's column at the list's left edge.
+    end: Pixels,
+    /// The levels before the parent's on screen.
+    shown: Range<usize>,
+    /// The strip was drawn this frame (an empty folder's page takes the whole list).
+    drawn: bool,
     /// A column was dragged but its width is not saved yet (saved on release).
     resized: Option<ViewColumn>,
     /// Pressed on a divider: which column, where (x), and the column's width then (until
     /// released).
     pub(super) drag: Option<(ViewColumn, Pixels, Pixels)>,
+    /// The level whose divider was pressed last, and where its left edge was then, from the
+    /// list's: the edge stays there while the shared width changes.
+    sized: (usize, Pixels),
 }
 
 impl ColumnView {
-    pub(super) const fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            parent: None,
+            levels: Vec::new(),
+            here: None,
+            strip: ScrollHandle::new(),
+            strip_bar: ScrollbarDrag::default(),
+            follow: Cell::new(true),
+            step: px(0.),
+            end: px(0.),
+            shown: 0..0,
+            drawn: false,
             resized: None,
             drag: None,
+            sized: (0, px(0.)),
         }
     }
 
-    /// Drops the parent's column, and its watch with it.
-    pub(super) fn close_parent(&mut self) {
-        self.parent = None;
+    /// Drops the levels' columns, and their watches with them.
+    pub(super) fn close(&mut self) {
+        self.levels.clear();
+        self.here = None;
+        self.shown = 0..0;
+    }
+
+    /// Columns before the parent's.
+    fn above(&self) -> usize {
+        self.levels.len().saturating_sub(1)
+    }
+
+    #[cfg(test)]
+    fn parent(&self) -> Option<&ParentColumn> {
+        self.levels.last()
+    }
+
+    /// Whether `level` is on screen; the parent always counts as it.
+    fn is_shown(&self, level: usize) -> bool {
+        level == self.above() || self.shown.contains(&level)
+    }
+
+    /// How far the strip is scrolled from its start.
+    fn at(&self) -> Pixels {
+        (-self.strip.offset().x).clamp(px(0.), self.end)
+    }
+
+    fn scroll_to(&self, at: Pixels) {
+        self.strip
+            .set_offset(point(-at.clamp(px(0.), self.end), px(0.)));
+    }
+
+    /// Lays the strip out for columns `step` wide in a list `view_w` wide. One that showed its end
+    /// goes on showing it, however many columns there are and however wide.
+    fn place(&mut self, step: Pixels, view_w: Pixels) {
+        let at_end = self.at() > self.end - px(1.);
+        let at = self.at();
+        self.step = step;
+        self.end = step * self.above() as f32;
+        self.scroll_to(if self.follow.take() || at_end {
+            self.end
+        } else {
+            at
+        });
+        self.shown = on_screen(self.at(), view_w, step, self.above());
     }
 }
 
@@ -144,64 +298,112 @@ impl Explorer {
         self.view_mode == ViewMode::Columns && !self.search.mode
     }
 
-    /// Called on every render: in column view, list the parent after a folder change. Nothing to
-    /// do while it stays the parent.
-    pub(super) fn sync_parent_column(&mut self) {
+    /// Called on every render: in column view, the columns follow the folder shown, and the ones
+    /// on screen that weren't yet are listed. Nothing to list while the path stays the same and
+    /// the strip isn't scrolled.
+    pub(super) fn sync_levels(&mut self, window: &Window) {
+        self.column_view.drawn = false;
         if self.view_mode != ViewMode::Columns {
-            // Left the column view: the parent's watch goes with it.
-            self.column_view.parent = None;
+            // Left the column view: the watches go with it.
+            self.column_view.close();
             return;
         }
         if self.search.mode {
             return;
         }
-        let Some(level) = self.current_path().and_then(parent_level) else {
-            self.column_view.parent = None;
-            return;
-        };
-        if self
-            .column_view
-            .parent
-            .as_ref()
-            .is_some_and(|c| c.level == level)
-        {
-            // Couldn't be listed: try again once the user went to another folder.
-            let moved = self
-                .column_view
-                .parent
-                .as_ref()
-                .and_then(|c| c.listing.as_ref())
-                .and_then(|l| l.failed.as_ref())
-                .is_some_and(|f| f.from.as_deref() != self.current_path());
-            if moved {
-                self.parent_relist();
-            }
-            return;
+        self.follow_path();
+        let step = window.pixel_snap(self.parent_column_drawn());
+        let view_w = self.list_bounds.get().size.width;
+        self.column_view.place(step, view_w);
+        for level in self.column_view.shown.clone() {
+            self.open_level(level);
         }
-        let scroll = UniformListScrollHandle::new();
-        let listing = match &level {
-            ParentLevel::Folder(dir) => Some(self.list_parent(dir.clone())),
-            ParentLevel::Drives => {
-                let here = self.current_path();
-                let current = self
-                    .column_drives()
-                    .position(|d| here.is_some_and(|h| super::same_folder(&d.path, h)));
-                if let Some(ix) = current {
-                    scroll.scroll_to_item(ix, ScrollStrategy::Center);
-                }
-                None
-            }
-        };
-        // Replacing the column drops the previous parent's service, which stops its watch.
-        self.column_view.parent = Some(ParentColumn {
-            level,
-            listing,
-            scroll,
-        });
+        self.open_level(self.column_view.above());
     }
 
-    /// Starts listing and watching `dir` for the parent column.
-    fn list_parent(&self, dir: PathBuf) -> ParentListing {
+    /// The folder shown changed: a column for every level above it. The ones that are still on the
+    /// path are kept as they are; the others go, which stops their watches.
+    fn follow_path(&mut self) {
+        if self.current_path() == self.column_view.here.as_deref() {
+            return;
+        }
+        let here = self.current_path().map(Path::to_path_buf);
+        let levels = here.as_deref().map_or_default(levels_above);
+        let view = &mut self.column_view;
+        let mut old = std::mem::take(&mut view.levels);
+        view.levels = levels
+            .into_iter()
+            .map(
+                |(level, marked)| match old.iter().position(|c| c.level == level) {
+                    Some(ix) => {
+                        let mut column = old.swap_remove(ix);
+                        column.mark(marked);
+                        // The folder gone to may have its own sort.
+                        column.unsorted = true;
+                        column
+                    }
+                    None => ParentColumn::new(level, marked),
+                },
+            )
+            .collect();
+        view.here = here;
+        view.follow.set(true);
+    }
+
+    /// `level` is on screen: listed if it wasn't yet, and again if that failed and the user went
+    /// to another folder since.
+    fn open_level(&mut self, level: usize) {
+        let Some(column) = self.column_view.levels.get(level) else {
+            return;
+        };
+        match (&column.level, &column.listing) {
+            (ParentLevel::Folder(dir), None) => {
+                let listing = self.list_level(dir.clone());
+                if let Some(column) = self.column_view.levels.get_mut(level) {
+                    column.listing = Some(listing);
+                    column.unsorted = false;
+                }
+            }
+            (ParentLevel::Folder(_), Some(listing)) => {
+                let failed = listing.failed.as_ref();
+                if failed.is_some_and(|f| f.from.as_deref() != self.current_path()) {
+                    self.relist_level(level);
+                } else if column.unsorted {
+                    self.resort_level(level);
+                }
+            }
+            (ParentLevel::Drives, _) if !column.placed => {
+                let current = self
+                    .column_drives()
+                    .position(|d| super::same_folder(&d.path, &column.marked));
+                if let Some(ix) = current {
+                    column.scroll.scroll_to_item(ix, ScrollStrategy::Center);
+                }
+                if let Some(column) = self.column_view.levels.get_mut(level) {
+                    column.placed = true;
+                }
+            }
+            (ParentLevel::Drives, _) => {}
+        }
+    }
+
+    /// The columns show `target`: it is one of the levels, or in one that has been on screen.
+    /// Going there is browsing in the columns, as going into a folder is.
+    pub(super) fn columns_show(&self, target: &Path) -> bool {
+        let target_key = folder_key(target);
+        let parent = arke_core::path::parent(target).map(|p| folder_key(&p));
+        self.column_view.levels.iter().any(|c| match &c.level {
+            ParentLevel::Folder(dir) if c.listing.is_some() => {
+                let key = folder_key(dir);
+                key == target_key || parent.as_ref() == Some(&key)
+            }
+            ParentLevel::Folder(_) => false,
+            ParentLevel::Drives => c.placed && is_drive_root(target),
+        })
+    }
+
+    /// Starts listing and watching `dir` for its level's column.
+    fn list_level(&self, dir: PathBuf) -> ParentListing {
         let id = NEXT_LISTING.fetch_add(1, Ordering::Relaxed);
         let tx = self.events_tx.clone();
         let mut service = DirService::new(
@@ -220,34 +422,54 @@ impl Explorer {
             id,
             service,
             model: DirModel::new(dir, generation, self.sort),
-            placed: false,
             failed: None,
         }
     }
 
-    /// The parent folder's listing, when the column lists one.
-    fn parent_listing_mut(&mut self) -> Option<&mut ParentListing> {
-        self.column_view
-            .parent
-            .as_mut()
-            .and_then(|c| c.listing.as_mut())
-    }
-
-    /// F5, hidden items toggled, or a failed listing retried: list the parent folder again (what
-    /// it shows stays until the new listing arrives).
-    pub(super) fn parent_relist(&mut self) {
-        let opts = self.tree_list_options();
-        if let Some(listing) = self.parent_listing_mut() {
-            listing.failed = None;
-            listing.model.generation = listing.service.navigate(listing.model.path.clone(), opts);
+    /// F5 or hidden items toggled: the levels on screen are listed again (what they show stays
+    /// until the new listing arrives), the others once they are back on screen.
+    pub(super) fn levels_relist(&mut self) {
+        for level in 0..self.column_view.levels.len() {
+            if self.column_view.is_shown(level) {
+                self.relist_level(level);
+            } else if let Some(column) = self.column_view.levels.get_mut(level) {
+                column.listing = None;
+            }
         }
     }
 
-    /// The sort changed: the parent column follows.
-    pub(super) fn parent_resort(&mut self) {
+    /// The sort changed: the levels on screen follow, the others once they are back on screen.
+    pub(super) fn levels_resort(&mut self) {
+        for level in 0..self.column_view.levels.len() {
+            if self.column_view.is_shown(level) {
+                self.resort_level(level);
+            } else if let Some(column) = self.column_view.levels.get_mut(level) {
+                column.unsorted = true;
+            }
+        }
+    }
+
+    /// Lists `level`'s folder again, if it was.
+    fn relist_level(&mut self, level: usize) {
+        let opts = self.tree_list_options();
+        if let Some(column) = self.column_view.levels.get_mut(level)
+            && let Some(listing) = column.listing.as_mut()
+        {
+            listing.failed = None;
+            listing.model.generation = listing.service.navigate(listing.model.path.clone(), opts);
+            column.unsorted = false;
+        }
+    }
+
+    /// `level`'s items in the tab's order.
+    fn resort_level(&mut self, level: usize) {
         let spec = self.sort;
         let opts = self.tree_list_options();
-        let Some(listing) = self.parent_listing_mut() else {
+        let Some(column) = self.column_view.levels.get_mut(level) else {
+            return;
+        };
+        column.unsorted = false;
+        let Some(listing) = column.listing.as_mut() else {
             return;
         };
         let model = &mut listing.model;
@@ -262,15 +484,18 @@ impl Explorer {
         }
     }
 
-    /// A listing, change or failure for the parent column's folder.
+    /// A listing, change or failure for the folder of the level listed as `id`.
     pub(super) fn handle_parent_io(&mut self, id: u64, event: IoEvent, cx: &mut Context<Self>) {
         let opts = self.tree_list_options();
         let here = self.current_path().map(Path::to_path_buf);
-        let here_name = here.as_deref().and_then(arke_core::path::leaf_name);
-        let Some(column) = self.column_view.parent.as_mut() else {
+        let mut columns = self.column_view.levels.iter_mut().enumerate();
+        let Some((level, column)) =
+            columns.find(|(_, c)| c.listing.as_ref().is_some_and(|l| l.id == id))
+        else {
             return;
         };
-        let Some(listing) = column.listing.as_mut().filter(|l| l.id == id) else {
+        let marked = arke_core::path::leaf_name(&column.marked);
+        let Some(listing) = column.listing.as_mut() else {
             return;
         };
         let current = listing.service.current_gen();
@@ -284,11 +509,11 @@ impl Explorer {
             } if generation == current => {
                 listing.failed = None;
                 let outcome = listing.model.set_snapshot(entries, sorted_by, complete);
-                if !listing.placed
-                    && let Some(ix) = here_name.and_then(|name| listing.model.index_of(&name))
+                if !column.placed
+                    && let Some(ix) = marked.and_then(|name| listing.model.index_of(&name))
                 {
                     column.scroll.scroll_to_item(ix, ScrollStrategy::Center);
-                    listing.placed = true;
+                    column.placed = true;
                 }
                 outcome == DeltaOutcome::NeedsRescan
             }
@@ -302,7 +527,7 @@ impl Explorer {
                 error,
                 ..
             } if generation == current => {
-                log::warn!("parent column: listing {} failed: {error}", path.display());
+                log::warn!("column view: listing {} failed: {error}", path.display());
                 listing.failed = Some(ParentFailure {
                     reason: error,
                     from: here,
@@ -316,11 +541,11 @@ impl Explorer {
             listing.model.generation = listing.service.navigate(listing.model.path.clone(), opts);
         }
         // A listing requested before the sort last changed arrives in the old order.
-        self.parent_resort();
+        self.resort_level(level);
         cx.notify();
     }
 
-    /// The drives the column lists at a drive root: the ones under This PC, mapped network
+    /// The drives the column above a drive root lists: the ones under This PC, mapped network
     /// drives included (each is a drive root too).
     fn column_drives(&self) -> impl Iterator<Item = &Place> {
         self.places
@@ -328,13 +553,36 @@ impl Explorer {
             .filter(|p| matches!(p.kind, PlaceKind::Drive { .. }))
     }
 
-    /// Height of a parent column row.
-    fn parent_row_h(&self) -> Pixels {
-        if self.display.density == Density::Compact {
-            theme::h_row_compact()
-        } else {
-            theme::h_row_tight()
-        }
+    /// Row `ix` of `level`'s column, drawn as the current column's rows are: as high, so the rows
+    /// of all columns line up, as wide as its column, and with their highlight
+    /// ([`row_wash`](super::view::cells::row_wash)). `marked`: what the path goes on to, in the
+    /// neutral selection color, for the focus is in the current column. `told` says whether the
+    /// highlight shows a drag over it ([`accept_drops`]).
+    fn level_row(
+        &self,
+        level: usize,
+        (part, ix): (&'static str, usize),
+        marked: bool,
+        told: &Told,
+    ) -> Stateful<Div> {
+        let up = self.column_view.above() - level;
+        let group = SharedString::from(format!("level-{level}-{ix}"));
+        let told = Some(Rc::clone(told));
+        let wash = super::view::cells::row_wash(ix, &group, marked, false, false, told)
+            .when(marked, |d| d.bg(theme::selection()));
+        div()
+            .id((part, ix))
+            .debug_selector(move || level_selector(up, &format!("{part}-{ix}")))
+            .group(group)
+            .relative()
+            .w_full()
+            .h(self.row_height())
+            .px(theme::s_8())
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .cursor_pointer()
+            .child(wash)
     }
 
     /// Asks for the side column's icons (queued after the middle column's) and returns the ones
@@ -353,56 +601,75 @@ impl Explorer {
             .collect()
     }
 
-    fn render_parent_rows(
+    /// System icons for the .exe/.lnk/.ico files among `range` of `entries`, a level's items in
+    /// `dir`, like the middle column's, loaded after it so they don't compete.
+    fn level_images(
         &mut self,
+        entries: &[Entry],
+        dir: &Path,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+        if !self.media_ok(dir, cx) {
+            return Vec::new();
+        }
+        let icon_px =
+            crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
+        let keys: Vec<Option<MediaKey>> = range
+            .map(|ix| {
+                let entry = entries.get(ix)?;
+                let path = dir.join(&*entry.name);
+                let key = self
+                    .media
+                    .update(cx, |media, cx| media.shown_key(path, entry, None, cx))?;
+                Some(key.with_icon_px(icon_px))
+            })
+            .collect();
+        self.side_images(&keys, cx)
+    }
+
+    /// Rows `range` of `level`'s column.
+    fn render_level_rows(
+        &mut self,
+        level: usize,
         range: Range<usize>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(column) = &self.column_view.parent else {
+        let Some(column) = self.column_view.levels.get(level) else {
             return Vec::new();
         };
         let Some(listing) = &column.listing else {
-            return self.render_drive_rows(range, window, cx);
+            return match column.level {
+                ParentLevel::Drives => self.render_drive_rows(level, range, window, cx),
+                ParentLevel::Folder(_) => Vec::new(),
+            };
         };
         let entries = Arc::clone(&listing.model.entries);
+        // Without the blank row after the last.
+        let len = entries.len();
+        let range = range.start.min(len)..range.end.min(len);
         let dir = listing.model.path.clone();
-        let here = self.current_path().map(Path::to_path_buf);
-        // System icons for .exe/.lnk/.ico like the middle column, loaded after it so they don't
-        // compete.
-        let images: Vec<Option<Arc<gpui::RenderImage>>> = if self.media_ok(&dir, cx) {
-            let icon_px =
-                crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
-            let keys: Vec<Option<MediaKey>> = range
-                .clone()
-                .map(|ix| {
-                    let key = MediaKey::for_entry(&dir, entries.get(ix)?, false)?;
-                    Some(key.with_icon_px(icon_px))
-                })
-                .collect();
-            self.side_images(&keys, cx)
-        } else {
-            Vec::new()
-        };
+        let marked = column.marked.clone();
         let marks = Marks {
             shares: super::view::cells::lists_shares(Some(&dir)),
-            images,
+            images: self.level_images(&entries, &dir, range.clone(), cx),
+            targets: self.link_targets(Some(&dir), &entries, range.clone(), cx),
             known: self.known_folders(Some(&dir), &entries, range.clone(), cx),
-            // Items cut from the parent stay faded here after going into a folder beside them, as
+            // Items cut from the level stay faded here after going into a folder beside them, as
             // in the list.
-            cut: self.parent_cut_flags(&entries, &dir, range.clone(), cx),
+            cut: self.level_cut_flags(&entries, &dir, range.clone(), cx),
             // The icons are too small for an app's badge, and the cloud states aren't read here.
             ..Marks::default()
         };
         let width = self.parent_column_drawn();
-        let parent_row_h = self.parent_row_h();
         let me = cx.entity();
         let start = range.start;
         range
             .filter_map(|ix| entries.get(ix).map(|e| (ix, e)))
             .map(|(ix, entry)| {
                 let path = dir.join(&*entry.name);
-                let current = here.as_deref() == Some(path.as_path());
+                let current = marked == path;
                 let is_dir = entry.is_dir_like();
                 let decor = self
                     .decoration(ix - start, entry, &marks)
@@ -411,13 +678,23 @@ impl Explorer {
                     });
                 let name: Arc<str> = Arc::clone(&entry.name);
                 let parent = dir.clone();
-                let drop_to = is_dir.then(|| path.clone());
-                div()
-                    .id(("parent-col", ix))
-                    .debug_selector(move || format!("parent-row-{ix}"))
+                // Into a folder, or a zip (#1490).
+                let drop_to = if is_dir {
+                    Some(path.clone())
+                } else {
+                    is_zip(&name).then(|| into_zip(&path)).flatten()
+                };
+                // Through a shortcut, into the folder it leads to (#1786).
+                let shortcut = (!is_dir)
+                    .then(|| DropPlace::shortcut(&path, Some(&dir), Self::drop_tab(cx)))
+                    .flatten();
+                // The folder shown on the right is marked.
+                let told = Told::default();
+                self.level_row(level, ("row", ix), current, &told)
+                    .a11y_item(ix, current, false, || self.shown_name_of(entry).to_string())
                     // Its item drags like a list row's (#525).
                     .on_drag(
-                        DraggedFiles::from_parent_column(me.downgrade(), ix),
+                        DraggedFiles::from_level(me.downgrade(), level, ix),
                         |dragged, grab, _, cx| {
                             let preview = DragPreview::start(dragged, grab, cx);
                             cx.new(|_| preview)
@@ -426,17 +703,6 @@ impl Explorer {
                     .when_some(decor.tip(), |d, tip| {
                         d.tooltip(crate::workspace::tooltip(tip))
                     })
-                    .relative()
-                    .h(parent_row_h)
-                    .px(theme::s_8())
-                    .flex()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .rounded(theme::r_8())
-                    .cursor_pointer()
-                    // The folder shown on the right: neutral selection (focus is there).
-                    .when(current, |d| d.bg(theme::selection()))
-                    .when(!current, |d| d.hover(|s| s.bg(theme::wash())))
                     .map(|row| decor.dress(row))
                     .child(decor.visual(
                         entry,
@@ -444,10 +710,15 @@ impl Explorer {
                         theme::icon(),
                         self.measured.ui_scale,
                     ))
-                    .child(div().flex_1().min_w_0().truncate().child(decor.name()))
+                    .child(div().flex_1().min_w_0().truncate().child(decor.name_text()))
                     .when(is_dir, |d| d.child(chevron()))
+                    .when_some(shortcut, |d, place| {
+                        d.drop_target(place.look(Look::Told(Rc::clone(&told))))
+                    })
                     // A folder here takes drops like a folder row in the list.
-                    .when_some(drop_to, |d, dest| accept_drops(d, dest, Role::Column, true, &me))
+                    .when_some(drop_to, |d, dest| {
+                        accept_drops(d, dest, Role::Column, Look::Told(told), &me)
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if is_dir {
                             // Sibling folder: go there
@@ -467,16 +738,17 @@ impl Explorer {
             .collect()
     }
 
-    /// Rows of the drives (#523): like folder rows, with the sidebar's drive icons and names. A
-    /// drop on a drive goes into it, as on the sidebar's drive.
+    /// Rows of the drives (#523), `level`'s column: like folder rows, with the sidebar's drive
+    /// icons and names. A drop on a drive goes into it, as on the sidebar's drive.
     fn render_drive_rows(
         &self,
+        level: usize,
         range: Range<usize>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let drives: Vec<(PathBuf, SharedString, Icon, bool)> = {
-            let here = self.current_path();
+            let here = self.column_view.levels.get(level).map(|c| &c.marked);
             self.column_drives()
                 .enumerate()
                 .filter(|(ix, _)| range.contains(ix))
@@ -493,7 +765,6 @@ impl Explorer {
                 .collect()
         };
         let width = self.parent_column_drawn();
-        let row_h = self.parent_row_h();
         let me = cx.entity();
         let start = range.start;
         drives
@@ -504,26 +775,20 @@ impl Explorer {
                 let cut = name_width(window, &label) > width - parent_row_chrome(true);
                 let open = root.clone();
                 let tip = label.clone();
-                let row = div()
-                    .id(("parent-drive", ix))
-                    .debug_selector(move || format!("parent-drive-{ix}"))
+                let told = Told::default();
+                let row = self
+                    .level_row(level, ("drive", ix), current, &told)
+                    .a11y_item(ix, current, false, || label.to_string())
                     .when(cut, |d| d.tooltip(crate::workspace::tooltip(tip)))
-                    .relative()
-                    .h(row_h)
-                    .px(theme::s_8())
-                    .flex()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .rounded(theme::r_8())
-                    .cursor_pointer()
-                    // The drive shown on the right: neutral selection, like the folder rows.
-                    .when(current, |d| d.bg(theme::selection()))
-                    .when(!current, |d| d.hover(|s| s.bg(theme::wash())))
                     .text_color(theme::text())
-                    .child(crate::assets::tinted(icon, theme::icon(), theme::text_muted()))
+                    .child(crate::assets::tinted(
+                        icon,
+                        theme::icon(),
+                        theme::text_muted(),
+                    ))
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(chevron());
-                accept_drops(row, root, Role::Column, true, &me)
+                accept_drops(row, root, Role::Column, Look::Told(told), &me)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.navigate(open.clone(), NavKind::New, cx);
                     }))
@@ -532,11 +797,102 @@ impl Explorer {
             .collect()
     }
 
-    /// Left column of the column view.
-    pub(super) fn render_parent_column(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The columns before the preview: the levels of the path and, filling the room from the
+    /// parent's on, `current`, the folder's own list. They scroll sideways; only the levels on
+    /// screen are drawn, with blank in place of the others.
+    pub(super) fn render_strip(
+        &mut self,
+        current: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.column_view.drawn = true;
+        let view = &self.column_view;
+        let (parent, shown, step) = (view.above(), view.shown.clone(), view.step);
+        let blank = |levels: usize| div().flex_none().w(step * levels as f32);
+        // What the list showed with three columns: it is as wide as the list, whatever is before
+        // it.
+        let end = div()
+            .flex()
+            .flex_none()
+            .w_full()
+            .child(self.render_level(parent, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .pt(theme::s_4())
+                    .child(current),
+            );
+        let above: Vec<AnyElement> = shown.clone().map(|ix| self.render_level(ix, cx)).collect();
+        let dividers: Vec<Stateful<Div>> = shown
+            .clone()
+            .chain([parent])
+            .map(|ix| self.render_level_divider(ix, cx))
+            .collect();
+        let strip = div()
+            .id("column-strip")
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_x_scroll()
+            .overflow_y_hidden()
+            // The wheel goes down the column under it; only sideways moves the strip.
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.column_view.strip)
+            .child(blank(shown.start))
+            .children(above)
+            .child(blank(parent - shown.end))
+            .child(end)
+            .children(dividers);
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(strip)
+            .child(crate::scrollbar::hscrollbar(
+                self.column_view.strip.clone(),
+                Rc::clone(&self.column_view.strip_bar),
+            ))
+            .into_any_element()
+    }
+
+    /// How far the levels above push the current column to the right of where it is with the
+    /// strip at its end.
+    pub(super) fn strip_back(&self) -> Pixels {
+        let view = &self.column_view;
+        if view.drawn {
+            view.end - view.at()
+        } else {
+            px(0.)
+        }
+    }
+
+    /// The strip's sideways scroll, while it is drawn.
+    pub(super) fn strip_scroll(&self) -> Option<&ScrollHandle> {
+        self.column_view.drawn.then_some(&self.column_view.strip)
+    }
+
+    /// Brings the current column, and its parent beside it, back into view: the keyboard moved in
+    /// it, or a rename box opened there.
+    pub(super) fn follow_current(&self) {
+        self.column_view.follow.set(true);
+    }
+
+    /// `level`'s column. Without such a level (a server's shares have none above) it is blank.
+    fn render_level(&self, level: usize, cx: &mut Context<Self>) -> AnyElement {
+        let up = self.column_view.above().saturating_sub(level);
+        let shown = self.column_view.levels.get(level);
         let column = div()
-            .debug_selector(|| "parent-column".to_owned())
-            .w(self.parent_column_drawn())
+            .id(("level-column", level))
+            .debug_selector(move || level_selector(up, "column"))
+            .w(self.column_view.step)
             .flex_none()
             .h_full()
             .flex()
@@ -544,61 +900,69 @@ impl Explorer {
             .pt(theme::s_4())
             .border_r_1()
             .border_color(theme::line());
-        let Some(parent) = &self.column_view.parent else {
+        let Some(shown) = shown else {
             return column.into_any_element();
         };
-        let (column, len) = match &parent.listing {
-            Some(listing) => {
+        let column = column.a11y_lazy(gpui::Role::ListBox, || match &shown.level {
+            ParentLevel::Folder(dir) => crate::place_names::folder_name(dir),
+            ParentLevel::Drives => t!("sidebar.this_pc").into_owned(),
+        });
+        let (column, len) = match (&shown.listing, &shown.level) {
+            (Some(listing), _) => {
                 let dir = &listing.model.path;
                 // The empty space takes drops for the folder the column shows, like the list's
                 // own.
-                let column = accept_drops(column, dir.clone(), Role::Column, false, &cx.entity());
+                let me = cx.entity();
+                let column = accept_drops(column, dir.clone(), Role::Column, Look::Not, &me);
                 if let Some(failed) = &listing.failed {
-                    return parent_failed(column, dir, &failed.reason);
+                    return level_failed(column, up, dir, &failed.reason);
                 }
                 let model = &listing.model;
                 if model.entries.is_empty() {
                     return if model.complete {
-                        parent_empty(column, dir)
+                        level_empty(column, dir)
                     } else {
-                        column
-                            .items_center()
-                            .justify_center()
-                            .text_size(theme::fs_12())
-                            .text_color(theme::text_subtle())
-                            .child(t!("info.loading").to_string())
-                            .into_any_element()
+                        level_loading(column)
                     };
                 }
                 (column, model.entries.len())
             }
-            None => (column, self.column_drives().count()),
+            (None, ParentLevel::Drives) => (column, self.column_drives().count()),
+            (None, ParentLevel::Folder(_)) => return level_loading(column),
         };
+        // With a scrollbar along the bottom, a blank row after the last keeps it clear of it, as
+        // the current column's does.
+        let rows = len + usize::from(self.column_view.end > px(0.));
         column
+            .aria_size_of_set(len)
             .child(
                 uniform_list(
-                    "parent-column",
-                    len,
-                    cx.processor(|this, range: Range<usize>, window, cx| {
-                        this.render_parent_rows(range, window, cx)
+                    ("parent-column", level),
+                    rows,
+                    cx.processor(move |this, range: Range<usize>, window, cx| {
+                        this.render_level_rows(level, range, window, cx)
                     }),
                 )
-                .track_scroll(&parent.scroll)
-                .px(theme::s_8())
+                .track_scroll(&shown.scroll)
+                // Sideways moves the strip, not this list.
+                .map(super::view::list::sideways_is_not_down)
+                // The left margin of the current column's rows on both sides: the blank strip right of
+                // those is there to start a marquee on, which there is none of here.
+                .px(theme::list_inset())
                 .flex_1(),
             )
             // A drag resting near its top or bottom scrolls it, as it does the current column.
             .children(super::dnd::edge_scroller(
-                parent.scroll.0.borrow().base_handle.clone(),
+                shown.scroll.0.borrow().base_handle.clone(),
                 super::dnd::ScrollAxis::Vertical,
                 cx,
             ))
             .into_any_element()
     }
 
-    /// The names the parent column shows, for fitting its width.
-    fn parent_shown_names(&self) -> Vec<SharedString> {
-        let Some(column) = &self.column_view.parent else {
+    /// The names `level`'s column shows, for fitting the levels' width.
+    fn level_shown_names(&self, level: usize) -> Vec<SharedString> {
+        let Some(column) = self.column_view.levels.get(level) else {
             return Vec::new();
         };
         match &column.listing {
@@ -620,7 +984,8 @@ impl Explorer {
         Self::column_row_tail_shown(entry).then(|| chevron().into_any_element())
     }
 
-    /// Width of the parent column: what the user gave it, or the default.
+    /// Width of the parent column, and of each level above it: what the user gave it, or the
+    /// default.
     pub(super) fn parent_column_width() -> Pixels {
         crate::prefs::view_column_width(ViewColumn::Parent).unwrap_or_else(parent_w)
     }
@@ -667,7 +1032,8 @@ impl Explorer {
     }
 
     /// A divider was double-clicked: fit `col` to its longest name (within the fit bounds and
-    /// what the pane leaves), and save it.
+    /// what the pane leaves), and save it. The levels, which share their width, fit the one whose
+    /// divider it was.
     pub(super) fn fit_view_column(
         &mut self,
         col: ViewColumn,
@@ -676,7 +1042,7 @@ impl Explorer {
     ) {
         let show_ext = self.display.show_extensions;
         let mut names: Vec<SharedString> = match col {
-            ViewColumn::Parent => self.parent_shown_names(),
+            ViewColumn::Parent => self.level_shown_names(self.column_view.sized.0),
             ViewColumn::Current => self.view().map_or_else(Vec::new, |entries| {
                 entries
                     .iter()
@@ -778,41 +1144,76 @@ impl Explorer {
         entry.is_dir_like() && arke_core::filetype::file_kind(entry) == FileKind::Folder
     }
 
-    /// The parent column's divider, over its right border (drawn above the current column, whose
-    /// left padding it covers, so rows on either side keep their clicks): drag to size the
-    /// column, double-click to fit it to its names.
-    pub(super) fn render_parent_divider(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `level`'s divider was pressed: its column's left edge stays where it is while the width
+    /// changes ([`Self::hold_level`]).
+    fn press_level_divider(&mut self, level: usize) {
+        let view = &mut self.column_view;
+        view.sized = (level, view.step * level as f32 - view.at());
+    }
+
+    /// The levels' width changed by the divider pressed last: the strip scrolls so that its
+    /// column stays where it was and the divider follows the pointer.
+    fn hold_level(&mut self, window: &Window) {
+        let step = window.pixel_snap(self.parent_column_drawn());
+        let view = &mut self.column_view;
+        let (level, left) = view.sized;
+        view.step = step;
+        view.end = step * view.above() as f32;
+        view.scroll_to(step * level as f32 - left);
+    }
+
+    /// `level`'s divider, over its column's right border (drawn above the next column, whose left
+    /// padding it covers, so rows on either side keep their clicks): drag to size the levels'
+    /// columns, double-click to fit them to this one's names.
+    fn render_level_divider(&self, level: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        // A press on the strip's scrollbar is the scrollbar's.
+        let bottom = if self.column_view.end > px(0.) {
+            theme::s_12()
+        } else {
+            px(0.)
+        };
         let hit = div()
             .absolute()
             .top_0()
-            .bottom_0()
-            .left(self.parent_column_drawn() - theme::s_4())
+            .bottom(bottom)
+            .left(self.column_view.step * (level + 1) as f32 - theme::s_4())
             .w(theme::s_8())
-            // Presses stay here: the list under it would clear the selection.
-            .occlude();
+            // Presses stay here: the list under it would clear the selection. The wheel goes on to
+            // what is under it, or a divider coming under the pointer would stop the strip.
+            .block_mouse_except_scroll();
         let line = div()
             .absolute()
             .top_0()
             .bottom_0()
             .left(theme::s_4() - px(1.))
             .w(px(2.));
-        let dragging = matches!(self.column_view.drag, Some((ViewColumn::Parent, ..)));
-        Splitter::new("parent-column-resize", gpui::CursorStyle::ResizeColumn)
+        let dragging = matches!(self.column_view.drag, Some((ViewColumn::Parent, ..)))
+            && self.column_view.sized.0 == level;
+        let id: ElementId = if level == self.column_view.above() {
+            "parent-column-resize".into()
+        } else {
+            ("level-column-resize", level).into()
+        };
+        Splitter::new(id, gpui::CursorStyle::ResizeColumn)
             .dragging(dragging)
             // Like the preview's edge: the drag moves the divider by as much as the cursor moved
             // since the press, so it neither jumps nor lags.
-            .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
+            .on_start(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 this.activate_on_press(cx);
+                this.press_level_divider(level);
                 this.column_view.drag =
                     Some((ViewColumn::Parent, e.position.x, this.parent_column_drawn()));
             }))
-            .on_double_click(cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            .on_double_click(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 this.activate_on_press(cx);
+                this.press_level_divider(level);
                 this.fit_view_column(ViewColumn::Parent, window, cx);
+                this.hold_level(window);
             }))
-            .on_drag(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
+            .on_drag(cx.listener(|this, e: &gpui::MouseMoveEvent, window, cx| {
                 if let Some((ViewColumn::Parent, from, start)) = this.column_view.drag {
                     this.drag_view_column(ViewColumn::Parent, start + e.position.x - from, cx);
+                    this.hold_level(window);
                 }
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
@@ -828,13 +1229,13 @@ impl Explorer {
 
 /// Makes `d` take drops into `dest`, as the drop policy says for `role`, with the list's own
 /// functions: the same move or copy, drop menu, undo and card label as a folder row or the list's
-/// background. `highlight`: tinted while a drag that `dest` takes is over it (rows are; the empty
-/// space isn't, like the list).
+/// background. `look`: what shows that a drag `dest` takes is over it: a column's row tells its
+/// highlight ([`Explorer::level_row`]), the empty space shows nothing, like the list's.
 pub(super) fn accept_drops<E: InteractiveElement>(
     d: E,
     dest: PathBuf,
     role: Role,
-    highlight: bool,
+    look: Look,
     target: &Entity<Explorer>,
 ) -> E {
     let place = DropPlace::folder(
@@ -843,16 +1244,37 @@ pub(super) fn accept_drops<E: InteractiveElement>(
         crate::spring::Target::Explorer(target.downgrade()),
     );
     // The column's blank space is a list's, as the list's own (`DropPlace::not_for_favorites`).
-    let place = if highlight {
-        place
+    let place = if matches!(look, Look::Not) {
+        place.not_for_favorites()
     } else {
-        place.look(Look::Not).not_for_favorites()
+        place
     };
-    d.drop_target(place)
+    d.drop_target(place.look(look))
 }
 
-/// The parent column when its folder couldn't be listed: why, like the list's own error page.
-fn parent_failed(column: Div, dir: &Path, reason: &str) -> AnyElement {
+/// What tests find a part of a level's column by: the parent's is `parent-…`, one `up` levels above
+/// it `ancestor-{up}-…`.
+fn level_selector(up: usize, part: &str) -> String {
+    if up == 0 {
+        format!("parent-{part}")
+    } else {
+        format!("ancestor-{up}-{part}")
+    }
+}
+
+/// A level's column while its folder is being listed.
+fn level_loading(column: Stateful<Div>) -> AnyElement {
+    column
+        .items_center()
+        .justify_center()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_subtle())
+        .child(t!("info.loading").to_string())
+        .into_any_element()
+}
+
+/// A level's column when its folder couldn't be listed: why, like the list's own error page.
+fn level_failed(column: Stateful<Div>, up: usize, dir: &Path, reason: &str) -> AnyElement {
     let name = arke_core::path::leaf_name(dir).unwrap_or_else(|| dir.display().to_string());
     let icon = svg()
         .path(Icon::Close.path())
@@ -862,7 +1284,7 @@ fn parent_failed(column: Div, dir: &Path, reason: &str) -> AnyElement {
     column
         .child(
             div()
-                .debug_selector(|| "parent-column-error".to_owned())
+                .debug_selector(move || level_selector(up, "column-error"))
                 .flex_1()
                 .flex()
                 .flex_col()
@@ -877,9 +1299,9 @@ fn parent_failed(column: Div, dir: &Path, reason: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The parent column when its folder lists nothing (all hidden, or a server without shares),
-/// like the list's empty state.
-fn parent_empty(column: Div, dir: &Path) -> AnyElement {
+/// A level's column when its folder lists nothing (all hidden, or a server without shares), like
+/// the list's empty state.
+fn level_empty(column: Stateful<Div>, dir: &Path) -> AnyElement {
     let state = if super::view::cells::lists_shares(Some(dir)) {
         Explorer::empty_state(
             crate::assets::tinted(Icon::NetDrive, theme::icon_empty(), theme::text_subtle()),
@@ -905,10 +1327,11 @@ fn parent_empty(column: Div, dir: &Path) -> AnyElement {
         .into_any_element()
 }
 
-/// Room a parent column row takes besides its name: the column's border, the list's and the
-/// row's padding, the icon, and the folder arrow (`chevron`).
+/// Room a level's row takes besides its name: the column's border, the margins beside the row,
+/// its padding, the icon, and the folder arrow (`chevron`).
 fn parent_row_chrome(chevron: bool) -> Pixels {
-    let mut w = px(1.) + theme::s_8() * 4. + theme::icon() + theme::s_8();
+    let margins = theme::list_inset() * 2.;
+    let mut w = px(1.) + margins + theme::s_8() * 2. + theme::icon() + theme::s_8();
     if chevron {
         w += theme::s_8() + theme::icon_sm();
     }
@@ -929,27 +1352,27 @@ fn chevron() -> impl IntoElement {
 }
 
 impl Explorer {
-    /// The item of the parent column's row `ix` (its path and whether it is a folder), for a
+    /// The item of row `ix` in `level`'s column (its path and whether it is a folder), for a
     /// drag from it (#525). `None` for the drives, which drag from the sidebar.
-    pub(super) fn parent_column_item(&self, ix: usize) -> Option<(PathBuf, bool)> {
-        let listing = self.column_view.parent.as_ref()?.listing.as_ref()?;
+    pub(super) fn level_item(&self, level: usize, ix: usize) -> Option<(PathBuf, bool)> {
+        let listing = self.column_view.levels.get(level)?.listing.as_ref()?;
         let entry = listing.model.entries.get(ix)?;
         Some((listing.model.path.join(&*entry.name), entry.is_dir_like()))
     }
 
-    /// The kind of the parent column's row `ix`, for the drag card's icon.
-    pub(super) fn parent_column_kind(&self, ix: usize) -> FileKind {
+    /// The kind of row `ix` in `level`'s column, for the drag card's icon.
+    pub(super) fn level_kind(&self, level: usize, ix: usize) -> FileKind {
         self.column_view
-            .parent
-            .as_ref()
+            .levels
+            .get(level)
             .and_then(|c| c.listing.as_ref())
             .and_then(|l| l.model.entries.get(ix))
             .map_or(FileKind::Other, arke_core::filetype::file_kind)
     }
 
-    /// Which of the parent column's items in `range` (of `entries`, the listing of `dir`) are
-    /// cut and pending paste: drawn faded, as in the list.
-    fn parent_cut_flags(
+    /// Which of a level's items in `range` (of `entries`, the listing of `dir`) are cut and
+    /// pending paste: drawn faded, as in the list.
+    fn level_cut_flags(
         &self,
         entries: &[Entry],
         dir: &Path,
@@ -967,16 +1390,12 @@ impl Explorer {
 impl Explorer {
     /// The names of the parent column's items drawn faded as cut, in its order.
     pub(crate) fn parent_column_cut(&self, cx: &gpui::App) -> Vec<String> {
-        let Some(listing) = self
-            .column_view
-            .parent
-            .as_ref()
-            .and_then(|c| c.listing.as_ref())
-        else {
+        let parent = self.column_view.parent();
+        let Some(listing) = parent.and_then(|c| c.listing.as_ref()) else {
             return Vec::new();
         };
         let entries = &listing.model.entries;
-        let flags = self.parent_cut_flags(entries, &listing.model.path, 0..entries.len(), cx);
+        let flags = self.level_cut_flags(entries, &listing.model.path, 0..entries.len(), cx);
         entries
             .iter()
             .zip(flags)
@@ -987,15 +1406,14 @@ impl Explorer {
 
     /// How far the parent column is scrolled down (`None` without one).
     pub(crate) fn parent_column_scrolled(&self) -> Option<Pixels> {
-        let parent = self.column_view.parent.as_ref()?;
+        let parent = self.column_view.parent()?;
         Some(-parent.scroll.0.borrow().base_handle.offset().y)
     }
 
     pub(crate) fn parent_column_names(&self) -> Vec<String> {
         let Some(listing) = self
             .column_view
-            .parent
-            .as_ref()
+            .parent()
             .and_then(|c| c.listing.as_ref())
             .filter(|l| l.failed.is_none())
         else {
@@ -1012,8 +1430,8 @@ impl Explorer {
     /// The drives the parent column lists at a drive root, and which of them is current; `None`
     /// when it lists a folder.
     pub(crate) fn parent_column_drives(&self) -> Option<(Vec<PathBuf>, Option<usize>)> {
-        let column = self.column_view.parent.as_ref()?;
-        if column.listing.is_some() {
+        let column = self.column_view.parent()?;
+        if column.level != ParentLevel::Drives {
             return None;
         }
         let here = self.current_path();
@@ -1027,8 +1445,7 @@ impl Explorer {
     /// Why the parent column's folder couldn't be listed.
     pub(crate) fn parent_column_error(&self) -> Option<String> {
         self.column_view
-            .parent
-            .as_ref()
+            .parent()
             .and_then(|c| c.listing.as_ref())
             .and_then(|l| l.failed.as_ref())
             .map(|f| f.reason.clone())
@@ -1037,9 +1454,62 @@ impl Explorer {
     /// The folder the parent column lists and watches (`None`: no service, so no watch).
     pub(crate) fn parent_column_lists(&self) -> Option<PathBuf> {
         self.column_view
-            .parent
-            .as_ref()
+            .parent()
             .and_then(|c| c.listing.as_ref())
             .map(|l| l.model.path.clone())
+    }
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    /// The levels above `here`, each with what is marked in it.
+    fn levels(here: &str) -> Vec<(String, String)> {
+        levels_above(Path::new(here))
+            .into_iter()
+            .map(|(level, marked)| {
+                let level = match level {
+                    ParentLevel::Folder(dir) => dir.display().to_string(),
+                    ParentLevel::Drives => "drives".to_owned(),
+                };
+                (level, marked.display().to_string())
+            })
+            .collect()
+    }
+
+    fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+        of.iter()
+            .map(|(level, marked)| ((*level).to_owned(), (*marked).to_owned()))
+            .collect()
+    }
+
+    /// From the drives down to the parent; a share's from its server, which has nothing above.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn the_levels_go_from_the_top_to_the_parent() {
+        assert_eq!(
+            levels(r"C:\a\b"),
+            pairs(&[("drives", r"C:\"), (r"C:\", r"C:\a"), (r"C:\a", r"C:\a\b")])
+        );
+        assert_eq!(levels(r"D:\"), pairs(&[("drives", r"D:\")]));
+        let share = levels(r"\\server\share\a");
+        assert_eq!(share.len(), 2, "{share:?}");
+        assert_eq!(share[0].0, r"\\server");
+        assert!(levels(r"\\server").is_empty());
+    }
+
+    /// At its end the strip shows none of the levels before the parent's, whatever the rounding;
+    /// scrolled, those it reaches and no others.
+    #[test]
+    fn only_the_levels_scrolled_to_are_on_screen() {
+        let shown = |at: f32, view_w: f32| on_screen(px(at), px(view_w), px(240.), 4);
+        assert_eq!(shown(960., 900.), 4..4);
+        assert_eq!(shown(959.7, 900.), 4..4);
+        assert_eq!(shown(940., 900.), 3..4);
+        assert_eq!(shown(0., 900.), 0..4);
+        assert_eq!(shown(0., 400.), 0..2, "a narrow pane");
+        assert_eq!(shown(960., 0.), 4..4, "not drawn yet");
+        assert_eq!(on_screen(px(0.), px(900.), px(240.), 0), 0..0);
     }
 }

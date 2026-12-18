@@ -143,6 +143,8 @@ zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，�
 #endif
 
 [Tasks]
+; Shortcuts are made on a first install only (`Updating`, #1712): Setup would otherwise tick this
+; again as the last install left it and bring back a shortcut the user deleted or moved.
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -156,8 +158,10 @@ Type: files; Name: "{app}\arke.exe.kept*"
 [Icons]
 ; The installed copy's AppUserModelID (`crates/platform/src/windows/app_id.rs`): pinned from
 ; these, Arke shares the taskbar button of its windows (#589).
-Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"
-Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"; Tasks: desktopicon
+; An update makes none (`Updating`): one the user deleted stays deleted, one they moved stays where
+; it is, and one that is there isn't touched (it points at the same arke.exe).
+Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"; Check: IsFirstInstall
+Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"; Tasks: desktopicon; Check: IsFirstInstall
 
 [Registry]
 ; All users only (#451): "Open folders in Arke" points folders at Arke's COM class from HKCU, but a
@@ -194,10 +198,26 @@ var
   Installed: Boolean;
   { [Run] starts whatever arke.exe is there, the old one too. }
   StartedByRun: Boolean;
+  { An Arke of this install mode is there already (set before anything is installed: Setup writes
+    its own entry at the end). }
+  Updating: Boolean;
 
 function HasParam(Name: String): Boolean;
 begin
   Result := Pos(Uppercase(Name), Uppercase(GetCmdTail)) > 0;
+end;
+
+{ For [Icons]: a Check names a function. }
+function IsFirstInstall: Boolean;
+begin
+  Result := not Updating;
+end;
+
+{ An update has nothing to ask on the tasks page: its only task is a shortcut, and an update makes
+  none. The page would offer the box ticked as the last install left it (#1712). }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectTasks) and RegKeyExists(HKA, UninstallKey);
 end;
 
 { Arke's updater passes /LAUNCH so the new version starts when the silent update is done. }
@@ -292,6 +312,7 @@ begin
   Result := '';
   Exe := ExpandConstant('{app}\arke.exe');
   Kept := Exe + '.kept';
+  Updating := RegKeyExists(HKA, UninstallKey);
   if not RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', KeptVersion) then
     KeptVersion := '';
   if FileExists(Exe) then

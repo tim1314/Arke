@@ -7,6 +7,7 @@ pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;
 pub(crate) mod machine_class;
 pub(crate) mod pipe;
+pub(crate) mod placeholders;
 mod remote_clip;
 mod remote_drop;
 
@@ -427,9 +428,30 @@ pub(crate) fn show_drop_effect(effect: Option<crate::platform::DropEffect>) {
     gpui_platform_windows::set_drop_effect(effect.map(gpui_drop_effect));
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: what the drags from other programs on this thread allow (copy, move, link), when set.
+    static DROP_ALLOWED: std::cell::Cell<Option<[bool; 3]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests: the drags from other programs on this thread allow copy, move and link as `allowed`
+/// says, until told otherwise (`None`: as the drag under way says, everything without one).
+#[cfg(test)]
+pub(crate) fn set_drop_allowed(allowed: Option<[bool; 3]>) {
+    DROP_ALLOWED.with(|cell| cell.set(allowed));
+}
+
 /// Whether the source of the drag from another program under way allows `effect`; true when no
 /// such drag is under way.
 pub(crate) fn drop_allows(effect: crate::platform::DropEffect) -> bool {
+    #[cfg(test)]
+    if let Some([copy, moves, link]) = DROP_ALLOWED.with(std::cell::Cell::get) {
+        return match effect {
+            crate::platform::DropEffect::Copy => copy,
+            crate::platform::DropEffect::Move => moves,
+            crate::platform::DropEffect::Link => link,
+        };
+    }
     gpui_platform_windows::drop_allows(gpui_drop_effect(effect))
 }
 
@@ -649,6 +671,33 @@ fn log_hidden_drives(mask: u32) {
     );
 }
 
+/// Whether the drive `letter` is a removable one that is not a floppy drive: one that may hold a
+/// disk, and is asked what it holds ([`Media`]).
+fn removable_disk(letter: char) -> bool {
+    let root_w = wide(format!("{letter}:\\"));
+    // SAFETY: root_w is NUL-terminated. GetDriveTypeW reads local mount info only.
+    let drive_type = unsafe { GetDriveTypeW(PCWSTR(root_w.as_ptr())) };
+    drive_type == DRIVE_REMOVABLE && !looks_like_floppy(letter, dos_device(letter).as_deref())
+}
+
+/// Logs the removable drives listed though they can't be read, once per change (the list reloads
+/// often), so a drive in a report can be explained (#1516).
+fn log_unreadable_drives(mask: u32) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    if LAST.swap(mask, Ordering::Relaxed) == mask || mask == 0 {
+        return;
+    }
+    let letters: Vec<String> = (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:", char::from(b'A' + i)))
+        .collect();
+    log::info!(
+        "removable drives that can't be read, listed: {}",
+        letters.join(" ")
+    );
+}
+
 /// A drive that takes longer than this to give the drive list its label and free space is logged.
 const SLOW_DRIVE: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -685,6 +734,9 @@ enum Media {
     Locked,
     /// An empty slot, or a disk with nothing to read.
     None,
+    /// A disk that is there and can't be read (not formatted, damaged), or that didn't answer in
+    /// time: File Explorer lists it, and says why on opening it (#1516).
+    Unreadable,
 }
 
 /// What a failed space query says about the drive.
@@ -692,20 +744,47 @@ fn media_of(space: windows::core::Result<Option<(u64, u64)>>) -> Media {
     match space {
         Ok(Some((free, total))) => Media::Space(free, total),
         Err(e) if e.code() == windows::Win32::Foundation::FVE_E_LOCKED_VOLUME => Media::Locked,
-        Ok(None) | Err(_) => Media::None,
+        Ok(None) => Media::None,
+        Err(e) if no_disk(e.code()) => Media::None,
+        Err(_) => Media::Unreadable,
     }
+}
+
+/// Whether `code`, the answer of a space query, is what a drive without a disk says. Anything
+/// else is a disk that is there and fails. File Explorer's "Hide empty drives" (on unless the user
+/// turns it off) hides the first kind only.
+fn no_disk(code: windows::core::HRESULT) -> bool {
+    use windows::Win32::Foundation::{
+        ERROR_DEVICE_NOT_CONNECTED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DRIVE,
+        ERROR_NO_MEDIA_IN_DRIVE, ERROR_NOT_READY, ERROR_PATH_NOT_FOUND,
+    };
+    [
+        ERROR_NOT_READY,
+        ERROR_NO_MEDIA_IN_DRIVE,
+        ERROR_DEVICE_NOT_CONNECTED,
+        ERROR_FILE_NOT_FOUND,
+        ERROR_PATH_NOT_FOUND,
+        ERROR_INVALID_DRIVE,
+    ]
+    .iter()
+    .any(|error| error.to_hresult() == code)
 }
 
 /// Free and total bytes on removable media, if any is inserted, without the "insert a disk" prompt.
 fn media_space(root: &[u16]) -> Option<(u64, u64)> {
     match media(root) {
         Media::Space(free, total) => Some((free, total)),
-        Media::Locked | Media::None => None,
+        Media::Locked | Media::None | Media::Unreadable => None,
     }
 }
 
 /// What the drive at `root` holds, without the "insert a disk" prompt.
 fn media(root: &[u16]) -> Media {
+    media_of(query_space_quiet(root))
+}
+
+/// [`query_space`] without the "insert a disk" prompt.
+fn query_space_quiet(root: &[u16]) -> windows::core::Result<Option<(u64, u64)>> {
     use windows::Win32::System::Diagnostics::Debug::{
         SEM_FAILCRITICALERRORS, SetThreadErrorMode, THREAD_ERROR_MODE,
     };
@@ -713,14 +792,32 @@ fn media(root: &[u16]) -> Media {
     // SAFETY: changes only this thread's error mode and restores it; previous is an out param.
     let changed =
         unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&raw mut previous)) }.is_ok();
-    let media = media_of(query_space(root));
+    let space = query_space(root);
     if changed {
         // Ignored: putting back the mode just read can't reasonably fail, and there is nothing
         // else to restore if it did.
         // SAFETY: restores the previous mode.
         let _ = unsafe { SetThreadErrorMode(previous, None) };
     }
-    media
+    space
+}
+
+/// Why the drive at `root`, which couldn't be listed, can't be read, from what a space query
+/// answers; `None` when it answers (the failure was something else) or says nothing useful.
+fn fault_of(space: windows::core::Result<Option<(u64, u64)>>) -> Option<crate::shell::DriveFault> {
+    use crate::shell::DriveFault;
+    use windows::Win32::Foundation::{ERROR_UNRECOGNIZED_MEDIA, ERROR_UNRECOGNIZED_VOLUME};
+    let e = space.err()?;
+    if e.code() == windows::Win32::Foundation::FVE_E_LOCKED_VOLUME {
+        return None;
+    }
+    if [ERROR_UNRECOGNIZED_VOLUME, ERROR_UNRECOGNIZED_MEDIA]
+        .iter()
+        .any(|error| error.to_hresult() == e.code())
+    {
+        return Some(DriveFault::Unformatted);
+    }
+    Some(DriveFault::Unreadable(e.message()))
 }
 
 /// How long the drive list waits for an optical drive to say whether it holds a disc. A drive
@@ -738,6 +835,45 @@ fn optical_space(root: &[u16]) -> Option<(u64, u64)> {
     });
     rx.recv_timeout(OPTICAL_SPACE_WAIT).ok().flatten()
 }
+
+/// Asks every job at once, each on a thread of its own, and gives the answers in the order of the
+/// jobs: `None` for one that didn't answer within `wait` of the start (its thread finishes by
+/// itself). A failing drive can take many seconds to answer; it must hold up neither the others nor
+/// the list for longer than that (#1516).
+fn probe_within<K, T>(
+    jobs: Vec<K>,
+    wait: std::time::Duration,
+    probe: impl Fn(K) -> T + Send + Sync + 'static,
+) -> Vec<Option<T>>
+where
+    K: Send + 'static,
+    T: Send + 'static,
+{
+    let count = jobs.len();
+    let probe = std::sync::Arc::new(probe);
+    let (tx, rx) = std::sync::mpsc::channel();
+    for (ix, job) in jobs.into_iter().enumerate() {
+        let (tx, probe) = (tx.clone(), std::sync::Arc::clone(&probe));
+        crate::platform::spawn_thread("drive-probe", move || {
+            let _ = tx.send((ix, probe(job)));
+        });
+    }
+    drop(tx);
+    let deadline = std::time::Instant::now() + wait;
+    let mut answers: Vec<Option<T>> = (0..count).map(|_| None).collect();
+    for _ in 0..count {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((ix, answer)) => answers[ix] = Some(answer),
+            Err(_) => break,
+        }
+    }
+    answers
+}
+
+/// How long the drive list waits for the removable drives to say what they hold. One that takes
+/// longer is listed as one that can't be read, and the list goes on without it (#1516).
+const MEDIA_WAIT: std::time::Duration = std::time::Duration::from_millis(2000);
 
 /// How a drive's free space is read for its card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -815,6 +951,15 @@ fn handler_exe(path: &Path) -> Option<PathBuf> {
     handler_string(path, ASSOCSTR_EXECUTABLE).map(PathBuf::from)
 }
 
+/// Before `path` goes to a program the user picked: for an archive that may be File Explorer, whose
+/// window "Open folders in Arke" must leave alone.
+fn note_archive_opened(path: &Path) {
+    let name = path.file_name().map(|name| name.to_string_lossy());
+    if name.is_some_and(|name| arke_core::archive::archive_kind(&name).is_some()) {
+        takeover::note_archive_opened(path);
+    }
+}
+
 /// What Windows' association for `path`'s extension says about its default program (`what`).
 fn handler_string(path: &Path, what: windows::Win32::UI::Shell::ASSOCSTR) -> Option<String> {
     use windows::Win32::UI::Shell::{ASSOCF_NONE, AssocQueryStringW};
@@ -850,6 +995,10 @@ fn handler_string(path: &Path, what: windows::Win32::UI::Shell::ASSOCSTR) -> Opt
 impl Shell for WinShell {
     fn quick_access_pinned(&self) -> Option<Vec<PathBuf>> {
         quick_access::read_pins()
+    }
+
+    fn drives_now(&self) -> Option<Vec<(PathBuf, u32)>> {
+        arke_platform::windows::drives_now()
     }
 
     #[expect(
@@ -904,8 +1053,22 @@ impl Shell for WinShell {
         }));
 
         let mask = listed_drives();
+        // The removable drives are asked what they hold all at once, with a limit: a failing one
+        // can take many seconds, and must not hold up the others (#1516).
+        let removable: Vec<u8> = (0..26u8)
+            .filter(|&i| mask & (1 << i) != 0 && removable_disk(char::from(b'A' + i)))
+            .collect();
+        let answers = probe_within(removable.clone(), MEDIA_WAIT, |i| {
+            media(&wide(format!("{}:\\", char::from(b'A' + i))))
+        });
+        let mut asked = [None; 26];
+        for (i, answer) in removable.into_iter().zip(answers) {
+            asked[usize::from(i)] = Some(answer.unwrap_or(Media::Unreadable));
+        }
         // Removable drives left out for having no disk, logged when that set changes.
         let mut hidden = 0u32;
+        // Removable drives listed though they can't be read, logged likewise.
+        let mut unreadable_mask = 0u32;
         // Drives slow to give their label and space, logged when that set changes (#1409).
         let (mut slow, mut slow_mask) = (Vec::new(), 0u32);
         let mut discs = Vec::new();
@@ -926,10 +1089,18 @@ impl Shell for WinShell {
             // Skip empty removable slots (card readers, USB): opening them only gives "device not
             // ready", and Explorer hides them too. Empty slots answer without a disk prompt.
             // A locked BitLocker stick is no empty slot: Explorer lists it, to unlock it (#1450).
-            let removable_space = if drive_type == DRIVE_REMOVABLE && !floppy {
-                match media(&root_w) {
+            // One that is there and can't be read is listed too, as Explorer lists it, and opening
+            // it says why (#1516).
+            let mut unreadable = false;
+            let removable_space = if let Some(answer) = asked[usize::from(i)] {
+                match answer {
                     Media::Space(free, total) => Some((free, total)),
                     Media::Locked => None,
+                    Media::Unreadable => {
+                        unreadable = true;
+                        unreadable_mask |= 1 << i;
+                        None
+                    }
                     Media::None => {
                         hidden |= 1 << i;
                         continue;
@@ -953,6 +1124,8 @@ impl Shell for WinShell {
                         .unwrap_or_else(|| t!("drive.network").into_owned()),
                     true,
                 ),
+                // Not asked for its label when it can't be read: that could take as long again.
+                DRIVE_REMOVABLE if unreadable => (t!("drive.removable").into_owned(), false),
                 DRIVE_REMOVABLE => (
                     volume_label(&root_w).unwrap_or_else(|| t!("drive.removable").into_owned()),
                     false,
@@ -985,6 +1158,7 @@ impl Shell for WinShell {
         }
         places.extend(discs);
         log_hidden_drives(hidden);
+        log_unreadable_drives(unreadable_mask);
         log_slow_drives(slow_mask, &slow);
         places.extend(network_shortcuts());
         places.extend(wsl_distros().into_iter().map(wsl_place));
@@ -1131,6 +1305,13 @@ impl Shell for WinShell {
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
         let ours = std::env::current_exe().ok();
         name(&program).is_some_and(|program| ours.as_deref().and_then(name) == Some(program))
+    }
+
+    fn opens_as_folder(&self, path: &Path) -> bool {
+        arke_core::takeover::archive_opens_as_folder(
+            handler_progid(path).as_deref(),
+            handler_exe(path).as_deref(),
+        )
     }
 
     fn open_many(
@@ -1309,7 +1490,7 @@ impl Shell for WinShell {
         *UNELEVATED.get_or_init(|| !elevation::is_elevated())
             && !paths
                 .iter()
-                .any(|p| arke_core::remote::is_remote(p) || is_network_path(p))
+                .any(|p| arke_core::site::off_disk(p) || is_network_path(p))
     }
 
     fn file_op_elevated(
@@ -1937,6 +2118,14 @@ impl Shell for WinShell {
         bitlocker::is_locked(root)
     }
 
+    fn drive_fault(&self, root: &Path) -> Option<crate::shell::DriveFault> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "drive_fault must not run on the UI thread"
+        );
+        fault_of(query_space_quiet(&wide(root)))
+    }
+
     fn run_path_verb(&self, path: &Path, verb: &str) -> Result<(), ShellError> {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
@@ -2006,12 +2195,13 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "choose_app must not run on the UI thread"
         );
+        note_archive_opened(path);
         let owner = owner.map(|h| windows::Win32::Foundation::HWND(h.raw() as *mut _));
         // SAFETY: initializes STA on this dedicated background thread; ShellExecuteEx needs COM.
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        // Windows 10 treats the Unknown class's openas as a file nobody can open and shows its old
-        // "No program is associated" dialog instead (#239): it gets SHOpenWithDialog, as up to 0.6.
+        // Windows 10 treated the Unknown class's openas as a file nobody can open and showed its
+        // old "No program is associated" dialog instead (#239): it asks OpenWith.exe itself.
         // With no form short enough, both would get the path cut at `MAX_PATH`: the item's own
         // "openas", as File Explorer's "Choose another app" (#712).
         let item = arke_core::path::over_max_path(&long_path::shell_form(path))
@@ -2028,7 +2218,8 @@ impl Shell for WinShell {
                 open_with_dialog(path, owner)
             })
         } else {
-            open_with_dialog(path, owner)
+            use arke_platform::windows::open_with_launcher::Ask;
+            ask_launcher(path, owner, Ask::Open).unwrap_or_else(|| open_with_dialog(path, owner))
         };
         if com.is_ok() {
             // SAFETY: pairs with the successful CoInitializeEx above.
@@ -2066,6 +2257,7 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "open_with_type_app must not run on the UI thread"
         );
+        note_archive_opened(path);
         crate::shell_host::open_with_invoke(path, id)
     }
 
@@ -2078,7 +2270,14 @@ impl Shell for WinShell {
         // SAFETY: initializes STA on this dedicated background thread, as `choose_app` does.
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let result = set_default_app_dialog(path, owner);
+        // On Windows 10 (#1019), and on Windows 11 by now (#1865), the documented dialog only says to
+        // go to Settings.
+        let result = ask_launcher(
+            path,
+            owner,
+            arke_platform::windows::open_with_launcher::Ask::Default,
+        )
+        .unwrap_or_else(|| set_default_app_dialog(path, owner));
         if com.is_ok() {
             // SAFETY: pairs with the successful CoInitializeEx above.
             unsafe { CoUninitialize() };
@@ -2191,6 +2390,11 @@ impl Shell for WinShell {
     fn shortcut_target(&self, path: &Path) -> Option<(PathBuf, bool)> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         read_shortcut(path)
+    }
+
+    fn shortcut_record(&self, path: &Path) -> Option<(PathBuf, Option<bool>)> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        read_shortcut_record(path)
     }
 
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
@@ -2514,6 +2718,15 @@ impl Shell for WinShell {
         Ok(crate::platform::windows::net::disconnect(drive)?)
     }
 
+    fn add_network_location(&self, share: &Path) -> Result<(), ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        let root = known_folder(&FOLDERID_NetHood).ok_or(ShellError::Unsupported)?;
+        make_network_location(&root, &network_location_name(share), share, |lnk, share| {
+            write_share_link(lnk, share).map_err(|e| std::io::Error::other(e.to_string()))
+        })?;
+        Ok(())
+    }
+
     fn map_drive_dialog(&self, owner: Option<WindowRef>) -> Result<bool, ShellError> {
         Ok(crate::platform::windows::net::drive_dialog(owner, true)?)
     }
@@ -2536,7 +2749,14 @@ impl Shell for WinShell {
         page: u32,
         max: (u32, u32),
     ) -> Result<crate::shell::PdfRender, ShellError> {
-        crate::platform::windows::pdf::render_page(path, page, max).map_err(ShellError::from)
+        crate::platform::windows::pdf::render_page(path, page, max)
+            .map_err(ShellError::from)
+            // What a preview finds out, the thumbnails need not ask again.
+            .inspect_err(|e| {
+                if e.pdf_component_missing() {
+                    crate::thumb_host::note_pdf_missing();
+                }
+            })
     }
 
     fn pdf_thumbnail(
@@ -2903,6 +3123,35 @@ fn set_window_rect(
     true
 }
 
+/// Stacks Arke's windows as `front_to_back` lists them, each right behind the one before it,
+/// without activating any (#1730): restored windows open in their taskbar order, so each new one
+/// came in front of the others.
+pub(crate) fn stack_windows(front_to_back: &[WindowRef]) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
+    for pair in front_to_back.windows(2) {
+        let above = HWND(pair[0].raw() as *mut _);
+        let hwnd = HWND(pair[1].raw() as *mut _);
+        // SAFETY: a plain Win32 call on Arke's own windows.
+        if let Err(err) = unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(above),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            )
+        } {
+            log::warn!("cannot stack the restored windows: {err}");
+            return;
+        }
+    }
+}
+
 /// How long `raise` waits for a minimized window to be restored before it tries to activate it.
 const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
 /// How long `raise` keeps trying to take the foreground, and how far apart. Windows can apply the
@@ -2913,6 +3162,8 @@ const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
 /// is a window Arke can attach to, or none, and the switch is allowed.
 const RAISE_FOR: std::time::Duration = std::time::Duration::from_millis(800);
 const RAISE_RETRY_AFTER: std::time::Duration = std::time::Duration::from_millis(40);
+/// After how many refused tries (some 80 ms) an open Start is closed.
+const CLOSE_START_AFTER: u32 = 3;
 
 /// Returns whether the window ended up in front. Runs on the `to-front` thread.
 fn raise(hwnd: isize, also: Option<u32>) -> bool {
@@ -2959,8 +3210,45 @@ fn raise(hwnd: isize, also: Option<u32>) -> bool {
             );
             return false;
         }
+        // Start closes by itself in the first tries, or stays (#1824).
+        if tries == CLOSE_START_AFTER {
+            close_start();
+        }
         std::thread::sleep(RAISE_RETRY_AFTER);
     }
+}
+
+/// Closes Start if it is open, as a click on its button does: a folder opened from it at times
+/// leaves it there, and nothing may come in front of it (#1824). Asks Windows whether it is open
+/// first, because the same command opens it. For a thread without COM of its own.
+fn close_start() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{AppVisibility, IAppVisibility};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, PostMessageW, SC_TASKLIST, WM_SYSCOMMAND,
+    };
+    // SAFETY: initializes COM on this short-lived thread, undone below.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    // SAFETY: COM is initialized; a part of Windows, released before CoUninitialize.
+    let open = unsafe { CoCreateInstance(&AppVisibility, None, CLSCTX_INPROC_SERVER) }
+        // SAFETY: a plain call on the object just made.
+        .and_then(|shell: IAppVisibility| unsafe { shell.IsLauncherVisible() })
+        .is_ok_and(windows::core::BOOL::as_bool);
+    if com.is_ok() {
+        // SAFETY: pairs with the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    if !open {
+        return;
+    }
+    // SAFETY: a NUL-terminated literal; the taskbar is asked by a posted message without pointers.
+    let asked = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.and_then(|bar| {
+        let command = WPARAM(usize::try_from(SC_TASKLIST).unwrap_or(0));
+        // SAFETY: as above.
+        unsafe { PostMessageW(Some(bar), WM_SYSCOMMAND, command, LPARAM(0)) }
+    });
+    log::info!("window to front: Start was open, closing it: {asked:?}");
 }
 
 /// A window's class name, for the log ("none" without a window).
@@ -3058,6 +3346,45 @@ mod tests {
         assert_eq!(failed(ERROR_NOT_READY.0), Media::None);
         assert_eq!(media_of(Ok(None)), Media::None);
         assert_eq!(media_of(Ok(Some((1, 2)))), Media::Space(1, 2));
+    }
+
+    /// A stick that is not formatted, or damaged, is listed: only a drive that says "no disk" is an
+    /// empty slot (#1516).
+    #[test]
+    fn a_damaged_stick_is_no_empty_slot() {
+        use windows::Win32::Foundation::WIN32_ERROR;
+        let failed = |code: u32| media_of(Err(WIN32_ERROR(code).to_hresult().into()));
+        // Unrecognized volume, unrecognized media, corrupt disk, I/O device error.
+        for code in [1005, 1785, 1393, 1117] {
+            assert_ne!(failed(code), Media::None, "error {code}");
+        }
+    }
+
+    /// What a drive is told about itself on its page (#1516).
+    #[test]
+    fn a_drive_fault_is_told_from_the_error() {
+        use crate::shell::DriveFault;
+        use windows::Win32::Foundation::WIN32_ERROR;
+        let failed = |code: u32| fault_of(Err(WIN32_ERROR(code).to_hresult().into()));
+        assert_eq!(failed(1005), Some(DriveFault::Unformatted));
+        assert_eq!(failed(1785), Some(DriveFault::Unformatted));
+        assert!(matches!(failed(1393), Some(DriveFault::Unreadable(_))));
+        // A drive that answers, or one that is locked, has no fault to tell.
+        assert_eq!(fault_of(Ok(Some((1, 2)))), None);
+        assert_eq!(failed(0x8031_0000), None);
+    }
+
+    /// Two drives that take seconds to answer cost the list one wait together, and the drive that
+    /// answers at once is not held up by them (#1516).
+    #[test]
+    fn slow_drives_do_not_hold_each_other_up() {
+        let started = std::time::Instant::now();
+        let answers = probe_within(vec![0u64, 3000, 3000], Duration::from_millis(300), |ms| {
+            std::thread::sleep(Duration::from_millis(ms));
+            ms
+        });
+        assert_eq!(answers, vec![Some(0), None, None]);
+        assert!(started.elapsed() < Duration::from_millis(1500));
     }
 
     #[test]
@@ -3272,6 +3599,22 @@ fn open_item_as(
     };
     // SAFETY: the verb and the item are valid for the call; owner is Arke's own window.
     unsafe { ShellExecuteExW(&raw mut info) }
+}
+
+/// Windows' own window for `ask` (#1004 #1019 #1865), and how it ended; `None` when it can't be
+/// asked, with nothing shown.
+fn ask_launcher(
+    path: &Path,
+    owner: Option<windows::Win32::Foundation::HWND>,
+    ask: arke_platform::windows::open_with_launcher::Ask,
+) -> Option<windows::core::Result<()>> {
+    match arke_platform::windows::open_with_launcher::Launcher::start() {
+        Ok(launcher) => Some(launcher.show(path, owner, ask)),
+        Err(e) => {
+            log::warn!("OpenWith.exe can't be asked, falling back to SHOpenWithDialog: {e:?}");
+            None
+        }
+    }
 }
 
 /// `SHOpenWithDialog`, "Just once" only (see [`open_as`]). Blocks until the dialog closes;
@@ -3778,6 +4121,12 @@ fn shortcut_server(link: &windows::Win32::UI::Shell::IShellLinkW) -> Option<Path
 
 /// What the shortcut at `path` points to, and whether that is a folder. Reads the `.lnk` only.
 pub(crate) fn read_shortcut(path: &Path) -> Option<(PathBuf, bool)> {
+    read_shortcut_record(path).map(|(target, folder)| (target, folder.unwrap_or(false)))
+}
+
+/// What the shortcut at `path` points to, and whether it recorded that as a folder: `None` when it
+/// has no attributes of its target. Reads the `.lnk` only.
+fn read_shortcut_record(path: &Path) -> Option<(PathBuf, Option<bool>)> {
     use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, WIN32_FIND_DATAW};
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
@@ -3799,13 +4148,12 @@ pub(crate) fn read_shortcut(path: &Path) -> Option<(PathBuf, bool)> {
     unsafe { link.GetPath(&mut buf, &raw mut data, 0) }.ok()?;
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     if len == 0 {
-        return shortcut_server(&link).map(|server| (server, true));
+        return shortcut_server(&link).map(|server| (server, Some(true)));
     }
     let target = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
-    Some((
-        target,
-        data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
-    ))
+    let attributes = data.dwFileAttributes;
+    let folder = (attributes != 0).then_some(attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0);
+    Some((target, folder))
 }
 
 #[cfg(test)]
@@ -3860,6 +4208,116 @@ fn network_shortcuts() -> Vec<Place> {
         return Vec::new();
     };
     read_network_shortcuts(&root, read_shortcut)
+}
+
+/// Makes the network location `name` for `share` in the network locations folder `root`, as File
+/// Explorer's "Add a network location" does: a folder with a `desktop.ini` that makes it a folder
+/// shortcut, and a `target.lnk` that `write_link(lnk, share)` writes. A name that is taken gets
+/// " (2)" and so on; the folder made is returned (#1291).
+fn make_network_location(
+    root: &Path,
+    name: &str,
+    share: &Path,
+    write_link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
+    // Not in a folder's name: its separators, the characters Windows forbids, and the dots and
+    // spaces it can't end with.
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || "\\/:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_end_matches('.').trim_end();
+    let clean = if clean.is_empty() { "_" } else { clean };
+    std::fs::create_dir_all(root)?;
+    let mut folder = None;
+    for n in 1..100 {
+        let candidate = if n == 1 {
+            root.join(clean)
+        } else {
+            root.join(format!("{clean} ({n})"))
+        };
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => {
+                folder = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let folder = folder.ok_or_else(|| std::io::Error::other("no free name for the location"))?;
+    if let Err(e) = fill_network_location(&folder, share, &write_link) {
+        // Nothing half made is left behind.
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(e);
+    }
+    Ok(folder)
+}
+
+/// The files of the network location `folder`, just made empty (see [`make_network_location`]).
+fn fill_network_location(
+    folder: &Path,
+    share: &Path,
+    write_link: &impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW};
+    /// Attribute bits: read-only (what makes the shell read the folder's `desktop.ini`), hidden
+    /// and system.
+    const READ_ONLY: u32 = 0x1;
+    const HIDDEN_SYSTEM: u32 = 0x2 | 0x4;
+    let ini = folder.join("desktop.ini");
+    std::fs::write(
+        &ini,
+        "[.ShellClassInfo]\r\nCLSID2={0AFACED1-E828-11D1-9187-B532F1E9575D}\r\nFlags=2\r\n",
+    )?;
+    write_link(&folder.join("target.lnk"), share)?;
+    // Without them the shell shows a plain folder, and the file where it shouldn't be. Only
+    // asked for: a folder that stays plain is still listed here.
+    for (path, bits) in [(ini.as_path(), HIDDEN_SYSTEM), (folder, READ_ONLY)] {
+        let name = wide(path.as_os_str());
+        // SAFETY: name is NUL-terminated and outlives the call.
+        let _ =
+            unsafe { SetFileAttributesW(PCWSTR(name.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(bits)) };
+    }
+    Ok(())
+}
+
+/// A network location's `target.lnk`: a shortcut to `share`.
+fn write_share_link(lnk: &Path, share: &Path) -> Result<(), ShellError> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::Interface;
+    let _com = crate::platform::windows::fileops::Com::init()?;
+    let target = wide(share.as_os_str());
+    let save_to = wide(lnk.as_os_str());
+    // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component.
+    let shell_link: IShellLinkW =
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a plain call on a valid link; target is NUL-terminated and outlives the call.
+    unsafe { shell_link.SetPath(PCWSTR(target.as_ptr())) }?;
+    let file: IPersistFile = shell_link.cast()?;
+    // SAFETY: a plain call on a valid object; save_to is NUL-terminated and outlives the call.
+    Ok(unsafe { file.Save(PCWSTR(save_to.as_ptr()), true) }?)
+}
+
+/// What File Explorer calls a network location it makes for `share` (`\\server\share`):
+/// "share on server".
+fn network_location_name(share: &Path) -> String {
+    let text = share.to_string_lossy();
+    let mut parts = text.trim_start_matches('\\').split('\\');
+    if let (Some(server), Some(name)) = (parts.next(), parts.next())
+        && !server.is_empty()
+        && !name.is_empty()
+    {
+        return t!("net.location_name", share = name, server = server).into_owned();
+    }
+    text.into_owned()
 }
 
 fn read_network_shortcuts(
@@ -3936,6 +4394,32 @@ mod floppy_tests {
 #[cfg(test)]
 mod network_shortcut_tests {
     use super::*;
+
+    /// A network location made here is read back as one, and a name that is taken is not
+    /// overwritten (#1291).
+    #[test]
+    fn a_network_location_made_here_is_listed_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let share = Path::new(r"\\nas\media");
+        let link =
+            |lnk: &Path, share: &Path| std::fs::write(lnk, share.to_string_lossy().as_bytes());
+        make_network_location(root, "media on nas", share, link).unwrap();
+        make_network_location(root, "media on nas", share, link).unwrap();
+        make_network_location(root, "a/b:c", Path::new(r"\\nas\other"), link).unwrap();
+        let places = read_network_shortcuts(root, |lnk| {
+            let text = std::fs::read_to_string(lnk).ok()?;
+            Some((PathBuf::from(text), true))
+        });
+        let labels: Vec<&str> = places.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(labels, ["a_b_c", "media on nas", "media on nas (2)"]);
+        // As text: `\\nas` alone is no UNC prefix, so `Path::starts_with` would never match it.
+        assert!(
+            places
+                .iter()
+                .all(|p| p.path.to_string_lossy().starts_with(r"\\nas\"))
+        );
+    }
 
     #[test]
     fn imports_valid_folder_shortcuts_and_skips_incomplete_or_unresolvable_ones() {

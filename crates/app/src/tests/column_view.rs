@@ -2,7 +2,7 @@
 //! divider, the minimum width, fitting a column to its longest name, saving the widths), drops on
 //! the parent column, the drives at a drive root, and the parent column's live listing.
 
-use gpui::{Modifiers, MouseButton, Pixels, Point, point, px};
+use gpui::{Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, point, px};
 
 use super::*;
 use crate::prefs::ViewColumn;
@@ -242,11 +242,12 @@ fn double_clicking_a_divider_fits_the_column(cx: &mut TestAppContext) {
     );
     assert_eq!(name_tips(cx, 2), [false, true], "only the cut-off name");
 
-    // Parent: the border, the list's and the row's padding, the icon and its gap, the name, the
-    // folder arrow with its gap, and a little air.
+    // Parent: the border, the margins beside the row (the list's inset on both sides), the row's
+    // padding, the icon and its gap, the name, the folder arrow with its gap, and a little air.
     let at = parent_divider(&view, cx);
     double_click(cx, at);
-    let want = (px(1. + 32. + 16. + 8.) + text_w(LONG) + px(8. + 12. + 4.)).ceil();
+    let before = crate::theme::list_inset() * 2. + px(1. + 16. + 16. + 8.);
+    let want = (before + text_w(LONG) + px(8. + 12. + 4.)).ceil();
     assert_eq!(
         crate::prefs::view_column_width(ViewColumn::Parent),
         Some(want)
@@ -514,8 +515,9 @@ fn a_parent_column_row_drags_like_a_list_row(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(blank, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    // Above the parent are the drives and C:\.
     let carried = cx.update(|_, cx| {
-        crate::explorer::DraggedFiles::from_parent_column(view.downgrade(), 0).paths(cx)
+        crate::explorer::DraggedFiles::from_level(view.downgrade(), 2, 0).paths(cx)
     });
     assert_eq!(carried, [PathBuf::from(r"C:\m\aaa")]);
     cx.simulate_mouse_up(blank, MouseButton::Left, Modifiers::none());
@@ -1023,4 +1025,407 @@ fn the_column_view_selects_with_a_marquee(cx: &mut TestAppContext) {
     assert!(!view.update(cx, |v, _| v.marquee_started_for_test()));
     cx.simulate_mouse_up(in_parent, MouseButton::Left, none);
     assert_eq!(view.update(cx, |v, _| selected_names(v)).len(), 4);
+}
+
+// ───────────────────────── The columns above the parent (#247) ─────────────────────────
+
+/// `C:\a\b\c\d` in the column view: every level above holds the next one and `other`, `d` four
+/// files; two drives. The columns left of the parent's are `ancestor-1-…` (`C:\a\b`),
+/// `ancestor-2-…` (`C:\a`), `ancestor-3-…` (`C:\`) and `ancestor-4-…` (the drives).
+fn open_deep(
+    cx: &mut TestAppContext,
+) -> (
+    Arc<FakeFs>,
+    Arc<FakeShell>,
+    Entity<Explorer>,
+    &mut VisualTestContext,
+) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\", vec![dir("a"), dir("other")]);
+    fs.insert_dir(r"C:\a", vec![dir("b"), dir("other")]);
+    fs.insert_dir(r"C:\a\other", vec![file("o.txt", 1)]);
+    fs.insert_dir(r"C:\a\b", vec![dir("c"), dir("other")]);
+    fs.insert_dir(r"C:\a\b\c", vec![dir("d"), dir("other")]);
+    fs.insert_dir(
+        r"C:\a\b\c\d",
+        ["w.txt", "x.txt", "y.txt", "z.txt"]
+            .map(|n| file(n, 1))
+            .into(),
+    );
+    fs.insert_dir(r"D:\", vec![file("d.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_places.lock().extend([
+        drive("Local Disk (C:)", r"C:\", false),
+        drive("Data (D:)", r"D:\", false),
+    ]);
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\a\b\c\d");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", |v| {
+        loaded(r"C:\a\b\c\d")(v) && v.places.len() >= 2
+    });
+    cx.simulate_resize(gpui::size(px(1800.), px(800.)));
+    cx.dispatch_action(crate::explorer::ViewColumns);
+    wait_until(cx, &view, "parent column", |v| {
+        v.parent_column_names() == ["d", "other"]
+    });
+    redraw(cx);
+    (fs, shell, view, cx)
+}
+
+/// One notch of the wheel sideways over the list: `by` above zero is toward the drives.
+fn wheel_sideways(view: &Entity<Explorer>, cx: &mut VisualTestContext, by: f32) {
+    let list = view.update(cx, |v, _| v.list_bounds_for_test());
+    cx.simulate_event(ScrollEvent {
+        position: list.center(),
+        delta: ScrollDelta::Lines(point(by, 0.)),
+        ..ScrollEvent::default()
+    });
+    redraw(cx);
+}
+
+/// Scrolls the columns toward the drives until the one drawn as `column` is whole in view.
+fn bring_in(view: &Entity<Explorer>, cx: &mut VisualTestContext, column: &'static str) {
+    let left = view.update(cx, |v, _| v.list_bounds_for_test()).left();
+    for _ in 0..200 {
+        if cx
+            .debug_bounds(column)
+            .is_some_and(|b| b.left() >= left - px(0.5))
+        {
+            return;
+        }
+        wheel_sideways(view, cx, 1.);
+    }
+    panic!("{column} never came into view");
+}
+
+/// Waits until `selector` is drawn (a column's rows come once its folder is listed).
+fn wait_drawn(cx: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<Pixels> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        redraw(cx);
+        if let Some(bounds) = cx.debug_bounds(selector) {
+            return bounds;
+        }
+        assert!(Instant::now() < deadline, "{selector} isn't drawn");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The parent's column starts at the list's left edge: the columns show their end.
+fn at_the_end(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
+    let list = view.update(cx, |v, _| v.list_bounds_for_test());
+    cx.debug_bounds("parent-column")
+        .is_some_and(|b| (b.left() - list.left()).abs() < px(0.5))
+}
+
+/// A deep folder opens looking as it did with three columns, and lists no more: the levels above
+/// the parent are listed once they come on screen, each then, one by one.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_levels_above_the_parent_are_listed_as_they_come_in(cx: &mut TestAppContext) {
+    let (fs, _shell, view, cx) = open_deep(cx);
+    set_preview(cx, true);
+    redraw(cx);
+    let above = [r"C:\a\b", r"C:\a", r"C:\"].map(Path::new);
+    let listed = || above.map(|dir| fs.listings_of(dir));
+    assert!(at_the_end(&view, cx), "the parent is the first column");
+    let list = view.update(cx, |v, _| v.list_bounds_for_test());
+    let parent = cx.debug_bounds("parent-column").expect("drawn");
+    assert_eq!(parent.size.width, px(240.));
+    let row = cx.debug_bounds("row-0").expect("the current column's rows");
+    assert!(row.left() > parent.right() && row.right() <= list.right());
+    assert!(cx.debug_bounds("preview-pane").is_some());
+    assert!(cx.debug_bounds("ancestor-1-column").is_none());
+    assert_eq!(listed(), [0, 0, 0], "nothing above the parent");
+
+    // The first bit of the next level on screen: that level is listed, the ones above aren't.
+    wheel_sideways(&view, cx, 1.);
+    wait_drawn(cx, "ancestor-1-row-1");
+    assert_eq!(listed(), [1, 0, 0]);
+    // The preview stays where it was.
+    assert!(
+        cx.debug_bounds("preview-pane")
+            .is_some_and(|p| p.left() >= list.right())
+    );
+
+    // Back at the end, the levels that were there are still watched, and not listed again.
+    wheel_sideways(&view, cx, -100.);
+    assert!(at_the_end(&view, cx));
+    wheel_sideways(&view, cx, 1.);
+    wait_drawn(cx, "ancestor-1-row-1");
+    assert_eq!(listed(), [1, 0, 0]);
+}
+
+/// Scrolled to its start, the view shows every level of the path, the drives first, each with the
+/// folder gone into marked; a screen reader finds a list named after each.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn every_level_of_the_path_has_a_column(cx: &mut TestAppContext) {
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-4-column");
+    wait_drawn(cx, "ancestor-4-drive-1");
+    let mut last = px(-1.);
+    for (column, row) in [
+        ("ancestor-4-column", "ancestor-4-drive-0"),
+        ("ancestor-3-column", "ancestor-3-row-0"),
+        ("ancestor-2-column", "ancestor-2-row-0"),
+        ("ancestor-1-column", "ancestor-1-row-0"),
+    ] {
+        wait_drawn(cx, row);
+        let bounds = cx.debug_bounds(column).expect("drawn");
+        assert!(bounds.left() > last, "{column} is right of the one above");
+        last = bounds.left();
+    }
+    screen::connect(cx);
+    let screen = screen::Screen::read(cx);
+    let lists = screen.labels("ListBox");
+    for name in [r"C:\", "a", "b", "c", "d"] {
+        assert!(lists.iter().any(|l| l == name), "{name}: {lists:?}");
+    }
+    let marked: Vec<&str> = screen
+        .with_role("ListBoxOption")
+        .filter(|n| n.selected() == Some(true))
+        .map(|n| n.label())
+        .collect();
+    for name in ["a", "b", "c", "d"] {
+        assert!(marked.contains(&name), "{name}: {marked:?}");
+    }
+}
+
+/// A click on a folder two levels up goes there, in the column view still, with that level as the
+/// parent and the ones above it kept as they are; the levels below are let go of.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_click_levels_up_goes_there_and_keeps_the_levels_above(cx: &mut TestAppContext) {
+    let (fs, _shell, view, cx) = open_deep(cx);
+    let (a, b, c) = (
+        Path::new(r"C:\a"),
+        Path::new(r"C:\a\b"),
+        Path::new(r"C:\a\b\c"),
+    );
+    bring_in(&view, cx, "ancestor-3-column");
+    wait_drawn(cx, "ancestor-3-row-1");
+    let other = wait_drawn(cx, "ancestor-2-row-1").center();
+    cx.simulate_click(other, Modifiers::none());
+    wait_until(cx, &view, "there", loaded(r"C:\a\other"));
+    redraw(cx);
+    view.update(cx, |v, _| {
+        assert_eq!(v.view_mode, crate::explorer::ViewMode::Columns);
+        assert_eq!(v.parent_column_names(), ["b", "other"]);
+    });
+    assert!(at_the_end(&view, cx), "the folder gone to is in view");
+    assert_eq!(fs.listings_of(a), 1, "the column that was there");
+    wait_shell_in(cx, "the levels below let go of", || {
+        fs.watcher_count(b) == 0 && fs.watcher_count(c) == 0
+    });
+    wheel_sideways(&view, cx, 1.);
+    wait_drawn(cx, "ancestor-1-row-1");
+    assert_eq!(fs.listings_of(Path::new(r"C:\")), 1, "nor this one again");
+}
+
+/// Left goes up into a column that is there already, and the view follows the keyboard: an arrow
+/// key brings the current column back when the levels above were scrolled to.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_keyboard_brings_the_current_column_back(cx: &mut TestAppContext) {
+    let (fs, _shell, view, cx) = open_deep(cx);
+    view.update(cx, |v, cx| v.select_index(0, cx));
+    redraw(cx);
+    bring_in(&view, cx, "ancestor-1-column");
+    wait_drawn(cx, "ancestor-1-row-1");
+    cx.simulate_keystrokes("down");
+    redraw(cx);
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(1));
+    assert!(at_the_end(&view, cx), "back with the arrow key");
+
+    bring_in(&view, cx, "ancestor-1-column");
+    cx.simulate_keystrokes("left");
+    wait_until(cx, &view, "up", loaded(r"C:\a\b\c"));
+    redraw(cx);
+    assert!(at_the_end(&view, cx), "and after going up");
+    assert_eq!(
+        view.update(cx, |v, _| v.parent_column_names()),
+        ["c", "other"]
+    );
+    assert_eq!(fs.listings_of(Path::new(r"C:\a\b")), 1, "listed already");
+}
+
+/// Files go into a folder two levels above the parent and come out of it as with the parent's
+/// column.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_second_level_above_drags_and_takes_drops(cx: &mut TestAppContext) {
+    let (_fs, shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-2-column");
+    let other = wait_drawn(cx, "ancestor-2-row-1").center();
+    let x = centre(cx, "name:x.txt");
+    drag_and_drop(cx, x, other, Modifiers::none());
+    wait_shell_in(cx, "the move in", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Move {
+            sources: vec![PathBuf::from(r"C:\a\b\c\d\x.txt")],
+            dest: PathBuf::from(r"C:\a\other"),
+        }]
+    );
+
+    redraw(cx);
+    let other = centre(cx, "ancestor-2-row-1");
+    let row = view.update(cx, |v, _| v.row_height());
+    let blank = centre(cx, "name:z.txt") + point(px(0.), row * 4.);
+    drag_and_drop(cx, other, blank, Modifiers::none());
+    wait_shell_in(cx, "the move out", || shell.ops().len() == 2);
+    assert_eq!(
+        shell.ops()[1],
+        FileOp::Move {
+            sources: vec![PathBuf::from(r"C:\a\other")],
+            dest: PathBuf::from(r"C:\a\b\c\d"),
+        }
+    );
+}
+
+/// With the levels above scrolled to, a rectangle drawn in the current column selects the rows
+/// under it there, and a press in the parent's column still starts none.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_marquee_counts_the_sideways_scroll(cx: &mut TestAppContext) {
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-1-column");
+    let none = Modifiers::none();
+    let row = view.update(cx, |v, _| v.row_height());
+    let (first, second) = (centre(cx, "name:w.txt"), centre(cx, "name:x.txt"));
+    let start = point(first.x + px(120.), first.y + row * 6.);
+    let end = point(second.x + px(150.), second.y);
+    cx.simulate_mouse_down(start, MouseButton::Left, none);
+    cx.simulate_mouse_move(end, Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(end, MouseButton::Left, none);
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        ["x.txt", "y.txt", "z.txt"]
+    );
+    // Blank space of the parent's column, right of where that column sits at the end.
+    let parent = cx.debug_bounds("parent-column").expect("drawn");
+    let in_parent = point(parent.center().x, start.y);
+    cx.simulate_mouse_down(in_parent, MouseButton::Left, none);
+    assert!(!view.update(cx, |v, _| v.marquee_started_for_test()));
+    cx.simulate_mouse_up(in_parent, MouseButton::Left, none);
+    assert_eq!(view.update(cx, |v, _| selected_names(v)).len(), 3);
+}
+
+/// The divider of a level above the parent sizes all of them, its own column staying put under
+/// the pointer.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_divider_above_the_parent_sizes_every_level(cx: &mut TestAppContext) {
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-2-column");
+    let before = cx.debug_bounds("ancestor-1-column").expect("drawn");
+    let grab = point(before.right() - px(1.), before.top() + px(200.));
+    drag_by(cx, grab, px(60.));
+    release(cx, point(grab.x + px(60.), grab.y));
+    assert_eq!(saved(cx).parent, Some(300));
+    redraw(cx);
+    let after = cx.debug_bounds("ancestor-1-column").expect("drawn");
+    assert!((after.left() - before.left()).abs() < px(1.), "{after:?}");
+    assert_eq!(after.size.width, px(300.));
+}
+
+/// In a folder of a drive, the drives are the column above the drive's: a click on another one
+/// goes there.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn the_drives_are_the_first_level(cx: &mut TestAppContext) {
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-4-column");
+    let data = wait_drawn(cx, "ancestor-4-drive-1").center();
+    cx.simulate_click(data, Modifiers::none());
+    wait_until(cx, &view, "on D:", loaded(r"D:\"));
+    redraw(cx);
+    view.update(cx, |v, _| {
+        assert_eq!(v.view_mode, crate::explorer::ViewMode::Columns);
+        assert!(v.parent_column_drives().is_some(), "the drives beside it");
+    });
+}
+
+/// A divider that comes under the pointer while the columns scroll doesn't stop them: the wheel
+/// goes through it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_wheel_goes_through_a_divider(cx: &mut TestAppContext) {
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    let on_divider = parent_divider(&view, cx);
+    let hit = cx
+        .debug_bounds("parent-column-resize")
+        .expect("the divider");
+    assert!(hit.contains(&on_divider));
+    cx.simulate_event(ScrollEvent {
+        position: on_divider,
+        delta: ScrollDelta::Lines(point(1., 0.)),
+        ..ScrollEvent::default()
+    });
+    redraw(cx);
+    assert!(!at_the_end(&view, cx), "the columns moved");
+}
+
+/// The rows of all columns line up, at every density: the same height from the same top. A row of
+/// a level above fills its column between the margins the current column's rows have, however
+/// short its name, so the folder arrows stand in one line.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_rows_of_all_columns_line_up(cx: &mut TestAppContext) {
+    use crate::settings::Density;
+    let (_fs, _shell, view, cx) = open_deep(cx);
+    let drawn = |cx: &mut VisualTestContext, selector: &'static str| {
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"))
+    };
+    for density in [Density::Standard, Density::Compact, Density::Comfortable] {
+        cx.update(|_, cx| {
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.density = density, cx));
+        });
+        redraw(cx);
+        bring_in(&view, cx, "ancestor-1-column");
+        wait_drawn(cx, "ancestor-1-row-1");
+        for (column, rows) in [
+            ("parent-column", ["parent-row-0", "parent-row-1"]),
+            (
+                "ancestor-1-column",
+                ["ancestor-1-row-0", "ancestor-1-row-1"],
+            ),
+        ] {
+            let column = drawn(cx, column);
+            for (selector, middle) in rows.into_iter().zip(["row-0", "row-1"]) {
+                let (row, middle) = (drawn(cx, selector), drawn(cx, middle));
+                assert!(
+                    (row.top() - middle.top()).abs() < px(0.5),
+                    "{density:?}: {selector} {row:?}, beside it {middle:?}"
+                );
+                assert_eq!(row.size.height, middle.size.height, "{density:?}");
+                let left = row.left() - column.left();
+                assert!(
+                    (left - crate::theme::list_inset()).abs() < px(1.),
+                    "{left:?}"
+                );
+                // As much on the right, and the column's border.
+                let right = column.right() - row.right() - px(1.);
+                assert!((right - left).abs() < px(1.), "{selector}: {right:?}");
+            }
+        }
+    }
+}
+
+/// Leaving the column view stops watching every level that was on screen.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn leaving_the_column_view_drops_every_watch(cx: &mut TestAppContext) {
+    let (fs, _shell, view, cx) = open_deep(cx);
+    bring_in(&view, cx, "ancestor-3-column");
+    let levels = [r"C:\a\b\c", r"C:\a\b", r"C:\a", r"C:\"].map(Path::new);
+    for dir in levels {
+        wait_watcher(&fs, dir);
+    }
+    cx.dispatch_action(crate::explorer::ViewDetails);
+    wait_shell_in(cx, "the watches stopped", || {
+        levels.iter().all(|dir| fs.watcher_count(dir) == 0)
+    });
 }

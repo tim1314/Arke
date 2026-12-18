@@ -90,19 +90,26 @@ fn wait(cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&mut VisualTestCon
 }
 
 /// The app's shell is the local one wrapped for remote locations: what Windows says about Quick
-/// Access pins and recent files must come through it, not the trait's defaults.
+/// Access pins, recent files and the drives must come through it, not the trait's defaults.
 #[test]
 fn the_wrapped_shell_answers_like_the_local_one() {
     let local = Arc::new(FakeShell::default());
     *local.quick_access.lock() = Some(vec![PathBuf::from(r"C:\w\pinned")]);
     local.recent_off.store(true, Ordering::Relaxed);
+    *local.drives.lock() = Some(vec![(PathBuf::from(r"C:\"), 3)]);
     let shell = crate::remote_shell::RemoteShell::new(local, crate::remote_shell::test_remotes());
-    let (pins, recent) =
-        std::thread::spawn(move || (shell.quick_access_pinned(), shell.recent_files_enabled()))
-            .join()
-            .unwrap();
+    let (pins, recent, drives) = std::thread::spawn(move || {
+        (
+            shell.quick_access_pinned(),
+            shell.recent_files_enabled(),
+            shell.drives_now(),
+        )
+    })
+    .join()
+    .unwrap();
     assert_eq!(pins, Some(vec![PathBuf::from(r"C:\w\pinned")]));
     assert!(!recent);
+    assert_eq!(drives, Some(vec![(PathBuf::from(r"C:\"), 3)]));
 }
 
 #[gpui::test]
@@ -302,6 +309,81 @@ fn plain_http_sign_in_asks_before_sending_the_password(cx: &mut TestAppContext) 
             .clone()
     });
     assert!(allowed.is_empty(), "{allowed:?}");
+}
+
+/// FTP is a choice of the add dialog, with its own port, and sends nothing before the user said
+/// that the password and the files may go unencrypted (the address here is not this computer, and
+/// nothing is sent to it: the test stops at the warning).
+#[gpui::test]
+fn ftp_is_added_in_the_dialog_and_asks_before_going_unencrypted(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_remote(cx, fs, r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    connect(cx);
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_net_dialog(NetDialogKind::Map { letters: vec!['Z'] }, None, window, cx);
+        });
+    });
+    let dialog = ws.update(cx, |ws, _| ws.net_dialog_for_test()).unwrap();
+    press(cx, &t!("net.proto_ftp"));
+    type_in(cx, &t!("net.host"), "192.0.2.7");
+    let url = dialog
+        .update(cx, |d, cx| d.remote_url_for_test(cx))
+        .unwrap();
+    assert_eq!(url.scheme, arke_core::remote::Scheme::Ftp);
+    assert_eq!(url.port, 21, "FTP's own port, not SSH's");
+    assert_eq!(url.user, None, "an account is not needed to be anonymous");
+    type_in(cx, &t!("net.user_dav"), "u");
+    type_in(cx, &t!("net.password"), "pw");
+    cx.simulate_keystrokes("enter");
+    let warning = t!("net.insecure_title").into_owned();
+    wait(cx, "the warning", &|cx| alerts(cx).contains(&warning));
+    // The warning only, no error: nothing was tried.
+    assert_eq!(alerts(cx), std::slice::from_ref(&warning));
+    let allowed = cx.update(|_, cx| {
+        SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .insecure_http
+            .clone()
+    });
+    assert!(allowed.is_empty(), "{allowed:?}");
+}
+
+/// #1169: an FTP address typed with its password, as File Explorer takes one, opens the server
+/// signed in with that password, and the password goes no further: the location and the path bar
+/// show the address without it.
+#[gpui::test]
+fn an_ftp_address_typed_with_its_password_signs_in_with_it(cx: &mut TestAppContext) {
+    let (root, _guard) = temp_dir("ftp-typed");
+    std::fs::write(root.join("hello.txt"), b"hi").unwrap();
+    let server =
+        arke_remote::testing_ftp::serve_ftp(root, arke_remote::testing_ftp::FtpOptions::default());
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_remote(cx, fs, r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input(&format!(
+        "ftp://{USER}:{PASSWORD}@127.0.0.1:{}/",
+        server.port
+    ));
+    cx.simulate_keystrokes("enter");
+    let shown = format!("ftp://{USER}@127.0.0.1:{}", server.port);
+    wait_until(cx, &view, "the server's folder", loaded(&shown));
+    let (names, path, bar) = view.update(cx, |v, cx| {
+        let path = v.current_path().unwrap().to_string_lossy().into_owned();
+        (names(v), path, v.path_text(cx))
+    });
+    assert_eq!(names, ["hello.txt"], "signed in with the typed password");
+    let crumbs = super::path_bar::crumbs(cx).join(" ");
+    for text in [path, bar, crumbs] {
+        assert!(!text.contains(PASSWORD), "the password shows: {text}");
+    }
 }
 
 #[gpui::test]
@@ -796,7 +878,11 @@ fn created_and_dimensions_are_not_offered_for_sorting_on_a_server(cx: &mut TestA
     ] {
         assert!(columns.contains(&kept), "{kept:?} stays: {columns:?}");
     }
-    for gone in [SortColumn::Created, SortColumn::Dimensions] {
+    for gone in [
+        SortColumn::Created,
+        SortColumn::Dimensions,
+        SortColumn::Length,
+    ] {
         assert!(!columns.contains(&gone), "{gone:?} is not offered");
     }
 }

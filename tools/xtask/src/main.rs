@@ -16,7 +16,9 @@
 //!                                                 crates/app/assets/whats_new
 //! cargo xtask release-version <stable|rc|nightly> [--number N]
 //!                                                 print the version a build would get
-//! cargo xtask i18n <status|missing|merge> ...     translation helper for the locale files (i18n.rs)
+//! cargo xtask i18n <status|report|check|missing|merge|add> ...
+//!                                                 translation helper for the locale files, and
+//!                                                 the tool that adds a language (i18n.rs)
 //! cargo xtask licenses                            regenerate THIRD_PARTY_LICENSES.md (cargo-about)
 //! cargo xtask build <stable|rc|nightly> [--number N] [--arch x64|arm64] [--fast]
 //!                                                 package the exes into dist/ (exe, installer,

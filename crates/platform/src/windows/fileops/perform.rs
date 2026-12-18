@@ -8,6 +8,7 @@ use std::sync::Arc;
 use windows::Win32::Foundation::ERROR_CANCELLED;
 
 use super::engine::{Elevated, EngineUndo, perform_recorded};
+use super::recycle::{ask_over, recycle_tracked};
 use super::{Com, HIDE_PROGRESS, WINDOWS_ASKS, run_on_sta};
 use crate::error::PlatformError;
 use crate::types::WindowRef;
@@ -133,6 +134,13 @@ fn tracked(
     if matches!(op, FileOp::Copy { .. } | FileOp::Move { .. }) {
         return settled(&SettledOp::unchecked(op.clone()), owner, progress);
     }
+    if let FileOp::Delete {
+        paths,
+        recycle: true,
+    } = op
+    {
+        return recycle_tracked(paths, owner, progress);
+    }
     let _watches = arke_core::watches::hold(op.leaving());
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
     // their targets; see windows/purge.rs). Nothing to undo.
@@ -143,99 +151,11 @@ fn tracked(
     {
         return (purge::purge(paths, progress), None);
     }
-    // Fast Recycle Bin: what it can take goes there directly, the rest through
-    // the engine below (windows/fast_recycle.rs). Items too big for their drive's bin stay where they
-    // are and are reported, so Arke asks about deleting them permanently instead of Windows.
-    let mut fast = Vec::new();
-    let mut too_big = Vec::new();
-    let mut unsure = false;
-    let rest;
-    let op = match op {
-        FileOp::Delete {
-            paths,
-            recycle: true,
-        } => {
-            use fast_recycle::{Fit, Outcome};
-            let mut left = Vec::new();
-            let mut batch = fast_recycle::Batch::tracked(progress);
-            let mut limits = fast_recycle::Limits::default();
-            let mut cancelled = false;
-            for path in paths {
-                // Like the engine: stop before the next item; what is in the bin stays there,
-                // and undo puts it back. Paused, it waits here.
-                progress.wait_if_paused();
-                if progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    cancelled = true;
-                    break;
-                }
-                let began = std::time::Instant::now();
-                let size = match batch.as_mut().map(|b| b.recycle(path)) {
-                    Some(Outcome::Recycled(now)) => {
-                        // Counted, not logged: the summary reads the spread when it ends.
-                        progress.log.files.record(began.elapsed());
-                        progress
-                            .done
-                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        fast.extend(put_back(path, &now));
-                        continue;
-                    }
-                    Some(Outcome::TooBig) => {
-                        too_big.push(path.clone());
-                        continue;
-                    }
-                    Some(Outcome::Engine { size }) => size,
-                    None => None,
-                };
-                // Cancelled while the fast path waited for the bin to be counted (#1163): this
-                // item stays where it is too.
-                if progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    cancelled = true;
-                    break;
-                }
-                let moved = batch.as_ref().map_or(0, |b| b.moved_bytes(path));
-                match limits.take(path, size, moved) {
-                    Fit::TooBig => {
-                        too_big.push(path.clone());
-                        continue;
-                    }
-                    Fit::Bin(bytes) => {
-                        if let Some(batch) = &mut batch {
-                            batch.left_to_engine(path, bytes);
-                        }
-                    }
-                    Fit::Unsure => unsure = true,
-                }
-                left.push(path.clone());
-            }
-            if let Some(batch) = batch {
-                batch.finish();
-            }
-            if !fast.is_empty() {
-                progress.log.ran("fast recycle");
-            }
-            if cancelled || left.is_empty() {
-                let outcome = if cancelled {
-                    Ok(OpOutcome::Cancelled)
-                } else {
-                    with_too_big(Ok(OpOutcome::Done), too_big)
-                };
-                return (outcome, (!fast.is_empty()).then_some(Undo::PutBack(fast)));
-            }
-            rest = FileOp::Delete {
-                paths: left,
-                recycle: true,
-            };
-            &rest
-        }
-        other => other,
-    };
     HIDE_PROGRESS.set(true);
-    WINDOWS_ASKS.set(unsure);
     let (result, undo) =
         perform_recorded(op, owner, false, Some(Arc::clone(progress)), None, false);
-    WINDOWS_ASKS.set(false);
     HIDE_PROGRESS.set(false);
-    (with_too_big(result, too_big), with_fast(undo, fast))
+    (result, undo.recorded())
 }
 
 /// Runs a copy or move whose name conflicts Arke has settled with the user ([`SettledOp`]), with
@@ -275,7 +195,7 @@ fn settled(
 /// What undoes an operation that Arke did in part itself (`fast`) and in part through the
 /// engine. Nothing when the engine's part went unrecorded: an undo of only some of the items
 /// would look like it undid the whole operation.
-fn with_fast(engine: EngineUndo, fast: Vec<PutBack>) -> Option<Undo> {
+pub(super) fn with_fast(engine: EngineUndo, fast: Vec<PutBack>) -> Option<Undo> {
     match engine {
         EngineUndo::Unrecorded => None,
         EngineUndo::Recorded(undo) if fast.is_empty() => undo,
@@ -289,7 +209,7 @@ fn with_fast(engine: EngineUndo, fast: Vec<PutBack>) -> Option<Undo> {
 
 /// The result of two parts of one operation run one after the other: failures of both, or the
 /// first that stopped it.
-fn and_then(
+pub(super) fn and_then(
     first: Result<OpOutcome, PlatformError>,
     then: Result<OpOutcome, PlatformError>,
 ) -> Result<OpOutcome, PlatformError> {
@@ -576,7 +496,7 @@ fn remove_emptied(folders: &[PathBuf]) {
 /// `result` with the items kept back as too big for the Recycle Bin added to its failures. A
 /// cancel, or a failure of the whole operation, stays what is reported; those items are still
 /// where they were.
-fn with_too_big(
+pub(super) fn with_too_big(
     result: Result<OpOutcome, PlatformError>,
     too_big: Vec<PathBuf>,
 ) -> Result<OpOutcome, PlatformError> {
@@ -613,8 +533,8 @@ pub(super) fn with_failures(
 /// own (`FOF_NO_UI`): progress goes to `progress`, and setting `progress.cancel` stops it before
 /// the next item, as for any operation Arke tracks. Arke has settled every name conflict
 /// ([`SettledOp`]); a name taken after that stops the operation instead of being replaced
-/// ([`guard`](super::guard)). Items too big for the Recycle Bin stay where they are and are
-/// reported, as in [`perform_tracked`]. Nothing is recorded to undo: putting the items back would
+/// ([`guard`](super::guard)). Items that don't fit the Recycle Bin are asked about first, before
+/// the system asks for permission, as in [`perform_tracked`]. Nothing is recorded to undo: putting the items back would
 /// need the same permission.
 ///
 /// The engine runs on a thread of its own, a single-threaded apartment ([`run_on_sta`]); this
@@ -633,39 +553,37 @@ fn elevated(
     owner: Option<WindowRef>,
     progress: &Arc<crate::types::OpProgress>,
 ) -> Result<OpOutcome, PlatformError> {
-    let _watches = hold_watches(op);
     let mut too_big = Vec::new();
     let mut unsure = false;
-    let kept;
+    let going;
     let op = match &op.op {
         FileOp::Delete {
             paths,
             recycle: true,
         } => {
-            let mut limits = fast_recycle::Limits::default();
-            let mut rest = Vec::new();
-            for path in paths {
-                match limits.take(path, None, 0) {
-                    fast_recycle::Fit::TooBig => {
-                        too_big.push(path.clone());
-                        continue;
-                    }
-                    fast_recycle::Fit::Bin(_) => {}
-                    fast_recycle::Fit::Unsure => unsure = true,
-                }
-                rest.push(path.clone());
-            }
+            let Some(sorted) = fast_recycle::Limits::default().sort(paths, progress) else {
+                return Ok(OpOutcome::Cancelled);
+            };
+            let Some(kept) = ask_over(paths.len(), sorted.over, progress) else {
+                return Ok(OpOutcome::Cancelled);
+            };
+            too_big = kept;
+            unsure = !sorted.windows.is_empty();
+            // The elevated engine runs once for all of them.
+            let mut rest = sorted.windows;
+            rest.extend(sorted.fits.into_iter().map(|item| item.path));
             if rest.is_empty() {
                 return with_too_big(Ok(OpOutcome::Done), too_big);
             }
-            kept = SettledOp::plain(FileOp::Delete {
+            going = SettledOp::plain(FileOp::Delete {
                 paths: rest,
                 recycle: true,
             });
-            &kept
+            &going
         }
         _ => op,
     };
+    let _watches = hold_watches(op);
     let is_transfer = matches!(op.op, FileOp::Copy { .. } | FileOp::Move { .. });
     if is_transfer && op.items.is_empty() {
         // Every item was skipped when its name was settled: nothing to ask permission for.
@@ -710,7 +628,7 @@ fn elevated(
 }
 
 /// How to undo moving `from` to `now`.
-fn put_back(from: &Path, now: &Path) -> Option<PutBack> {
+pub(super) fn put_back(from: &Path, now: &Path) -> Option<PutBack> {
     Some(PutBack {
         now: now.to_string_lossy().into_owned(),
         parent: from.parent()?.to_path_buf(),

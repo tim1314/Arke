@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use arke_core::failure::FailReason;
+use arke_core::site::Site;
 use parking_lot::Mutex;
 
 use crate::types::{Holder, ItemFailure};
@@ -354,6 +355,8 @@ pub enum PathKind {
     Phone,
     /// A disc drive.
     Disc,
+    /// Inside an archive file.
+    Archive,
     /// Anything else, or not told.
     Unknown,
 }
@@ -369,6 +372,7 @@ impl PathKind {
             Self::Remote => "remote server",
             Self::Phone => "phone",
             Self::Disc => "disc drive",
+            Self::Archive => "archive",
             Self::Unknown => "unknown place",
         }
     }
@@ -385,18 +389,14 @@ const DRIVE_RAMDISK: u32 = 6;
 /// number for it; it is asked once, for a path with a drive letter). Text only otherwise: no
 /// network, no disc is touched.
 pub fn path_kind(path: &Path, drive_type: impl FnOnce(char) -> u32) -> PathKind {
-    let text = path.to_string_lossy();
-    if arke_core::remote::is_remote(path) {
-        let phone = text
-            .get(..4)
-            .is_some_and(|s| s.eq_ignore_ascii_case("mtp:"));
-        return if phone {
-            PathKind::Phone
-        } else {
-            PathKind::Remote
-        };
+    match arke_core::site::site_of(path) {
+        Site::Server(url) if url.scheme.is_mtp() => return PathKind::Phone,
+        Site::Server(_) => return PathKind::Remote,
+        Site::Archive(_) => return PathKind::Archive,
+        Site::Unknown => return PathKind::Unknown,
+        Site::Disk => {}
     }
-    let text = text.replace('/', "\\");
+    let text = path.to_string_lossy().replace('/', "\\");
     if text.starts_with(r"\\?\UNC\") {
         return PathKind::Unc;
     }
@@ -693,6 +693,12 @@ mod tests {
         assert_eq!(kind("sftp://me@host/home"), PathKind::Remote);
         assert_eq!(kind("mtp://pixel-7/Internal/DCIM"), PathKind::Phone);
         assert_eq!(kind("relative"), PathKind::Unknown);
+        let in_archive = if cfg!(windows) {
+            "archive://C:/docs/pack.zip!/a"
+        } else {
+            "archive:///docs/pack.zip!/a"
+        };
+        assert_eq!(kind(in_archive), PathKind::Archive);
     }
 
     #[test]

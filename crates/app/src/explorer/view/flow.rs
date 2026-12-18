@@ -13,7 +13,7 @@ use std::sync::Arc;
 use arke_core::Entry;
 use gpui::{AnyElement, Context, Pixels, Size, Window, canvas, div, point, prelude::*, px, size};
 
-use super::super::flow::{self, Flow, Margins, WidthKey};
+use super::super::flow::{self, Flow, Frame, Margins, WidthKey};
 use super::super::{Explorer, layout};
 use super::list::{list_tail, scrollbar_gutter};
 use crate::theme;
@@ -33,17 +33,12 @@ impl Explorer {
         let Some(entries) = self.view() else {
             return div().flex_1().into_any_element();
         };
-        let flow = self.lay_out_flow(&entries, window);
-        self.list_flow.set_laid(flow);
         // The list's own scroll handle, which the marquee, the drag's edge scrolling and the
         // sideways scrollbar read too; only its sideways offset is used here.
         let handle = self.scroll.0.borrow().base_handle.clone();
-        let mut scroll = -handle.offset().x;
         let asked = self.list_flow.reveal.take();
-        if let Some((ix, strategy)) = asked {
-            scroll = flow.scroll_to(ix.min(len.saturating_sub(1)), strategy, scroll, len);
-        }
-        let scroll = scroll.clamp(Pixels::ZERO, flow.max_scroll(len));
+        let (flow, scroll) = self.lay_out_flow(&entries, -handle.offset().x, asked, window);
+        self.list_flow.set_laid(flow.clone());
         let offset = point(-scroll, Pixels::ZERO);
         if handle.offset() != offset {
             handle.set_offset(offset);
@@ -51,7 +46,7 @@ impl Explorer {
         let shown = flow.shown(scroll, len);
         let first = shown.start * flow.rows;
         let end = (shown.end * flow.rows).min(len);
-        let tips = self.flow_tips(&entries, first..end, flow, window);
+        let tips = self.flow_tips(&entries, first..end, &flow, window);
         let mut rows = self.render_rows(first..end, focused, tips, cx).into_iter();
         let columns: Vec<AnyElement> = shown
             .clone()
@@ -59,8 +54,8 @@ impl Explorer {
                 div()
                     .debug_selector(move || format!("list-column-{col}"))
                     .flex_none()
-                    .w(flow.pitch)
-                    .pr(flow.pitch - flow.cell)
+                    .w(flow.pitch(col))
+                    .pr(flow.pitch(col) - flow.cell(col))
                     .flex()
                     .flex_col()
                     .children(rows.by_ref().take(flow.rows))
@@ -69,8 +64,8 @@ impl Explorer {
             .collect();
         // Blank for the columns before and after those drawn, so the list is as wide as all of
         // them and its scrollbar right.
-        let before = flow.left + flow.pitch * shown.start as f32;
-        let after = flow.content_w(len) - flow.left - flow.pitch * shown.end as f32;
+        let before = flow.column_left(shown.start);
+        let after = flow.content_w(len) - flow.column_left(shown.end);
         let area = div()
             .id("list-flow")
             .debug_selector(|| "list-flow".to_owned())
@@ -106,8 +101,16 @@ impl Explorer {
     }
 
     /// The List view's geometry for `entries` in the area as last drawn (before it was: the list
-    /// as last laid out, or the pane).
-    fn lay_out_flow(&self, entries: &Arc<Vec<Entry>>, window: &Window) -> Flow {
+    /// as last laid out, or the pane), scrolled `scroll` to the right or to the item `reveal`
+    /// asks for, and where it is scrolled to: the columns drawn measured, those before them only
+    /// placed ([`flow::FlowState::lay_out`]).
+    fn lay_out_flow(
+        &self,
+        entries: &Arc<Vec<Entry>>,
+        scroll: Pixels,
+        reveal: Option<(usize, gpui::ScrollStrategy)>,
+        window: &Window,
+    ) -> (Flow, Pixels) {
         let view = self.list_flow.seen.get().unwrap_or_else(|| {
             let laid = self.list_bounds.get().size;
             let width = if laid.width > Pixels::ZERO {
@@ -130,19 +133,35 @@ impl Explorer {
         // As they are drawn, in whole device pixels: at 125% a row of 26.25 pixels is 26 tall, and
         // the geometry would be off by a row far down a tall column (#1449).
         let snap = |length| window.pixel_snap(length);
-        let (cell, capped) = self.flow_cell(entries, window);
-        Flow::new(
+        let row_h = snap(self.row_height());
+        let margins = Margins {
+            left: snap(theme::list_inset()),
+            top: snap(theme::s_4()),
+            bottom: scrollbar_gutter(),
+            tail: list_tail(),
+        };
+        let gap = snap(flow::column_gap());
+        let rows = flow::rows_in(view.height, row_h, margins);
+        let key = WidthKey {
+            extensions: self.display.show_extensions,
+            text: theme::fs_14(),
+            rows,
+            chrome: snap(self.flow_name_chrome()),
+            cap: snap(flow::max_cell(view.width, margins.left, gap)),
+            gap,
+        };
+        let frame = Frame {
             view,
-            snap(self.row_height()),
-            (snap(cell), capped),
-            snap(flow::column_gap()),
-            Margins {
-                left: snap(theme::list_inset()),
-                top: snap(theme::s_4()),
-                bottom: scrollbar_gutter(),
-                tail: list_tail(),
-            },
-        )
+            row_h,
+            margins,
+        };
+        let measure = |entry: &Entry| snap(self.flow_name_width(entry, window));
+        let known = |entry: &Entry| {
+            let name = self.shown_name_of(entry);
+            self.list_flow.known_width(&name).map(snap)
+        };
+        self.list_flow
+            .lay_out(entries, key, frame, scroll, reveal, measure, known)
     }
 
     /// What a row of the List view takes besides its name: its padding, the check box and icon
@@ -151,50 +170,35 @@ impl Explorer {
         layout::row_pad_l() + self.name_lead(None) + theme::s_8() + layout::row_pad_r()
     }
 
-    /// The cells' width for `entries`: what the widest of the longest names needs, within the
-    /// bounds, and whether some name is cut off. Worked out once per listing (and when extensions
-    /// or check boxes are shown or hidden): a pass over the names' lengths and
-    /// [`flow::MEASURED`] text measurements, whatever the folder's size.
-    fn flow_cell(&self, entries: &Arc<Vec<Entry>>, window: &Window) -> (Pixels, bool) {
-        let key = WidthKey {
-            extensions: self.display.show_extensions,
-            checkboxes: self.display.show_checkboxes,
-            text: theme::fs_14(),
-        };
-        if let Some(known) = self.list_flow.width_for(entries, key) {
-            return known;
-        }
-        let widest = flow::longest(entries, flow::MEASURED)
-            .into_iter()
-            .filter_map(|ix| entries.get(ix))
-            .map(|entry| name_width(window, &self.shown_name_of(entry)))
-            .max()
-            .unwrap_or(Pixels::ZERO);
-        let wanted = self.flow_name_chrome() + widest;
-        let cell = (
-            wanted.clamp(flow::min_cell(), flow::max_cell()),
-            wanted > flow::max_cell(),
-        );
-        self.list_flow.keep_width(entries, key, cell);
-        cell
+    /// How wide `entry`'s name is drawn; measured once per name while the folder's list changes.
+    fn flow_name_width(&self, entry: &Entry, window: &Window) -> Pixels {
+        let name = self.shown_name_of(entry);
+        self.list_flow
+            .name_width(&name, || name_width(window, &name))
     }
 
     /// Which items of `range` get a tooltip with their whole name: those cut off, only measured
-    /// when some name is ([`Flow::capped`]).
+    /// in the columns where some name is ([`Flow::capped`]).
     fn flow_tips(
         &self,
         entries: &[Entry],
         range: Range<usize>,
-        flow: Flow,
+        flow: &Flow,
         window: &Window,
     ) -> Vec<bool> {
-        if !flow.capped {
+        let chrome = self.flow_name_chrome();
+        let capped = |ix: usize| flow.capped(flow.column_of(ix));
+        if !range.clone().any(capped) {
             return Vec::new();
         }
-        let room = flow.cell - self.flow_name_chrome();
         range
-            .filter_map(|ix| entries.get(ix))
-            .map(|entry| name_width(window, &self.shown_name_of(entry)) > room)
+            .map(|ix| {
+                let room = flow.cell(flow.column_of(ix)) - chrome;
+                capped(ix)
+                    && entries
+                        .get(ix)
+                        .is_some_and(|entry| self.flow_name_width(entry, window) > room)
+            })
             .collect()
     }
 

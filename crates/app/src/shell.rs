@@ -31,11 +31,11 @@ pub(crate) use crate::platform::types::AssocApp;
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, ClipboardData, ClipboardFiles, CloudScan, CloudThumb, DragImage, DragImageRequest,
-    DragOffers, FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect,
-    OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds,
-    RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo, VolumeInfo, WindowRef,
-    tidy_separators,
+    Access, BinAnswer, BinQuestion, ClipboardData, ClipboardFiles, CloudScan, CloudThumb,
+    DragImage, DragImageRequest, DragOffers, FileDetails, FileOp, FolderVisit, Found, ItemFailure,
+    Landing, NetConnect, OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack,
+    RecycleIds, RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo,
+    VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
@@ -447,6 +447,12 @@ pub(crate) enum ShellError {
     /// A Windows-only feature asked for on a remote location.
     #[error("{}", t!("error.not_on_remote"))]
     NotOnRemote,
+    /// Something asked for on an item in an archive that can't be done there, or not yet.
+    #[error("{}", arke_core::archive_fs::not_available())]
+    NotInArchive,
+    /// Something didn't come out of an archive.
+    #[error(transparent)]
+    Taken(#[from] arke_core::archive_service::TakeError),
     /// Ejecting a drive failed.
     #[error("{}", eject_error_text(.0))]
     Eject(#[from] EjectError),
@@ -456,6 +462,23 @@ pub(crate) enum ShellError {
         /// Relative paths and what is wrong with each, in order.
         failed: Vec<String>,
     },
+}
+
+impl ShellError {
+    /// Windows has no PDF component (a slimmed-down one answers "Class not registered" when
+    /// asked for it): no PDF can be drawn, whatever the file (#1729).
+    pub(crate) fn pdf_component_missing(&self) -> bool {
+        matches!(self, Self::Os(e) if e.is_class_not_registered())
+    }
+
+    /// The user stopped it, or said no to a question it takes an answer to: nothing to report.
+    pub(crate) const fn is_cancelled(&self) -> bool {
+        matches!(
+            self,
+            Self::Remote(arke_remote::RemoteError::Cancelled)
+                | Self::Taken(arke_core::archive_service::TakeError::Cancelled)
+        )
+    }
 }
 
 /// What went wrong with one item: "“a.txt” is in use by Microsoft Word (PID 1234)".
@@ -533,7 +556,11 @@ pub(crate) fn items_failed_in(failed: &[ItemFailure], roots: &[PathBuf]) -> Stri
         FailReason::BadName,
         FailReason::BadNameInside,
     ]) {
-        Some(t!("fail.hint_permanent"))
+        // Names the command, not its key: the key can be changed, and there is no settings here.
+        Some(t!(
+            "fail.hint_permanent",
+            action = t!("cmd.delete_permanently")
+        ))
     } else {
         None
     };
@@ -920,6 +947,19 @@ pub(crate) enum BroughtOver {
     Cancelled,
 }
 
+/// Why a drive that isn't locked can't be read (#1516).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only Windows tells why a drive can't be read")
+)]
+pub(crate) enum DriveFault {
+    /// No file system Windows knows (a new stick, or one whose file system is lost).
+    Unformatted,
+    /// Windows' own words for the error: damaged, or not answering.
+    Unreadable(String),
+}
+
 /// How a folder on this computer that couldn't be listed stands (#1069, #1085).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(
@@ -934,8 +974,8 @@ pub(crate) enum FolderAccess {
     /// Its permissions refuse the user, and an administrator can add the user to them for good,
     /// as File Explorer's Continue does.
     Grantable,
-    /// Its permissions refuse the user, and it is one of Windows' own folders: File Explorer
-    /// can't open it either.
+    /// Its permissions refuse the user, and it is one of Windows' own folders, whose permissions
+    /// not even an administrator may change (or File Explorer offers nothing for it).
     Protected,
 }
 
@@ -1098,6 +1138,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Known folders and drive letters. Background thread; must not probe network drives.
     fn load_places(&self) -> Vec<Place>;
+    /// The drives there are now, each with its kind as the system numbers it, to see whether one
+    /// came or went (`drive_check.rs`): what the system has noted about them, no drive is read.
+    /// `None` when that isn't known, or where the system always says when one does (Linux).
+    /// Background thread.
+    fn drives_now(&self) -> Option<Vec<(PathBuf, u32)>> {
+        None
+    }
     /// Requeries (free, total) bytes for these drives (sidebar usage bars). Only asks for volume info, reads no files;
     /// drives that fail are omitted. Background thread.
     fn disk_spaces(&self, roots: &[PathBuf]) -> Vec<(PathBuf, (u64, u64))> {
@@ -1126,6 +1173,14 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// Arke's own exe (#913). Handing such a file to [`Self::open`] only starts Arke with it again,
     /// so it is never handed over. Background thread.
     fn opens_with_arke(&self, path: &Path) -> bool {
+        let _ = path;
+        false
+    }
+    /// Whether the system shows `path`, an archive, as a folder in its file manager, or has no
+    /// program for its type: then Arke goes into it instead of handing it over. Asked each time one
+    /// is opened (a couple of registry reads), so a program chosen meanwhile counts at once.
+    /// Background thread.
+    fn opens_as_folder(&self, path: &Path) -> bool {
         let _ = path;
         false
     }
@@ -1177,6 +1232,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         owner: Option<WindowRef>,
         progress: &std::sync::Arc<OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<Undo>);
+    /// Why `op` can't be done at all where its items are, said before anything is asked or done:
+    /// a phone or other device that doesn't allow it (#737). `None` when nothing stands in the
+    /// way. Background thread.
+    fn refuses(&self, op: &FileOp) -> Option<ShellError> {
+        let _ = op;
+        None
+    }
     /// Whether an operation on `paths` that was refused for lack of permission could go through
     /// as administrator (#586): Arke doesn't run as administrator already, and they are all on
     /// this computer (a network share or server has permissions of its own, and programs run as
@@ -1372,6 +1434,46 @@ pub(crate) trait Shell: Send + Sync + 'static {
     ) -> Result<u32, ShellError> {
         let _ = items;
         Err(ShellError::Unsupported)
+    }
+    /// `paths` as virtual files for another program, when some of them are in an archive and none
+    /// is on the disk. Lists nothing.
+    fn archive_items(&self, paths: &[PathBuf]) -> Option<Arc<crate::remote_shell::RemoteItems>> {
+        let _ = paths;
+        None
+    }
+    /// The files `paths` as files on the disk, for what reads only those: the ones in archives are
+    /// unpacked to the download cache, all in one pass, and the others are returned as they are.
+    /// `ask`: the user may be asked for an archive's password. Background thread.
+    fn local_copies(
+        &self,
+        paths: &[PathBuf],
+        ask: bool,
+        progress: &OpProgress,
+    ) -> Result<Vec<PathBuf>, ShellError> {
+        let _ = (ask, progress);
+        Ok(paths.to_vec())
+    }
+    /// The same for folders too, with copies that go when the result is dropped. Background
+    /// thread.
+    fn staged_copies(
+        &self,
+        paths: &[PathBuf],
+        progress: &OpProgress,
+    ) -> Result<crate::remote_shell::Staged, ShellError> {
+        let _ = progress;
+        Ok(crate::remote_shell::Staged::none_needed(paths.to_vec()))
+    }
+    /// Whether the file at `path` is in an archive and takes a password nobody has given yet. Asks
+    /// nobody. Background thread.
+    fn needs_password(&self, path: &Path) -> bool {
+        let _ = path;
+        false
+    }
+    /// Has the user asked for the password the archive item `path` takes, if any. Background
+    /// thread.
+    fn unlock_archive(&self, path: &Path) -> Result<(), ShellError> {
+        let _ = path;
+        Ok(())
     }
     /// Whether the remote items [`Shell::set_clipboard_remote`] put there with sequence number
     /// `seq` are still on the clipboard (programs reading a format can move the number on).
@@ -1675,6 +1777,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = path;
         None
     }
+    /// [`Self::shortcut_target`], with `None` where the shortcut didn't record whether its target is a folder.
+    /// Background thread.
+    fn shortcut_record(&self, path: &Path) -> Option<(PathBuf, Option<bool>)> {
+        self.shortcut_target(path)
+            .map(|(target, folder)| (target, Some(folder)))
+    }
     /// Cloud files "Always keep on this device" / "Free up space", recursive for folders. The sync client does the
     /// actual download or eviction. Background thread.
     fn set_cloud_pin(&self, paths: &[PathBuf], pin: CloudPin) -> Result<(), ShellError> {
@@ -1749,6 +1857,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn is_drive_locked(&self, root: &Path) -> bool {
         let _ = root;
         false
+    }
+    /// Why the drive at `root`, which couldn't be listed and isn't locked, can't be read (#1516):
+    /// `None` when it can't be told. May take many seconds on a failing drive; background thread.
+    fn drive_fault(&self, root: &Path) -> Option<DriveFault> {
+        let _ = root;
+        None
     }
     /// Windows' own unlock dialog for the locked drive at `root` (the shell's `unlock-bde` verb).
     /// Returns once the drive can be listed (`true`) or Arke gave up waiting for it (`false`: the
@@ -1878,6 +1992,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// Disconnects a network drive (`Z:\`). Background thread.
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
         let _ = drive;
+        Err(ShellError::Unsupported)
+    }
+    /// Adds the share `\\server\share` to the user's network locations, as File Explorer's "Add a
+    /// network location" does, so it is listed under Network under its own name without taking a
+    /// drive letter (#1291). Background thread.
+    fn add_network_location(&self, share: &Path) -> Result<(), ShellError> {
+        let _ = share;
         Err(ShellError::Unsupported)
     }
     /// Start at Windows sign-in by adding or removing a shortcut in the user's Startup folder, no registry.

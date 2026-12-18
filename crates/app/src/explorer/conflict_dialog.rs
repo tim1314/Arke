@@ -178,10 +178,7 @@ impl Asks {
 fn question(ask: &Ask) -> (String, String) {
     let scan = &ask.scan;
     let dest = match &scan.op {
-        FileOp::Copy { dest, .. } | FileOp::Move { dest, .. } => dest.file_name().map_or_else(
-            || dest.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        ),
+        FileOp::Copy { dest, .. } | FileOp::Move { dest, .. } => arke_core::path::shown_name(dest),
         _ => String::new(),
     };
     let mut body = match scan.conflicts.as_slice() {

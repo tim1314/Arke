@@ -17,8 +17,9 @@ use super::tiles::tile_icon_size;
 use super::tree::TreeIcon;
 use super::{DraggedPin, FileDropTarget as _, Sidebar, SidebarAction, display_name, place_icon};
 use crate::a11y::A11yExt as _;
-use crate::assets::Icon;
+use crate::assets::{Icon, folder_glyph};
 use crate::explorer::drop_policy::{Role, Target as DropTarget};
+use crate::explorer::enter::into_zip;
 use crate::explorer::{Added, DropPlace, Edges, Look, TakesDrops as _};
 use crate::settings::{PinSlot, SettingsStore, SidebarSection};
 use crate::shell::Place;
@@ -32,7 +33,7 @@ impl Sidebar {
     /// Pinned list row: draggable, flashes when just added. A folder or tab dragged over its top or
     /// bottom edge goes in above or below it (`workspace/pindrop.rs`). `file`: the favorite is a
     /// file (#348), which takes no files dropped into it, only folders joining the favorites
-    /// beside it.
+    /// beside it; a zip takes them as its icon in a list does (#1490).
     fn pin_list_row(
         &self,
         ix: usize,
@@ -45,18 +46,27 @@ impl Sidebar {
         let dragged = DraggedPin {
             path: path.to_path_buf(),
             label: label.into(),
-            icon: if file { Icon::PageLine } else { Icon::Folder },
+            icon: if file {
+                Icon::PageLine
+            } else {
+                folder_glyph(path)
+            },
             from_tile: false,
             look: None,
         };
-        let drops = if file {
+        let zip = file.then(|| into_zip(path)).flatten();
+        let drops = if let Some(zip) = &zip {
+            let zip = (zip.as_path(), Role::FavoriteZip);
+            Workspace::favorite_drop_place(zip, false, ix, self.workspace.clone())
+        } else if file {
             Workspace::favorites_gap_place(
                 PinSlot::List(ix),
                 &format!("fav-file-{ix}:{}", path.display()),
                 self.workspace.clone(),
             )
         } else {
-            Workspace::favorite_drop_place(path, false, ix, self.workspace.clone())
+            let folder = (path, Role::Favorite);
+            Workspace::favorite_drop_place(folder, false, ix, self.workspace.clone())
         };
         // Over this row, or over the "Pinned" heading (first in the list).
         let mark = match (self.pin_target.slot(), self.pin_target.mark()) {
@@ -431,6 +441,18 @@ impl Sidebar {
         size: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+        self.folder_icons(self.workspace.entity_id(), paths, size, cx)
+    }
+
+    /// [`Self::favorite_icons`] asked for by `owner`: what it asks for in a frame replaces only
+    /// what it asked for before, so the tabs (#1176) and the favorites keep each other's icons.
+    pub(in crate::workspace) fn folder_icons<'a>(
+        &self,
+        owner: gpui::EntityId,
+        paths: impl IntoIterator<Item = &'a Path>,
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
         let paths: Vec<&Path> = paths.into_iter().collect();
         let Some(view) = self.props.view.clone() else {
             return vec![None; paths.len()];
@@ -447,9 +469,8 @@ impl Sidebar {
                 })
                 .collect()
         });
-        let workspace = self.workspace.entity_id();
         let wanted: Vec<crate::media::MediaKey> = keys.iter().flatten().cloned().collect();
-        media.update(cx, |m, cx| m.want(workspace, wanted, cx));
+        media.update(cx, |m, cx| m.want(owner, wanted, cx));
         let store = media.read(cx);
         keys.iter()
             .map(|key| key.as_ref().and_then(|key| store.get(key)))
@@ -649,7 +670,7 @@ fn named(
                 // Neither a known folder nor a listed drive: drive roots (e.g. an unplugged USB
                 // stick) get the drive icon, the rest a folder.
                 None if path.parent().is_none() => Icon::Drive,
-                None => Icon::Folder,
+                None => folder_glyph(&path),
             };
             (path, label, icon)
         })
@@ -657,11 +678,11 @@ fn named(
 }
 
 impl Workspace {
-    /// The favorite at `path`, item `ix` of the tiles (`tile`) or of the list, as a place that
-    /// takes file drags: into its folder, or, at its thin edges, the dragged folders join the
-    /// favorites beside it.
+    /// The favorite that shows the folder `path` as `role`, item `ix` of the tiles (`tile`) or of
+    /// the list, as a place that takes file drags: into its folder, or, at its thin edges, the
+    /// dragged folders join the favorites beside it.
     pub(super) fn favorite_drop_place(
-        path: &Path,
+        (path, role): (&Path, Role),
         tile: bool,
         ix: usize,
         ws: gpui::WeakEntity<Self>,
@@ -672,7 +693,7 @@ impl Workspace {
             (pindrop::LIST, Edges::TopBottom, PinArea::List)
         };
         let side = if tile { "tile" } else { "row" };
-        DropPlace::folder(path, Role::Favorite, Self::tab_target(&ws))
+        DropPlace::folder(path, role, Self::tab_target(&ws))
             .edges(edges)
             .item(list, ix)
             .key(format!("fav-{side}-{ix}:{}", path.display()))

@@ -15,6 +15,7 @@ use super::pin_drag::start_pin_drag;
 use super::{DraggedPin, FileDropTarget as _, Sidebar, TileLook, here_layer, here_look};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::explorer::drop_policy::Role;
 use crate::explorer::{DraggedFiles, TakesDrops as _};
 use crate::settings::PinSlot;
 use crate::theme;
@@ -196,7 +197,8 @@ impl Sidebar {
                 .flex_none()
                 .object_fit(gpui::ObjectFit::Contain)
                 .into_any_element(),
-            None => crate::assets::tinted(
+            None => crate::assets::place_visual(
+                path,
                 icon,
                 tile_icon_size(large),
                 if here {
@@ -237,6 +239,8 @@ impl Sidebar {
                 .into_any_element(),
         };
         let workspace = self.workspace.clone();
+        let folder = (path, Role::Favorite);
+        let drops = Workspace::favorite_drop_place(folder, true, ix, workspace.clone());
         let dragged = DraggedPin {
             path: path.to_path_buf(),
             label: label.clone().into(),
@@ -278,7 +282,7 @@ impl Sidebar {
             })
             .child(glyph)
             .child(name)
-            .with_file_drop(Workspace::favorite_drop_place(path, true, ix, self.workspace.clone()), cx)
+            .with_file_drop(drops, cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
             .on_drag(dragged, move |dragged, grab, _, cx| {
                 start_pin_drag(&workspace, dragged, grab, cx)

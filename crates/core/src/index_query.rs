@@ -169,7 +169,7 @@ pub struct Query {
 /// are looked for only when asked, or when nothing matches as typed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NameMatch {
-    /// Fuzzy, exact matches included (the filter of this folder and Ctrl+T).
+    /// Fuzzy, exact matches included (Ctrl+T).
     #[default]
     Any,
     /// As typed: every term appears in the name as it was typed.

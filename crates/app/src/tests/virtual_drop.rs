@@ -139,6 +139,53 @@ fn virtual_files_dropped_on_a_folder_row_land_in_it(cx: &mut TestAppContext) {
     assert_eq!(dest, Path::new(r"C:\a\sub"));
 }
 
+/// Virtual files dropped on a shortcut to a folder land in that folder (#1786), also before the
+/// shortcut is read: their program hands them over only while the drop is handled, so they are
+/// taken then, and written once the folder is known.
+#[gpui::test]
+fn virtual_files_dropped_on_an_unread_shortcut_land_in_its_folder(cx: &mut TestAppContext) {
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![file("go.lnk", 1)]);
+    fs.insert_dir(r"C:\target", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    shell.shortcuts.lock().push((
+        PathBuf::from(r"C:\a\go.lnk"),
+        PathBuf::from(r"C:\target"),
+        true,
+    ));
+    let (release, gate) = flume::bounded::<()>(1);
+    *shell.shortcut_gate.lock() = Some(gate);
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+    let source = FakeSource::new(vec![FakeItem::memory("report.txt", b"hello")]);
+    inject(source.data());
+    let at = cx.debug_bounds("row-0").expect("the shortcut").center();
+    let marker = vec![PathBuf::from(gpui_platform_windows::VIRTUAL_DROP_ROOT)];
+    cx.simulate_event(FileDropEvent::Entered {
+        position: at,
+        paths: ExternalPaths(marker.into()),
+    });
+    cx.simulate_event(FileDropEvent::Pending { position: at });
+    cx.simulate_event(FileDropEvent::Submit { position: at });
+    assert!(
+        crate::platform::sys::take_virtual_drop().is_none(),
+        "taken while the drop was handled"
+    );
+    assert!(shell.ops().is_empty(), "not known where to yet");
+    drop(release);
+    wait_until(cx, &view, "drop done", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    let ops = shell.ops();
+    let [FileOp::Move { dest, .. }] = ops.as_slice() else {
+        panic!("one move expected: {ops:?}");
+    };
+    assert_eq!(dest, Path::new(r"C:\target"));
+    view.update(cx, |v, _| assert_eq!(v.error, None));
+}
+
 /// The same drop right after a key was pressed (a folder just named with New folder and Enter):
 /// a drag from another program sends no mouse moves of the window's own, and the window took
 /// the last input to still be the keyboard, under which nothing counts as hovered, so the drop
@@ -366,7 +413,80 @@ fn files_on_disk_win_over_virtual_ones() {
     )]));
 }
 
-/// Live: the data object File Explorer itself makes for items inside a zip folder (what a drag
+/// A file a web page drags out of a browser (a mail's attachment) lands as that file, downloaded
+/// by the browser, not as a shortcut to its link: as in File Explorer.
+#[gpui::test]
+fn a_file_dragged_out_of_a_browser_lands_as_that_file(cx: &mut TestAppContext) {
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
+    let (downloads, _downloads) =
+        crate::platform::windows::virtual_drop::tests::scratch("browser-download");
+    let file = downloads.join("report.pdf");
+    std::fs::write(&file, b"report").unwrap();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let moved: Arc<Mutex<Vec<Moved>>> = Arc::default();
+    {
+        let moved = Arc::clone(&moved);
+        *shell.on_op.lock() = Some(Box::new(move |op| {
+            if let FileOp::Move { sources, .. } = op {
+                for source in sources {
+                    let name = source.file_name().unwrap().to_string_lossy().into_owned();
+                    moved.lock().push((name, std::fs::read(source).unwrap()));
+                }
+            }
+        }));
+    }
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    let shortcut = FakeItem::memory(
+        "report.pdf.url",
+        b"[InternetShortcut]\r\nURL=https://mail.example/attachment/1\r\n",
+    );
+    let source = FakeSource::downloading(vec![shortcut], Some(file));
+    drop_virtual(cx, &view, source.data());
+    wait_until(cx, &view, "drop done", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(
+        *moved.lock(),
+        [("report.pdf".to_owned(), b"report".to_vec())]
+    );
+    view.update(cx, |v, _| assert_eq!(v.error, None));
+}
+
+/// A drag that hands over its files only once the drop has returned (a browser downloading what
+/// a web page dragged out, with no link to offer besides) is taken like virtual files, not
+/// turned away.
+#[test]
+fn files_made_after_the_drop_are_taken_like_virtual_ones() {
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
+    let source = FakeSource::downloading(Vec::new(), Some(PathBuf::from(r"C:\t\report.pdf")));
+    let paths = gpui_platform_windows::drop_paths(&source.data());
+    assert!(
+        paths
+            .as_deref()
+            .is_some_and(crate::platform::sys::is_virtual_drop),
+        "{paths:?}"
+    );
+}
+
+/// A drag whose source lists files on disk and hands them over, but says it has none when only
+/// asked (a file transfer program), drops those files (#699).
+#[test]
+fn files_a_source_denies_having_are_dropped() {
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
+    let held = PathBuf::from(r"C:\Temp\transfer-1");
+    let source = FakeSource::denying(held.clone());
+    assert_eq!(
+        gpui_platform_windows::drop_paths(&source.data()),
+        Some(vec![held])
+    );
+}
+
+/// Live:the data object File Explorer itself makes for items inside a zip folder (what a drag
 /// out of a zip hands over), read on a single-threaded apartment like Arke's window thread,
 /// which keeps handling messages while the worker reads through it; and the one a paste of them
 /// reads, made again from their shell items (the clipboard's copy refuses their contents). Only

@@ -157,7 +157,12 @@ impl Render for PinPreview {
             .gap(gap * lift)
             .text_size(theme::fs_12() * lift)
             .debug_selector(|| "tile-lifted".to_owned())
-            .child(crate::assets::tinted(pin.icon, icon * lift, icon_color))
+            .child(crate::assets::place_visual(
+                &pin.path,
+                pin.icon,
+                icon * lift,
+                icon_color,
+            ))
             .child(
                 div()
                     .max_w_full()
@@ -176,7 +181,12 @@ impl Render for PinPreview {
             .gap(theme::s_8())
             .text_size(theme::fs_14())
             .debug_selector(|| "pin-chip".to_owned())
-            .child(crate::assets::tinted(pin.icon, theme::icon(), icon_color))
+            .child(crate::assets::place_visual(
+                &pin.path,
+                pin.icon,
+                theme::icon(),
+                icon_color,
+            ))
             .child(div().min_w_0().truncate().child(pin.label.clone()));
         let card = |k: f32| {
             div()

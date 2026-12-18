@@ -73,9 +73,12 @@ pub(crate) fn drive_letter(path: &Path) -> Option<char> {
     }
 }
 
-/// What to show for `path` when it is a place with a custom name: the name, and for a drive root
-/// the letter after it, like File Explorer shows a drive.
+/// What to show for `path` when it is a place with a name of its own: the name given to it, for a
+/// drive root with the letter after it, like File Explorer shows a drive; a phone's name.
 pub(crate) fn shown_name(names: &Names, path: &Path) -> Option<String> {
+    if let Some(phone) = crate::remote_shell::phone_name(path) {
+        return Some(phone);
+    }
     if names.is_empty() {
         return None;
     }
@@ -84,6 +87,12 @@ pub(crate) fn shown_name(names: &Names, path: &Path) -> Option<String> {
         Some(letter) => format!("{custom} ({letter}:)"),
         None => custom.clone(),
     })
+}
+
+/// What a folder is called where no custom names are at hand: a phone by its name, any other as
+/// [`arke_core::path::shown_name`] has it.
+pub(crate) fn folder_name(path: &Path) -> String {
+    crate::remote_shell::phone_name(path).unwrap_or_else(|| arke_core::path::shown_name(path))
 }
 
 /// A share's default name: `\\nas\docs` -> "docs (nas)".

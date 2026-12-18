@@ -1,8 +1,8 @@
 _version: 2
 # UI text: browsing a folder (the list, columns, views, selection, search and filters, the
 # preview, Properties, the path bar, split view). The UI text is split by topic over the files of
-# this folder; rust-i18n reads them all. To add a language, add a line under each key in every
-# file (e.g. ja: ...) and map it in arke_platform::locale::locale_for.
+# this folder; rust-i18n reads them all. To add a language, run `cargo xtask i18n add <code>`
+# (CONTRIBUTING.md): it adds the language to crates/lang and writes the texts to translate.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
 # ─── Known folders and drives (win::load_places)
@@ -18,6 +18,10 @@ place.profile:
   fr: "Dossier utilisateur"
   ko: "사용자 폴더"
   th: "โฟลเดอร์ผู้ใช้"
+  vi: Thư mục người dùng
+  it: Cartella utente
+  pl: Folder użytkownika
+  uk: Папка користувача
 place.desktop:
   en: Desktop
   zh-TW: 桌面
@@ -30,6 +34,10 @@ place.desktop:
   fr: "Bureau"
   ko: "바탕 화면"
   th: "เดสก์ท็อป"
+  vi: Màn hình chính
+  it: Desktop
+  pl: Pulpit
+  uk: Робочий стіл
 place.downloads:
   en: Downloads
   zh-TW: 下載
@@ -42,6 +50,10 @@ place.downloads:
   fr: "Téléchargements"
   ko: "다운로드"
   th: "ดาวน์โหลด"
+  vi: Tải xuống
+  it: Download
+  pl: Pobrane
+  uk: Завантаження
 place.documents:
   en: Documents
   zh-TW: 文件
@@ -54,6 +66,10 @@ place.documents:
   fr: "Documents"
   ko: "문서"
   th: "เอกสาร"
+  vi: Tài liệu
+  it: Documenti
+  pl: Dokumenty
+  uk: Документи
 place.pictures:
   en: Pictures
   zh-TW: 圖片
@@ -66,6 +82,10 @@ place.pictures:
   fr: "Images"
   ko: "사진"
   th: "รูปภาพ"
+  vi: Hình ảnh
+  it: Immagini
+  pl: Obrazy
+  uk: Зображення
 place.music:
   en: Music
   zh-TW: 音樂
@@ -78,6 +98,10 @@ place.music:
   fr: "Musique"
   ko: "음악"
   th: "เพลง"
+  vi: Nhạc
+  it: Musica
+  pl: Muzyka
+  uk: Музика
 place.videos:
   en: Videos
   zh-TW: 影片
@@ -90,79 +114,107 @@ place.videos:
   fr: "Vidéos"
   ko: "동영상"
   th: "วิดีโอ"
+  vi: Video
+  it: Video
+  pl: Wideo
+  uk: Відео
 # ─── Top bar
 nav.back:
-  en: Back (Alt+←)
-  zh-TW: 返回（Alt+←）
-  zh-CN: 后退（Alt+←）
-  de: Zurück (Alt+←)
-  es: Atrás (Alt+←)
-  pt-BR: Voltar (Alt+←)
-  ja: 戻る (Alt+←)
-  ru: "Назад (Alt+←)"
-  fr: "Précédent (Alt+←)"
-  ko: "뒤로 (Alt+←)"
-  th: "ย้อนกลับ (Alt+←)"
+  en: Back
+  zh-TW: 返回
+  zh-CN: 后退
+  de: Zurück
+  es: Atrás
+  pt-BR: Voltar
+  ja: 戻る
+  ru: "Назад"
+  fr: "Précédent"
+  ko: "뒤로"
+  th: "ย้อนกลับ"
+  vi: Quay lại
+  it: Indietro
+  pl: Wstecz
+  uk: Назад
 nav.forward:
-  en: Forward (Alt+→)
-  zh-TW: 前進（Alt+→）
-  zh-CN: 前进（Alt+→）
-  de: Vorwärts (Alt+→)
-  es: Adelante (Alt+→)
-  pt-BR: Avançar (Alt+→)
-  ja: 進む (Alt+→)
-  ru: "Вперед (Alt+→)"
-  fr: "Suivant (Alt+→)"
-  ko: "앞으로 (Alt+→)"
-  th: "ไปข้างหน้า (Alt+→)"
+  en: Forward
+  zh-TW: 前進
+  zh-CN: 前进
+  de: Vorwärts
+  es: Adelante
+  pt-BR: Avançar
+  ja: 進む
+  ru: "Вперед"
+  fr: "Suivant"
+  ko: "앞으로"
+  th: "ไปข้างหน้า"
+  vi: Chuyển tiếp
+  it: Avanti
+  pl: Naprzód
+  uk: Вперед
 nav.back_to:
-  en: "Back to %{folder} (Alt+←)"
-  zh-TW: "返回「%{folder}」（Alt+←）"
-  zh-CN: "后退到“%{folder}”（Alt+←）"
-  de: "Zurück zu %{folder} (Alt+←)"
-  es: "Atrás a %{folder} (Alt+←)"
-  pt-BR: "Voltar para %{folder} (Alt+←)"
-  ja: "%{folder} に戻る (Alt+←)"
-  ru: "Назад в «%{folder}» (Alt+←)"
-  fr: "Retour à %{folder} (Alt+←)"
-  ko: "%{folder}(으)로 뒤로 (Alt+←)"
-  th: "ย้อนกลับไปที่ %{folder} (Alt+←)"
+  en: "Back to %{folder}"
+  zh-TW: "返回「%{folder}」"
+  zh-CN: "后退到“%{folder}”"
+  de: "Zurück zu %{folder}"
+  es: "Atrás a %{folder}"
+  pt-BR: "Voltar para %{folder}"
+  ja: "%{folder} に戻る"
+  ru: "Назад в «%{folder}»"
+  fr: "Retour à %{folder}"
+  ko: "%{folder}(으)로 뒤로"
+  th: "ย้อนกลับไปที่ %{folder}"
+  vi: Quay lại “%{folder}”
+  it: Indietro a “%{folder}”
+  pl: Wstecz do „%{folder}”
+  uk: Назад до «%{folder}»
 nav.forward_to:
-  en: "Forward to %{folder} (Alt+→)"
-  zh-TW: "前進到「%{folder}」（Alt+→）"
-  zh-CN: "前进到“%{folder}”（Alt+→）"
-  de: "Vorwärts zu %{folder} (Alt+→)"
-  es: "Adelante a %{folder} (Alt+→)"
-  pt-BR: "Avançar para %{folder} (Alt+→)"
-  ja: "%{folder} に進む (Alt+→)"
-  ru: "Вперед в «%{folder}» (Alt+→)"
-  fr: "Avancer à %{folder} (Alt+→)"
-  ko: "%{folder}(으)로 앞으로 (Alt+→)"
-  th: "ไปข้างหน้าที่ %{folder} (Alt+→)"
+  en: "Forward to %{folder}"
+  zh-TW: "前進到「%{folder}」"
+  zh-CN: "前进到“%{folder}”"
+  de: "Vorwärts zu %{folder}"
+  es: "Adelante a %{folder}"
+  pt-BR: "Avançar para %{folder}"
+  ja: "%{folder} に進む"
+  ru: "Вперед в «%{folder}»"
+  fr: "Avancer à %{folder}"
+  ko: "%{folder}(으)로 앞으로"
+  th: "ไปข้างหน้าที่ %{folder}"
+  vi: Chuyển tiếp đến “%{folder}”
+  it: Avanti a “%{folder}”
+  pl: Naprzód do „%{folder}”
+  uk: Вперед до «%{folder}»
 nav.up:
-  en: Up (Alt+↑)
-  zh-TW: 上一層（Alt+↑）
-  zh-CN: 上一级（Alt+↑）
-  de: Nach oben (Alt+↑)
-  es: Subir (Alt+↑)
-  pt-BR: Acima (Alt+↑)
-  ja: 上へ (Alt+↑)
-  ru: "Вверх (Alt+↑)"
-  fr: "Monter d'un niveau (Alt+↑)"
-  ko: "위로 (Alt+↑)"
-  th: "ขึ้นไปหนึ่งระดับ (Alt+↑)"
+  en: Up
+  zh-TW: 上一層
+  zh-CN: 上一级
+  de: Nach oben
+  es: Subir
+  pt-BR: Acima
+  ja: 上へ
+  ru: "Вверх"
+  fr: "Monter d'un niveau"
+  ko: "위로"
+  th: "ขึ้นไปหนึ่งระดับ"
+  it: Su
+  uk: Вгору
+  vi: Lên một cấp
+  pl: W górę
 nav.refresh:
-  en: Refresh (F5)
-  zh-TW: 重新整理（F5）
-  zh-CN: 刷新（F5）
-  de: Aktualisieren (F5)
-  es: Actualizar (F5)
-  pt-BR: Atualizar (F5)
-  ja: 最新の情報に更新 (F5)
-  ru: "Обновить (F5)"
-  fr: "Actualiser (F5)"
-  ko: "새로 고침 (F5)"
-  th: "รีเฟรช (F5)"
+  en: Refresh
+  zh-TW: 重新整理
+  zh-CN: 刷新
+  de: Aktualisieren
+  es: Actualizar
+  pt-BR: Atualizar
+  ja: 最新の情報に更新
+  ru: "Обновить"
+  fr: "Actualiser"
+  ko: "새로 고침"
+  th: "รีเฟรช"
+  vi: Làm mới
+  it: Aggiorna
+  pl: Odśwież
+  uk: Оновити
 path.placeholder:
   en: Type a path, e.g. C:\Windows or %USERPROFILE%
   zh-TW: 輸入路徑，例如 C:\Windows 或 %USERPROFILE%
@@ -175,30 +227,42 @@ path.placeholder:
   fr: "Saisissez un chemin, par ex. C:\\Windows ou %USERPROFILE%"
   ko: "경로 입력(예: C:\\Windows, %USERPROFILE%)"
   th: "พิมพ์พาธ เช่น C:\\Windows หรือ %USERPROFILE%"
+  vi: "Nhập đường dẫn, ví dụ C:\\Windows hoặc %USERPROFILE%"
+  it: "Digita un percorso, ad esempio C:\\Windows o %USERPROFILE%"
+  pl: "Wpisz ścieżkę, np. C:\\Windows lub %USERPROFILE%"
+  uk: "Введіть шлях, наприклад C:\\Windows або %USERPROFILE%"
 filter.placeholder:
-  en: Search (Ctrl+F)
-  zh-TW: 搜尋（Ctrl+F）
-  zh-CN: 搜索（Ctrl+F）
-  de: Suchen (Strg+F)
-  es: Buscar (Ctrl+F)
-  pt-BR: Pesquisar (Ctrl+F)
-  ja: 検索 (Ctrl+F)
-  ru: "Поиск (Ctrl+F)"
-  fr: "Rechercher (Ctrl+F)"
-  ko: "검색 (Ctrl+F)"
-  th: "ค้นหา (Ctrl+F)"
+  en: Search
+  zh-TW: 搜尋
+  zh-CN: 搜索
+  de: Suchen
+  es: Buscar
+  pt-BR: Pesquisar
+  ja: 検索
+  ru: "Поиск"
+  fr: "Rechercher"
+  ko: "검색"
+  th: "ค้นหา"
+  vi: Tìm kiếm
+  it: Cerca
+  pl: Szukaj
+  uk: Пошук
 filter.placeholder_in:
-  en: "Search %{folder} (Ctrl+F)"
-  zh-TW: "搜尋「%{folder}」（Ctrl+F）"
-  zh-CN: "搜索“%{folder}”（Ctrl+F）"
-  de: "In %{folder} suchen (Strg+F)"
-  es: "Buscar en %{folder} (Ctrl+F)"
-  pt-BR: "Pesquisar em %{folder} (Ctrl+F)"
-  ja: "%{folder} を検索 (Ctrl+F)"
-  ru: "Поиск в «%{folder}» (Ctrl+F)"
-  fr: "Rechercher dans %{folder} (Ctrl+F)"
-  ko: "%{folder} 검색 (Ctrl+F)"
-  th: "ค้นหาใน %{folder} (Ctrl+F)"
+  en: "Search %{folder}"
+  zh-TW: "搜尋「%{folder}」"
+  zh-CN: "搜索“%{folder}”"
+  de: "In %{folder} suchen"
+  es: "Buscar en %{folder}"
+  pt-BR: "Pesquisar em %{folder}"
+  ja: "%{folder} を検索"
+  ru: "Поиск в «%{folder}»"
+  fr: "Rechercher dans %{folder}"
+  ko: "%{folder} 검색"
+  th: "ค้นหาใน %{folder}"
+  vi: Tìm kiếm trong %{folder}
+  it: Cerca in %{folder}
+  pl: "Szukaj w: „%{folder}”"
+  uk: Пошук у «%{folder}»
 filter.chip_tip:
   en: Show this filter in the search box
   zh-TW: 在搜尋框中顯示這個篩選
@@ -211,6 +275,10 @@ filter.chip_tip:
   fr: "Afficher ce filtre dans la zone de recherche"
   ko: "이 필터를 검색 상자에 표시"
   th: "แสดงตัวกรองนี้ในกล่องค้นหา"
+  vi: Hiển thị bộ lọc này trong hộp tìm kiếm
+  it: Mostra questo filtro nella casella di ricerca
+  pl: Pokaż ten filtr w polu wyszukiwania
+  uk: Показувати цей фільтр у полі пошуку
 filter.search_placeholder:
   en: Search subfolders
   zh-TW: 搜尋子資料夾
@@ -223,6 +291,10 @@ filter.search_placeholder:
   fr: "Rechercher dans les sous-dossiers"
   ko: "하위 폴더 검색"
   th: "ค้นหาในโฟลเดอร์ย่อย"
+  vi: Tìm trong thư mục con
+  it: Cerca nelle sottocartelle
+  pl: Szukaj w podfolderach
+  uk: Пошук у вкладених папках
 filter.search_in_placeholder:
   en: "Search subfolders of %{name}"
   zh-TW: "搜尋「%{name}」的子資料夾"
@@ -235,6 +307,10 @@ filter.search_in_placeholder:
   fr: "Rechercher dans les sous-dossiers de %{name}"
   ko: "%{name}의 하위 폴더 검색"
   th: "ค้นหาในโฟลเดอร์ย่อยของ %{name}"
+  vi: Tìm trong thư mục con của %{name}
+  it: Cerca nelle sottocartelle di %{name}
+  pl: "Szukaj w podfolderach: „%{name}”"
+  uk: Пошук у вкладених папках «%{name}»
 filter.computer_placeholder:
   en: Search this PC
   zh-TW: 搜尋整台電腦
@@ -247,6 +323,10 @@ filter.computer_placeholder:
   fr: "Rechercher dans ce PC"
   ko: "내 PC 검색"
   th: "ค้นหาพีซีเครื่องนี้"
+  vi: Tìm kiếm trong PC này
+  it: Cerca in Questo PC
+  pl: Szukaj na tym komputerze
+  uk: Пошук на цьому ПК
 search.results_in:
   en: "Search results in %{place}"
   zh-TW: "「%{place}」的搜尋結果"
@@ -259,6 +339,10 @@ search.results_in:
   fr: "Résultats de la recherche dans %{place}"
   ko: "%{place}의 검색 결과"
   th: "ผลการค้นหาใน %{place}"
+  vi: Kết quả tìm kiếm trong %{place}
+  it: Risultati della ricerca in %{place}
+  pl: "Wyniki wyszukiwania w: „%{place}”"
+  uk: Результати пошуку в «%{place}»
 scope.here:
   en: This folder
   zh-TW: 這個資料夾
@@ -271,6 +355,10 @@ scope.here:
   fr: "Ce dossier"
   ko: "이 폴더"
   th: "โฟลเดอร์นี้"
+  vi: Thư mục này
+  it: Questa cartella
+  pl: Ten folder
+  uk: Ця папка
 scope.subfolders:
   en: Subfolders
   zh-TW: 含子資料夾
@@ -283,6 +371,10 @@ scope.subfolders:
   fr: "Sous-dossiers"
   ko: "하위 폴더"
   th: "โฟลเดอร์ย่อย"
+  vi: Thư mục con
+  it: Sottocartelle
+  pl: Podfoldery
+  uk: З вкладеними папками
 scope.computer:
   en: This PC
   zh-TW: 整台電腦
@@ -295,6 +387,10 @@ scope.computer:
   fr: "Ce PC"
   ko: "내 PC"
   th: "พีซีเครื่องนี้"
+  vi: PC này
+  it: Questo PC
+  pl: Ten komputer
+  uk: Цей ПК
 scope.here_hint:
   en: Filters as you type
   zh-TW: 邊打邊篩選
@@ -307,6 +403,10 @@ scope.here_hint:
   fr: "Filtre pendant la saisie"
   ko: "입력하는 대로 필터링합니다"
   th: "กรองขณะพิมพ์"
+  vi: Lọc ngay khi bạn nhập
+  it: Filtra mentre digiti
+  pl: Filtruje podczas pisania
+  uk: Фільтрує під час введення
 scope.subfolders_hint:
   en: This folder and everything under it
   zh-TW: 這個資料夾與底下所有資料夾
@@ -319,6 +419,10 @@ scope.subfolders_hint:
   fr: "Ce dossier et tout ce qu'il contient"
   ko: "이 폴더와 그 아래의 모든 항목"
   th: "โฟลเดอร์นี้และทุกอย่างภายใน"
+  vi: Thư mục này và mọi thứ bên trong
+  it: Questa cartella e tutto ciò che contiene
+  pl: Ten folder i wszystko, co w nim jest
+  uk: Ця папка й увесь її вміст
 scope.search_in_hint:
   en: "%{name} and everything under it"
   zh-TW: "%{name} 與底下所有資料夾"
@@ -331,6 +435,10 @@ scope.search_in_hint:
   fr: "%{name} et tout ce qu'il contient"
   ko: "%{name}과(와) 그 아래의 모든 항목"
   th: "%{name} และทุกอย่างภายใน"
+  vi: "%{name} và mọi thứ bên trong"
+  it: "%{name} e tutto ciò che contiene"
+  pl: "„%{name}” i wszystko, co w nim jest"
+  uk: "%{name} і весь вміст"
 scope.chip_tip:
   en: Search options (Alt+↓)
   zh-TW: 搜尋選項（Alt+↓）
@@ -343,6 +451,10 @@ scope.chip_tip:
   fr: "Options de recherche (Alt+↓)"
   ko: "검색 옵션 (Alt+↓)"
   th: "ตัวเลือกการค้นหา (Alt+↓)"
+  vi: Tùy chọn tìm kiếm (Alt+↓)
+  it: Opzioni di ricerca (Alt+↓)
+  pl: Opcje wyszukiwania (Alt+↓)
+  uk: Параметри пошуку (Alt+↓)
 scope.open_hint:
   en: Alt+↓ for options
   zh-TW: 按 Alt+↓ 調整選項
@@ -355,6 +467,10 @@ scope.open_hint:
   fr: "Alt+↓ pour les options"
   ko: "Alt+↓: 옵션"
   th: "กด Alt+↓ เพื่อดูตัวเลือก"
+  vi: Nhấn Alt+↓ để xem tùy chọn
+  it: Alt+↓ per le opzioni
+  pl: Alt+↓ — opcje
+  uk: Alt+↓ — параметри
 scope.keys_hint:
   en: "Arrows to move · Enter to choose · Esc to close"
   zh-TW: "方向鍵移動 · Enter 選擇 · Esc 關閉"
@@ -367,6 +483,10 @@ scope.keys_hint:
   fr: "Flèches pour se déplacer · Entrée pour choisir · Échap pour fermer"
   ko: "화살표: 이동 · Enter: 선택 · Esc: 닫기"
   th: "ลูกศรเพื่อเลื่อน · Enter เพื่อเลือก · Esc เพื่อปิด"
+  vi: Phím mũi tên để di chuyển · Enter để chọn · Esc để đóng
+  it: Frecce per spostarsi · Invio per scegliere · Esc per chiudere
+  pl: "Strzałki: ruch · Enter: wybierz · Esc: zamknij"
+  uk: Стрілки — переміщення · Enter — вибір · Esc — закрити
 scope.section:
   en: Search in
   zh-TW: 搜尋範圍
@@ -379,6 +499,10 @@ scope.section:
   fr: "Rechercher dans"
   ko: "검색 위치"
   th: "ค้นหาใน"
+  vi: Phạm vi tìm kiếm
+  it: Cerca in
+  pl: Szukaj w
+  uk: Де шукати
 search.panel:
   en: Search options
   zh-TW: 搜尋選項
@@ -391,6 +515,10 @@ search.panel:
   fr: "Options de recherche"
   ko: "검색 옵션"
   th: "ตัวเลือกการค้นหา"
+  vi: Tùy chọn tìm kiếm
+  it: Opzioni di ricerca
+  pl: Opcje wyszukiwania
+  uk: Параметри пошуку
 search.in_place:
   en: "Search in %{place}"
   zh-TW: "在「%{place}」中搜尋"
@@ -403,6 +531,10 @@ search.in_place:
   fr: "Rechercher dans %{place}"
   ko: "%{place}에서 검색"
   th: "ค้นหาใน %{place}"
+  vi: Tìm kiếm trong %{place}
+  it: Cerca in %{place}
+  pl: "Szukaj w: „%{place}”"
+  uk: Пошук у «%{place}»
 search.close_to_path:
   en: Clear the search and show the path
   zh-TW: 清除搜尋並顯示路徑
@@ -415,6 +547,10 @@ search.close_to_path:
   fr: "Effacer la recherche et afficher le chemin"
   ko: "검색을 지우고 경로 표시"
   th: "ล้างการค้นหาและแสดงพาธ"
+  vi: Xóa tìm kiếm và hiển thị đường dẫn
+  it: Cancella la ricerca e mostra il percorso
+  pl: Wyczyść wyszukiwanie i pokaż ścieżkę
+  uk: Очистити пошук і показати шлях
 scope.computer_off:
   en: Searching this PC is off
   zh-TW: 還沒開啟搜尋整台電腦
@@ -427,6 +563,10 @@ scope.computer_off:
   fr: "La recherche dans ce PC est désactivée"
   ko: "내 PC 검색이 꺼져 있습니다"
   th: "การค้นหาพีซีเครื่องนี้ปิดอยู่"
+  vi: Tìm kiếm trong PC này đang tắt
+  it: La ricerca in Questo PC è disattivata
+  pl: Wyszukiwanie na tym komputerze jest wyłączone
+  uk: Пошук на цьому ПК вимкнено
 scope.enable:
   en: Turn on
   zh-TW: 開啟
@@ -439,6 +579,10 @@ scope.enable:
   fr: "Activer"
   ko: "켜기"
   th: "เปิด"
+  vi: Bật
+  it: Attiva
+  pl: Włącz
+  uk: Увімкнути
 scope.computer_prompt:
   en: Type a name to search this PC
   zh-TW: 輸入名稱搜尋整台電腦
@@ -451,6 +595,10 @@ scope.computer_prompt:
   fr: "Saisissez un nom pour rechercher dans ce PC"
   ko: "이름을 입력하여 내 PC 검색"
   th: "พิมพ์ชื่อเพื่อค้นหาพีซีเครื่องนี้"
+  vi: Nhập tên để tìm kiếm trong PC này
+  it: Digita un nome per cercare in Questo PC
+  pl: Wpisz nazwę, aby szukać na tym komputerze
+  uk: Введіть ім’я для пошуку на цьому ПК
 scope.results_incomplete:
   en: results may be incomplete while indexing
   zh-TW: 索引建立中，結果可能不完整
@@ -463,6 +611,10 @@ scope.results_incomplete:
   fr: "les résultats peuvent être incomplets pendant l'indexation"
   ko: "인덱싱하는 동안에는 결과가 불완전할 수 있습니다"
   th: "ผลลัพธ์อาจไม่ครบถ้วนขณะกำลังสร้างดัชนี"
+  vi: kết quả có thể chưa đầy đủ khi đang lập chỉ mục
+  it: i risultati potrebbero essere incompleti durante l’indicizzazione
+  pl: wyniki mogą być niepełne w trakcie indeksowania
+  uk: під час індексування результати можуть бути неповними
 scope.building_hint:
   en: "Results appear once the index is ready"
   zh-TW: "索引建好後就會顯示結果"
@@ -475,6 +627,10 @@ scope.building_hint:
   fr: "Les résultats apparaîtront quand l'index sera prêt"
   ko: "인덱스가 준비되면 결과가 표시됩니다"
   th: "ผลลัพธ์จะแสดงเมื่อดัชนีพร้อม"
+  vi: Kết quả sẽ xuất hiện khi chỉ mục sẵn sàng
+  it: I risultati compaiono quando l’indice è pronto
+  pl: Wyniki pojawią się, gdy indeks będzie gotowy
+  uk: Результати з’являться, коли індекс буде готовий
 scope.widen_subfolders:
   en: Search subfolders
   zh-TW: "搜尋子資料夾"
@@ -487,6 +643,10 @@ scope.widen_subfolders:
   fr: "Rechercher dans les sous-dossiers"
   ko: "하위 폴더 검색"
   th: "ค้นหาโฟลเดอร์ย่อย"
+  vi: Tìm trong thư mục con
+  it: Cerca nelle sottocartelle
+  pl: Szukaj w podfolderach
+  uk: Шукати у вкладених папках
 scope.top_hits:
   en: Top %{count} matches
   zh-TW: 最符合的 %{count} 個
@@ -499,6 +659,10 @@ scope.top_hits:
   fr: "%{count} meilleurs résultats"
   ko: "상위 %{count}개 일치 항목"
   th: "%{count} รายการที่ตรงที่สุด"
+  vi: "%{count} kết quả khớp nhất"
+  it: Le prime %{count} corrispondenze
+  pl: "Najlepsze dopasowania: %{count}"
+  uk: "Найкращі збіги: %{count}"
 scope.widen_computer:
   en: Search this PC
   zh-TW: 搜尋整台電腦
@@ -511,6 +675,10 @@ scope.widen_computer:
   fr: "Rechercher dans ce PC"
   ko: "내 PC 검색"
   th: "ค้นหาพีซีเครื่องนี้"
+  vi: Tìm kiếm trong PC này
+  it: Cerca in Questo PC
+  pl: Szukaj na tym komputerze
+  uk: Шукати на цьому ПК
 scope.search_here:
   en: Search this folder
   zh-TW: 搜尋這個資料夾
@@ -523,6 +691,10 @@ scope.search_here:
   fr: "Rechercher dans ce dossier"
   ko: "이 폴더 검색"
   th: "ค้นหาโฟลเดอร์นี้"
+  vi: Tìm trong thư mục này
+  it: Cerca in questa cartella
+  pl: Szukaj w tym folderze
+  uk: Шукати в цій папці
 scope.contents_unavailable:
   en: This PC can't search inside files
   zh-TW: 整台電腦無法搜尋檔案內容
@@ -535,6 +707,10 @@ scope.contents_unavailable:
   fr: "Ce PC ne peut pas rechercher dans les fichiers"
   ko: "내 PC에서는 파일 내용을 검색할 수 없습니다"
   th: "พีซีเครื่องนี้ไม่สามารถค้นหาภายในไฟล์ได้"
+  vi: PC này không thể tìm bên trong tệp
+  it: Questo PC non può cercare nei file
+  pl: Ten komputer nie może przeszukiwać zawartości plików
+  uk: На цьому ПК не можна шукати вміст файлів
 scope.contents_unavailable_hint:
   en: "The index only knows names. Search this folder or its subfolders to look inside files."
   zh-TW: "索引只有檔名。要搜尋檔案內容，請改搜這個資料夾或含子資料夾。"
@@ -547,6 +723,10 @@ scope.contents_unavailable_hint:
   fr: "L'index ne connaît que les noms. Recherchez dans ce dossier ou ses sous-dossiers pour regarder à l'intérieur des fichiers."
   ko: "인덱스에는 이름만 있습니다. 파일 내용을 검색하려면 이 폴더 또는 하위 폴더를 검색하세요."
   th: "ดัชนีรู้จักเฉพาะชื่อ ให้ค้นหาโฟลเดอร์นี้หรือโฟลเดอร์ย่อยเพื่อค้นหาภายในไฟล์"
+  vi: Chỉ mục chỉ có tên tệp. Hãy tìm trong thư mục này hoặc các thư mục con của nó để tìm bên trong tệp.
+  it: L’indice conosce solo i nomi. Cerca in questa cartella o nelle sue sottocartelle per guardare dentro i file.
+  pl: Indeks zawiera tylko nazwy. Aby szukać w zawartości plików, przeszukaj ten folder lub jego podfoldery.
+  uk: Індекс містить лише імена. Щоб шукати вміст файлів, шукайте в цій папці або в її вкладених папках.
 filter.type:
   en: Type
   zh-TW: 類型
@@ -559,6 +739,10 @@ filter.type:
   fr: "Type"
   ko: "종류"
   th: "ชนิด"
+  vi: Loại
+  it: Tipo
+  pl: Typ
+  uk: Тип
 filter.size:
   en: Size
   zh-TW: 大小
@@ -571,6 +755,10 @@ filter.size:
   fr: "Taille"
   ko: "크기"
   th: "ขนาด"
+  vi: Kích cỡ
+  it: Dimensione
+  pl: Rozmiar
+  uk: Розмір
 filter.date:
   en: Date modified
   zh-TW: 修改日期
@@ -583,6 +771,10 @@ filter.date:
   fr: "Date de modification"
   ko: "수정한 날짜"
   th: "วันที่แก้ไข"
+  vi: Ngày sửa đổi
+  it: Data modifica
+  pl: Data modyfikacji
+  uk: Дата змінення
 filter.contents:
   en: Contents
   zh-TW: 內容
@@ -595,6 +787,10 @@ filter.contents:
   fr: "Contenu"
   ko: "내용"
   th: "เนื้อหา"
+  vi: Nội dung
+  it: Contenuto
+  pl: Zawartość
+  uk: Вміст
 filter.contents_tip:
   en: Search in file contents
   zh-TW: 搜尋檔案內容
@@ -607,6 +803,10 @@ filter.contents_tip:
   fr: "Rechercher dans le contenu des fichiers"
   ko: "파일 내용에서 검색"
   th: "ค้นหาในเนื้อหาของไฟล์"
+  vi: Tìm trong nội dung tệp
+  it: Cerca nel contenuto dei file
+  pl: Szukaj w zawartości plików
+  uk: Шукати у вмісті файлів
 filter.contents_unavailable:
   en: "Not available for This PC: the index only knows names"
   zh-TW: "整台電腦無法使用：索引只有檔名"
@@ -619,6 +819,10 @@ filter.contents_unavailable:
   fr: "Indisponible pour Ce PC : l'index ne connaît que les noms"
   ko: "내 PC에서는 사용할 수 없습니다. 인덱스에는 이름만 있습니다"
   th: "ใช้ไม่ได้กับพีซีเครื่องนี้: ดัชนีรู้จักเฉพาะชื่อ"
+  vi: "Không khả dụng cho PC này: chỉ mục chỉ có tên tệp"
+  it: "Non disponibile per Questo PC: l’indice contiene solo i nomi"
+  pl: "Niedostępne dla tego komputera: indeks zawiera tylko nazwy"
+  uk: "Недоступно для цього ПК: індекс містить лише імена"
 filter.contents_remote:
   en: "Not available on servers: every file would be downloaded"
   zh-TW: "伺服器上無法使用：每個檔案都得先下載"
@@ -631,6 +835,10 @@ filter.contents_remote:
   fr: "Indisponible sur les serveurs : chaque fichier serait téléchargé"
   ko: "서버에서는 사용할 수 없습니다. 모든 파일을 다운로드해야 합니다"
   th: "ใช้ไม่ได้กับเซิร์ฟเวอร์: ต้องดาวน์โหลดทุกไฟล์"
+  vi: "Không khả dụng trên máy chủ: mọi tệp đều phải được tải xuống"
+  it: "Non disponibile sui server: ogni file dovrebbe essere scaricato"
+  pl: "Niedostępne na serwerach: trzeba by pobrać każdy plik"
+  uk: "Недоступно на серверах: довелося б завантажити кожен файл"
 filter.remove:
   en: Remove filter
   zh-TW: 移除篩選
@@ -643,6 +851,10 @@ filter.remove:
   fr: "Supprimer le filtre"
   ko: "필터 제거"
   th: "เอาตัวกรองออก"
+  vi: Loại bỏ bộ lọc
+  it: Rimuovi filtro
+  pl: Usuń filtr
+  uk: Вилучити фільтр
 filter.type_folder:
   en: Folders
   zh-TW: 資料夾
@@ -655,6 +867,10 @@ filter.type_folder:
   fr: "Dossiers"
   ko: "폴더"
   th: "โฟลเดอร์"
+  vi: Thư mục
+  it: Cartelle
+  pl: Foldery
+  uk: Папки
 filter.type_document:
   en: Documents
   zh-TW: 文件
@@ -667,6 +883,10 @@ filter.type_document:
   fr: "Documents"
   ko: "문서"
   th: "เอกสาร"
+  vi: Tài liệu
+  it: Documenti
+  pl: Dokumenty
+  uk: Документи
 filter.type_image:
   en: Images
   zh-TW: 圖片
@@ -679,6 +899,10 @@ filter.type_image:
   fr: "Images"
   ko: "이미지"
   th: "รูปภาพ"
+  vi: Hình ảnh
+  it: Immagini
+  pl: Obrazy
+  uk: Зображення
 filter.type_audio:
   en: Audio
   zh-TW: 音訊
@@ -691,6 +915,10 @@ filter.type_audio:
   fr: "Audio"
   ko: "오디오"
   th: "เสียง"
+  vi: Âm thanh
+  it: Audio
+  pl: Dźwięk
+  uk: Аудіо
 filter.type_video:
   en: Video
   zh-TW: 影片
@@ -703,6 +931,10 @@ filter.type_video:
   fr: "Vidéo"
   ko: "비디오"
   th: "วิดีโอ"
+  vi: Video
+  it: Video
+  pl: Wideo
+  uk: Відео
 filter.type_archive:
   en: Archives
   zh-TW: 壓縮檔
@@ -715,6 +947,10 @@ filter.type_archive:
   fr: "Archives"
   ko: "압축 파일"
   th: "ไฟล์บีบอัด"
+  vi: Tệp nén
+  it: Archivi
+  pl: Archiwa
+  uk: Архіви
 filter.type_code:
   en: Code
   zh-TW: 程式碼
@@ -727,6 +963,10 @@ filter.type_code:
   fr: "Code"
   ko: "코드"
   th: "โค้ด"
+  vi: Mã nguồn
+  it: Codice
+  pl: Kod
+  uk: Код
 filter.type_app:
   en: Apps
   zh-TW: 應用程式
@@ -739,6 +979,10 @@ filter.type_app:
   fr: "Applications"
   ko: "앱"
   th: "แอป"
+  vi: Ứng dụng
+  it: App
+  pl: Aplikacje
+  uk: Застосунки
 filter.size_over:
   en: "Over %{size}"
   zh-TW: "大於 %{size}"
@@ -751,6 +995,10 @@ filter.size_over:
   fr: "Plus de %{size}"
   ko: "%{size} 이상"
   th: "มากกว่า %{size}"
+  vi: Lớn hơn %{size}
+  it: Oltre %{size}
+  pl: Ponad %{size}
+  uk: Понад %{size}
 filter.size_empty:
   en: Empty
   zh-TW: 空白
@@ -763,6 +1011,10 @@ filter.size_empty:
   fr: "Vide"
   ko: "비어 있음"
   th: "ว่างเปล่า"
+  vi: Trống
+  it: Vuoto
+  pl: Puste
+  uk: Порожні
 filter.date_today:
   en: Today
   zh-TW: 今天
@@ -775,6 +1027,10 @@ filter.date_today:
   fr: "Aujourd'hui"
   ko: "오늘"
   th: "วันนี้"
+  vi: Hôm nay
+  it: Oggi
+  pl: Dzisiaj
+  uk: Сьогодні
 filter.date_week:
   en: This week
   zh-TW: 本週
@@ -787,6 +1043,10 @@ filter.date_week:
   fr: "Cette semaine"
   ko: "이번 주"
   th: "สัปดาห์นี้"
+  vi: Tuần này
+  it: Questa settimana
+  pl: Ten tydzień
+  uk: Цього тижня
 filter.date_month:
   en: This month
   zh-TW: 本月
@@ -799,6 +1059,10 @@ filter.date_month:
   fr: "Ce mois-ci"
   ko: "이번 달"
   th: "เดือนนี้"
+  vi: Tháng này
+  it: Questo mese
+  pl: Ten miesiąc
+  uk: Цього місяця
 filter.date_year:
   en: This year
   zh-TW: 今年
@@ -811,6 +1075,10 @@ filter.date_year:
   fr: "Cette année"
   ko: "올해"
   th: "ปีนี้"
+  vi: Năm nay
+  it: Quest’anno
+  pl: Ten rok
+  uk: Цього року
 filter.section:
   en: Filters
   zh-TW: 篩選條件
@@ -823,6 +1091,10 @@ filter.section:
   fr: "Filtres"
   ko: "필터"
   th: "ตัวกรอง"
+  vi: Bộ lọc
+  it: Filtri
+  pl: Filtry
+  uk: Фільтри
 filter.clear_all:
   en: Clear filters
   zh-TW: 清除篩選
@@ -835,6 +1107,10 @@ filter.clear_all:
   fr: "Effacer les filtres"
   ko: "필터 지우기"
   th: "ล้างตัวกรอง"
+  vi: Xóa bộ lọc
+  it: Cancella filtri
+  pl: Wyczyść filtry
+  uk: Очистити фільтри
 filter.any_type:
   en: Any type
   zh-TW: 所有類型
@@ -847,6 +1123,10 @@ filter.any_type:
   fr: "Tous les types"
   ko: "모든 종류"
   th: "ทุกชนิด"
+  vi: Mọi loại
+  it: Qualsiasi tipo
+  pl: Dowolny typ
+  uk: Будь-який тип
 filter.any_size:
   en: Any size
   zh-TW: 不限大小
@@ -859,6 +1139,10 @@ filter.any_size:
   fr: "Toutes les tailles"
   ko: "모든 크기"
   th: "ทุกขนาด"
+  vi: Mọi kích cỡ
+  it: Qualsiasi dimensione
+  pl: Dowolny rozmiar
+  uk: Будь-який розмір
 filter.any_date:
   en: Any time
   zh-TW: 不限時間
@@ -871,6 +1155,10 @@ filter.any_date:
   fr: "Toutes les dates"
   ko: "모든 기간"
   th: "ทุกเวลา"
+  vi: Mọi lúc
+  it: Qualsiasi data
+  pl: Dowolny czas
+  uk: Будь-коли
 filter.custom:
   en: "Custom: %{term}"
   zh-TW: "自訂：%{term}"
@@ -883,6 +1171,10 @@ filter.custom:
   fr: "Personnalisé : %{term}"
   ko: "사용자 지정: %{term}"
   th: "กำหนดเอง: %{term}"
+  vi: "Tùy chỉnh: %{term}"
+  it: "Personalizzato: %{term}"
+  pl: "Własny: %{term}"
+  uk: "Власний: %{term}"
 filter.contents_desc:
   en: "Finds text inside files, PDFs and Office documents included, typed after content:"
   zh-TW: "找出檔案裡的文字（含 PDF 和 Office 文件），打在 content: 後面"
@@ -895,6 +1187,10 @@ filter.contents_desc:
   fr: "Trouve du texte dans les fichiers, PDF et documents Office compris, saisi après content:"
   ko: "content: 뒤에 입력하면 PDF와 Office 문서를 포함한 파일 안의 텍스트를 찾습니다"
   th: "ค้นหาข้อความภายในไฟล์ รวมถึง PDF และเอกสาร Office โดยพิมพ์หลัง content:"
+  vi: "Tìm văn bản bên trong tệp, gồm cả PDF và tài liệu Office, nhập sau content:"
+  it: "Trova il testo nei file, inclusi PDF e documenti Office, digitato dopo content:"
+  pl: "Znajduje tekst w plikach, w tym w plikach PDF i dokumentach pakietu Office, wpisany po content:"
+  uk: "Знаходить текст у файлах, зокрема в PDF і документах Office; вводиться після content:"
 search.content_match:
   en: "Content match: %{line}"
   zh-TW: "內容符合：%{line}"
@@ -907,6 +1203,10 @@ search.content_match:
   fr: "Correspondance dans le contenu : %{line}"
   ko: "내용 일치: %{line}"
   th: "เนื้อหาที่ตรงกัน: %{line}"
+  vi: "Khớp nội dung: %{line}"
+  it: "Corrispondenza nel contenuto: %{line}"
+  pl: "Dopasowanie zawartości: %{line}"
+  uk: "Збіг у вмісті: %{line}"
 filter.remove_named:
   en: "Remove filter %{name}"
   zh-TW: "移除篩選 %{name}"
@@ -919,6 +1219,10 @@ filter.remove_named:
   fr: "Supprimer le filtre %{name}"
   ko: "%{name} 필터 제거"
   th: "เอาตัวกรอง %{name} ออก"
+  vi: Loại bỏ bộ lọc %{name}
+  it: Rimuovi filtro %{name}
+  pl: Usuń filtr %{name}
+  uk: Вилучити фільтр %{name}
 filter.conditions_one:
   en: "1 filter"
   zh-TW: "%{count} 個篩選"
@@ -931,6 +1235,10 @@ filter.conditions_one:
   fr: "1 filtre"
   ko: "필터 1개"
   th: "1 ตัวกรอง"
+  vi: "%{count} bộ lọc"
+  it: 1 filtro
+  pl: 1 filtr
+  uk: 1 фільтр
 filter.conditions_other:
   en: "%{count} filters"
   zh-TW: "%{count} 個篩選"
@@ -943,6 +1251,10 @@ filter.conditions_other:
   fr: "%{count} filtres"
   ko: "필터 %{count}개"
   th: "%{count} ตัวกรอง"
+  vi: "%{count} bộ lọc"
+  it: "%{count} filtri"
+  pl: "Filtry: %{count}"
+  uk: "Фільтри: %{count}"
 view.options:
   en: View options
   zh-TW: 檢視選項
@@ -955,6 +1267,10 @@ view.options:
   fr: "Options d'affichage"
   ko: "보기 옵션"
   th: "ตัวเลือกมุมมอง"
+  vi: Tùy chọn xem
+  it: Opzioni di visualizzazione
+  pl: Opcje widoku
+  uk: Параметри подання
 view.sort:
   en: Sort
   zh-TW: 排序
@@ -967,6 +1283,10 @@ view.sort:
   fr: "Trier"
   ko: "정렬"
   th: "เรียงลำดับ"
+  vi: Sắp xếp
+  it: Ordina
+  pl: Sortuj
+  uk: Сортувати
 view.layout:
   en: Layout
   zh-TW: 版面配置
@@ -979,6 +1299,10 @@ view.layout:
   fr: "Disposition"
   ko: "레이아웃"
   th: "เค้าโครง"
+  vi: Bố cục
+  it: Layout
+  pl: Układ
+  uk: Макет
 view.icons:
   en: Icons
   zh-TW: 圖示
@@ -991,6 +1315,10 @@ view.icons:
   fr: "Icônes"
   ko: "아이콘"
   th: "ไอคอน"
+  vi: Biểu tượng
+  it: Icone
+  pl: Ikony
+  uk: Значки
 view.icon_size:
   en: Icon size
   zh-TW: 圖示大小
@@ -1003,6 +1331,10 @@ view.icon_size:
   fr: "Taille des icônes"
   ko: "아이콘 크기"
   th: "ขนาดไอคอน"
+  vi: Kích cỡ biểu tượng
+  it: Dimensione icone
+  pl: Rozmiar ikon
+  uk: Розмір значків
 view.icon_px:
   en: "%{px} px"
   zh-TW: "%{px} px"
@@ -1015,6 +1347,10 @@ view.icon_px:
   fr: "%{px} px"
   ko: "%{px}px"
   th: "%{px} px"
+  vi: "%{px} px"
+  it: "%{px} px"
+  pl: "%{px} px"
+  uk: "%{px} px"
 # ─── Photo wall (#289)
 view.photos:
   en: "Photos"
@@ -1028,6 +1364,10 @@ view.photos:
   fr: "Photos"
   ko: "사진"
   th: "รูปภาพ"
+  vi: Ảnh
+  it: Foto
+  pl: Zdjęcia
+  uk: Фотографії
 view.photo_size:
   en: "Picture size"
   zh-TW: "相片大小"
@@ -1040,6 +1380,10 @@ view.photo_size:
   fr: "Taille des photos"
   ko: "사진 크기"
   th: "ขนาดรูปภาพ"
+  vi: Kích cỡ ảnh
+  it: Dimensione immagini
+  pl: Rozmiar zdjęć
+  uk: Розмір фотографій
 # ─── List view (#364): small icons and names in columns, scrolled sideways, as File Explorer's
 # "List" (the view switcher, the View menu, Settings' default view).
 view.list:
@@ -1054,6 +1398,10 @@ view.list:
   fr: "Liste"
   ko: "목록"
   th: "รายการ"
+  vi: D.sách
+  it: Elenco
+  pl: Lista
+  uk: Список
 # A month on the photo wall's timeline: %{month} from photos.months.
 photos.month_year:
   en: "%{month} %{year}"
@@ -1067,6 +1415,10 @@ photos.month_year:
   fr: "%{month} %{year}"
   ko: "%{year}년 %{month}"
   th: "%{month} %{year}"
+  vi: "%{month} %{year}"
+  it: "%{month} %{year}"
+  pl: "%{month} %{year}"
+  uk: "%{month} %{year}"
 # A day on the timeline (few pictures): %{month} from photos.months_of.
 photos.day_month_year:
   en: "%{month} %{day}, %{year}"
@@ -1080,6 +1432,10 @@ photos.day_month_year:
   fr: "%{day} %{month} %{year}"
   ko: "%{year}년 %{month} %{day}일"
   th: "%{day} %{month} %{year}"
+  vi: "%{day} %{month}, %{year}"
+  it: "%{day} %{month} %{year}"
+  pl: "%{day} %{month} %{year}"
+  uk: "%{day} %{month} %{year}"
 # The twelve months, comma-separated, as named alone (with a year).
 photos.months:
   en: "January,February,March,April,May,June,July,August,September,October,November,December"
@@ -1093,6 +1449,10 @@ photos.months:
   fr: "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre"
   ko: "1월,2월,3월,4월,5월,6월,7월,8월,9월,10월,11월,12월"
   th: "มกราคม,กุมภาพันธ์,มีนาคม,เมษายน,พฤษภาคม,มิถุนายน,กรกฎาคม,สิงหาคม,กันยายน,ตุลาคม,พฤศจิกายน,ธันวาคม"
+  vi: Tháng 1,Tháng 2,Tháng 3,Tháng 4,Tháng 5,Tháng 6,Tháng 7,Tháng 8,Tháng 9,Tháng 10,Tháng 11,Tháng 12
+  it: Gennaio,Febbraio,Marzo,Aprile,Maggio,Giugno,Luglio,Agosto,Settembre,Ottobre,Novembre,Dicembre
+  pl: Styczeń,Luty,Marzec,Kwiecień,Maj,Czerwiec,Lipiec,Sierpień,Wrzesień,Październik,Listopad,Grudzień
+  uk: Січень,Лютий,Березень,Квітень,Травень,Червень,Липень,Серпень,Вересень,Жовтень,Листопад,Грудень
 # The twelve months, comma-separated, as named with a day (Russian takes the genitive).
 photos.months_of:
   en: "January,February,March,April,May,June,July,August,September,October,November,December"
@@ -1106,6 +1466,10 @@ photos.months_of:
   fr: "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre"
   ko: "1월,2월,3월,4월,5월,6월,7월,8월,9월,10월,11월,12월"
   th: "มกราคม,กุมภาพันธ์,มีนาคม,เมษายน,พฤษภาคม,มิถุนายน,กรกฎาคม,สิงหาคม,กันยายน,ตุลาคม,พฤศจิกายน,ธันวาคม"
+  vi: Tháng 1,Tháng 2,Tháng 3,Tháng 4,Tháng 5,Tháng 6,Tháng 7,Tháng 8,Tháng 9,Tháng 10,Tháng 11,Tháng 12
+  it: gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre
+  pl: stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia
+  uk: січня,лютого,березня,квітня,травня,червня,липня,серпня,вересня,жовтня,листопада,грудня
 # The twelve months, short, comma-separated, for the timeline's jump list.
 photos.months_short:
   en: "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec"
@@ -1119,6 +1483,10 @@ photos.months_short:
   fr: "janv.,févr.,mars,avr.,mai,juin,juil.,août,sept.,oct.,nov.,déc."
   ko: "1월,2월,3월,4월,5월,6월,7월,8월,9월,10월,11월,12월"
   th: "ม.ค.,ก.พ.,มี.ค.,เม.ย.,พ.ค.,มิ.ย.,ก.ค.,ส.ค.,ก.ย.,ต.ค.,พ.ย.,ธ.ค."
+  vi: Thg 1,Thg 2,Thg 3,Thg 4,Thg 5,Thg 6,Thg 7,Thg 8,Thg 9,Thg 10,Thg 11,Thg 12
+  it: gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic
+  pl: sty,lut,mar,kwi,maj,cze,lip,sie,wrz,paź,lis,gru
+  uk: січ,лют,бер,квіт,трав,черв,лип,серп,вер,жовт,лист,груд
 photos.undated:
   en: "No date"
   zh-TW: "沒有日期"
@@ -1131,6 +1499,10 @@ photos.undated:
   fr: "Sans date"
   ko: "날짜 없음"
   th: "ไม่มีวันที่"
+  vi: Không có ngày
+  it: Senza data
+  pl: Bez daty
+  uk: Без дати
 photos.jump:
   en: "Go to a month"
   zh-TW: "跳到月份"
@@ -1143,6 +1515,10 @@ photos.jump:
   fr: "Aller à un mois"
   ko: "월로 이동"
   th: "ไปยังเดือน"
+  vi: Chuyển đến một tháng
+  it: Vai a un mese
+  pl: Przejdź do miesiąca
+  uk: Перейти до місяця
 photos.timeline:
   en: "Timeline"
   zh-TW: "時間軸"
@@ -1155,6 +1531,10 @@ photos.timeline:
   fr: "Chronologie"
   ko: "타임라인"
   th: "ไทม์ไลน์"
+  vi: Dòng thời gian
+  it: Sequenza temporale
+  pl: Oś czasu
+  uk: Часова шкала
 photos.sort_by_date:
   en: "Sort by date for the timeline"
   zh-TW: "依日期排列以顯示時間軸"
@@ -1167,6 +1547,10 @@ photos.sort_by_date:
   fr: "Trier par date pour afficher la chronologie"
   ko: "타임라인을 보려면 날짜순으로 정렬"
   th: "เรียงตามวันที่เพื่อใช้ไทม์ไลน์"
+  vi: Sắp xếp theo ngày để hiển thị dòng thời gian
+  it: Ordina per data per usare la sequenza temporale
+  pl: Sortuj według daty, aby zobaczyć oś czasu
+  uk: Відсортуйте за датою, щоб побачити часову шкалу
 view.density:
   en: Density
   zh-TW: 清單密度
@@ -1179,6 +1563,10 @@ view.density:
   fr: "Densité"
   ko: "밀도"
   th: "ความหนาแน่น"
+  vi: Mật độ
+  it: Densità
+  pl: Gęstość
+  uk: Щільність
 view.tree_desc:
   en: "Click the arrow next to a folder to see its contents here"
   zh-TW: "點資料夾旁的箭頭，直接在下方看內容"
@@ -1191,6 +1579,10 @@ view.tree_desc:
   fr: "Cliquez sur la flèche à côté d'un dossier pour voir son contenu ici"
   ko: "폴더 옆의 화살표를 클릭하면 여기에 내용이 표시됩니다"
   th: "คลิกลูกศรข้างโฟลเดอร์เพื่อดูเนื้อหาที่นี่"
+  vi: Bấm vào mũi tên bên cạnh thư mục để xem nội dung của nó tại đây
+  it: Fai clic sulla freccia accanto a una cartella per vederne qui il contenuto
+  pl: Kliknij strzałkę obok folderu, aby zobaczyć jego zawartość tutaj
+  uk: Клацніть стрілку біля папки, щоб побачити її вміст тут
 quick_search.title:
   en: Quick search
   zh-TW: 快速搜尋
@@ -1203,6 +1595,10 @@ quick_search.title:
   fr: "Recherche rapide"
   ko: "빠른 검색"
   th: "ค้นหาด่วน"
+  vi: "Tìm kiếm nhanh"
+  it: "Ricerca rapida"
+  pl: "Szybkie wyszukiwanie"
+  uk: "Швидкий пошук"
 quick_search.placeholder:
   en: Search this folder and its subfolders
   zh-TW: 搜尋這個資料夾和它的子資料夾
@@ -1215,6 +1611,10 @@ quick_search.placeholder:
   fr: "Rechercher dans ce dossier et ses sous-dossiers"
   ko: "이 폴더와 하위 폴더에서 검색"
   th: "ค้นหาในโฟลเดอร์นี้และโฟลเดอร์ย่อย"
+  vi: "Tìm trong thư mục này và các thư mục con"
+  it: "Cerca in questa cartella e nelle sottocartelle"
+  pl: "Przeszukaj ten folder i podfoldery"
+  uk: "Пошук у цій папці та підпапках"
 view.flat_desc:
   en: "Click once: every folder below opens in place. Again: all folders above all files"
   zh-TW: "點一次：展開下面所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1227,6 +1627,10 @@ view.flat_desc:
   fr: "Un clic : tous les sous-dossiers s'ouvrent. Encore un : tous les dossiers en haut, tous les fichiers en bas"
   ko: "한 번 클릭: 아래의 모든 폴더가 펼쳐집니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
   th: "คลิกหนึ่งครั้ง: เปิดโฟลเดอร์ทั้งหมดด้านล่าง คลิกอีกครั้ง: โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง"
+  vi: "Nhấp một lần: mọi thư mục bên dưới mở tại chỗ. Nhấp lần nữa: mọi thư mục ở trên, mọi tệp ở dưới"
+  it: "Un clic: ogni cartella sotto si apre sul posto. Di nuovo: tutte le cartelle sopra, tutti i file sotto"
+  pl: "Jedno kliknięcie: wszystkie foldery poniżej otwierają się w miejscu. Kolejne: wszystkie foldery u góry, pliki poniżej"
+  uk: "Один клік: усі папки нижче розкриваються на місці. Ще раз: усі папки зверху, усі файли знизу"
 view.flat_expanded_desc:
   en: "Every folder is open. Click again: all folders above all files"
   zh-TW: "已展開所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1239,6 +1643,10 @@ view.flat_expanded_desc:
   fr: "Tous les dossiers sont ouverts. Encore un clic : tous les dossiers en haut, tous les fichiers en bas"
   ko: "모든 폴더가 펼쳐져 있습니다. 다시 클릭: 모든 폴더가 위에, 모든 파일이 아래에"
   th: "โฟลเดอร์ทั้งหมดเปิดอยู่ คลิกอีกครั้ง: โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง"
+  vi: "Mọi thư mục đã mở. Nhấp lần nữa: mọi thư mục ở trên, mọi tệp ở dưới"
+  it: "Ogni cartella è aperta. Di nuovo: tutte le cartelle sopra, tutti i file sotto"
+  pl: "Wszystkie foldery są otwarte. Kliknij ponownie: wszystkie foldery u góry, pliki poniżej"
+  uk: "Усі папки розкрито. Ще раз: усі папки зверху, усі файли знизу"
 view.flat_flat_desc:
   en: "All folders above, every file below. Click again: back to the normal list"
   zh-TW: "所有資料夾在上、全部檔案在下；再點一次恢復一般清單"
@@ -1251,6 +1659,10 @@ view.flat_flat_desc:
   fr: "Tous les dossiers en haut, tous les fichiers en bas. Encore un clic : retour à la liste normale"
   ko: "모든 폴더가 위에, 모든 파일이 아래에. 다시 클릭: 일반 목록으로"
   th: "โฟลเดอร์ทั้งหมดด้านบน ไฟล์ทั้งหมดด้านล่าง คลิกอีกครั้ง: กลับไปยังรายการปกติ"
+  vi: "Mọi thư mục ở trên, mọi tệp ở dưới. Nhấp lần nữa: về danh sách thường"
+  it: "Tutte le cartelle sopra, tutti i file sotto. Di nuovo: torna all'elenco normale"
+  pl: "Wszystkie foldery u góry, pliki poniżej. Kliknij ponownie: powrót do zwykłej listy"
+  uk: "Усі папки зверху, усі файли знизу. Ще раз: звичайний список"
 sel.count:
   en: "%{count} selected"
   zh-TW: 已選取 %{count} 個
@@ -1263,6 +1675,10 @@ sel.count:
   fr: "%{count} sélectionné(s)"
   ko: "%{count}개 선택됨"
   th: "เลือกแล้ว %{count} รายการ"
+  vi: Đã chọn %{count}
+  it: "%{count} selezionati"
+  pl: "Zaznaczono: %{count}"
+  uk: "Вибрано: %{count}"
 sel.left_out_one:
   en: " (not counting 1 folder)"
   zh-TW: （不含 1 個資料夾）
@@ -1275,6 +1691,10 @@ sel.left_out_one:
   fr: " (sans 1 dossier)"
   ko: " (폴더 1개 제외)"
   th: " (ไม่รวม 1 โฟลเดอร์)"
+  vi: " (không tính 1 thư mục)"
+  it: " (esclusa 1 cartella)"
+  pl: " (bez 1 folderu)"
+  uk: " (крім 1 папки)"
 sel.left_out_other:
   en: " (not counting %{count} folders)"
   zh-TW: （不含 %{count} 個資料夾）
@@ -1287,6 +1707,10 @@ sel.left_out_other:
   fr: " (sans %{count} dossiers)"
   ko: " (폴더 %{count}개 제외)"
   th: " (ไม่รวม %{count} โฟลเดอร์)"
+  vi: " (không tính %{count} thư mục)"
+  it: " (escluse %{count} cartelle)"
+  pl: " (bez folderów: %{count})"
+  uk: " (крім папок: %{count})"
 sel.calculate_size:
   en: Calculate size
   zh-TW: 計算大小
@@ -1299,6 +1723,10 @@ sel.calculate_size:
   fr: "Calculer la taille"
   ko: "크기 계산"
   th: "คำนวณขนาด"
+  vi: Tính kích cỡ
+  it: Calcola dimensione
+  pl: Oblicz rozmiar
+  uk: Обчислити розмір
 sel.calculate:
   en: Calculate
   zh-TW: 計算
@@ -1311,6 +1739,10 @@ sel.calculate:
   fr: "Calculer"
   ko: "계산"
   th: "คำนวณ"
+  vi: Tính
+  it: Calcola
+  pl: Oblicz
+  uk: Обчислити
 sel.modified:
   en: "Modified %{date}"
   zh-TW: 修改於 %{date}
@@ -1323,6 +1755,10 @@ sel.modified:
   fr: "Modifié %{date}"
   ko: "수정 %{date}"
   th: "แก้ไขเมื่อ %{date}"
+  vi: Đã sửa đổi %{date}
+  it: Modificato il %{date}
+  pl: "Zmodyfikowano: %{date}"
+  uk: Змінено %{date}
 sel.created:
   en: "Created %{date}"
   zh-TW: 建立於 %{date}
@@ -1335,6 +1771,10 @@ sel.created:
   fr: "Créé %{date}"
   ko: "생성 %{date}"
   th: "สร้างเมื่อ %{date}"
+  vi: Đã tạo %{date}
+  it: Creato il %{date}
+  pl: "Utworzono: %{date}"
+  uk: Створено %{date}
 sel.copy_to:
   en: Copy to %{name}
   zh-TW: 複製到 %{name}
@@ -1347,6 +1787,10 @@ sel.copy_to:
   fr: "Copier vers %{name}"
   ko: "%{name}(으)로 복사"
   th: "คัดลอกไปที่ %{name}"
+  vi: Sao chép đến %{name}
+  it: Copia in %{name}
+  pl: "Kopiuj do: %{name}"
+  uk: "Копіювати до: %{name}"
 sel.move_to:
   en: Move to %{name}
   zh-TW: 移動到 %{name}
@@ -1359,6 +1803,10 @@ sel.move_to:
   fr: "Déplacer vers %{name}"
   ko: "%{name}(으)로 이동"
   th: "ย้ายไปที่ %{name}"
+  vi: Di chuyển đến %{name}
+  it: Sposta in %{name}
+  pl: "Przenieś do: %{name}"
+  uk: "Перемістити до: %{name}"
 sel.open:
   en: Open
   zh-TW: 開啟
@@ -1371,6 +1819,10 @@ sel.open:
   fr: "Ouvrir"
   ko: "열기"
   th: "เปิด"
+  vi: Mở
+  it: Apri
+  pl: Otwórz
+  uk: Відкрити
 sel.cut:
   en: Cut
   zh-TW: 剪下
@@ -1383,6 +1835,10 @@ sel.cut:
   fr: "Couper"
   ko: "잘라내기"
   th: "ตัด"
+  vi: Cắt
+  it: Taglia
+  pl: Wytnij
+  uk: Вирізати
 sel.copy:
   en: Copy
   zh-TW: 複製
@@ -1395,6 +1851,10 @@ sel.copy:
   fr: "Copier"
   ko: "복사"
   th: "คัดลอก"
+  vi: Sao chép
+  it: Copia
+  pl: Kopiuj
+  uk: Копіювати
 sel.rename:
   en: Rename
   zh-TW: 重新命名
@@ -1407,6 +1867,10 @@ sel.rename:
   fr: "Renommer"
   ko: "이름 바꾸기"
   th: "เปลี่ยนชื่อ"
+  vi: Đổi tên
+  it: Rinomina
+  pl: Zmień nazwę
+  uk: Перейменувати
 sel.more:
   en: More actions
   zh-TW: 更多動作
@@ -1419,6 +1883,10 @@ sel.more:
   fr: "Plus d'actions"
   ko: "기타 작업"
   th: "การทำงานเพิ่มเติม"
+  vi: Thêm thao tác
+  it: Altre azioni
+  pl: Więcej akcji
+  uk: Інші дії
 sel.delete:
   en: Delete
   zh-TW: 刪除
@@ -1431,6 +1899,10 @@ sel.delete:
   fr: "Supprimer"
   ko: "삭제"
   th: "ลบ"
+  vi: Xóa bỏ
+  it: Elimina
+  pl: Usuń
+  uk: Видалити
 info.matched_one:
   en: "1 match"
   zh-TW: "符合 %{count} 個"
@@ -1443,6 +1915,10 @@ info.matched_one:
   fr: "1 résultat"
   ko: "1개 일치"
   th: "ตรงกัน 1 รายการ"
+  vi: "%{count} kết quả khớp"
+  it: 1 corrispondenza
+  pl: 1 dopasowanie
+  uk: 1 збіг
 info.matched_other:
   en: "%{count} matches"
   zh-TW: "符合 %{count} 個"
@@ -1455,6 +1931,10 @@ info.matched_other:
   fr: "%{count} résultats"
   ko: "%{count}개 일치"
   th: "ตรงกัน %{count} รายการ"
+  vi: "%{count} kết quả khớp"
+  it: "%{count} corrispondenze"
+  pl: "Dopasowania: %{count}"
+  uk: "Збігів: %{count}"
 info.showing_first:
   en: " (showing the first %{count})"
   zh-TW: （顯示前 %{count} 個）
@@ -1467,6 +1947,10 @@ info.showing_first:
   fr: " (affichage des %{count} premiers)"
   ko: " (처음 %{count}개 표시)"
   th: " (แสดง %{count} รายการแรก)"
+  vi: " (hiển thị %{count} mục đầu tiên)"
+  it: " (visualizzati i primi %{count})"
+  pl: " (pokazano pierwsze: %{count})"
+  uk: " (показано перші: %{count})"
 info.scanned:
   en: Scanned %{count} items
   zh-TW: 已掃描 %{count} 個項目
@@ -1479,6 +1963,10 @@ info.scanned:
   fr: "%{count} éléments analysés"
   ko: "%{count}개 항목을 검사했습니다"
   th: "สแกนแล้ว %{count} รายการ"
+  vi: Đã quét %{count} mục
+  it: "%{count} elementi analizzati"
+  pl: "Przeskanowane elementy: %{count}"
+  uk: "Проскановано елементів: %{count}"
 info.content_read_one:
   en: "Read 1 file"
   zh-TW: "已讀 %{count} 個檔案"
@@ -1491,6 +1979,10 @@ info.content_read_one:
   fr: "1 fichier lu"
   ko: "파일 1개를 읽었습니다"
   th: "อ่านแล้ว 1 ไฟล์"
+  vi: Đã đọc %{count} tệp
+  it: 1 file letto
+  pl: Odczytano 1 plik
+  uk: Прочитано 1 файл
 info.content_read_other:
   en: "Read %{count} files"
   zh-TW: "已讀 %{count} 個檔案"
@@ -1503,6 +1995,10 @@ info.content_read_other:
   fr: "%{count} fichiers lus"
   ko: "파일 %{count}개를 읽었습니다"
   th: "อ่านแล้ว %{count} ไฟล์"
+  vi: Đã đọc %{count} tệp
+  it: "%{count} file letti"
+  pl: "Odczytane pliki: %{count}"
+  uk: "Прочитано файлів: %{count}"
 info.content_reading:
   en: "Searching contents… %{read} of %{total} files"
   zh-TW: "搜尋內容中… %{read} / %{total} 個檔案"
@@ -1515,6 +2011,10 @@ info.content_reading:
   fr: "Recherche dans le contenu… %{read} fichiers sur %{total}"
   ko: "내용 검색 중… 파일 %{total}개 중 %{read}개"
   th: "กำลังค้นหาเนื้อหา… %{read} จาก %{total} ไฟล์"
+  vi: Đang tìm trong nội dung… %{read} / %{total} tệp
+  it: Ricerca nel contenuto… %{read} di %{total} file
+  pl: Wyszukiwanie zawartości… %{read} z %{total} plików
+  uk: "Пошук у вмісті… опрацьовано файлів: %{read} із %{total}"
 info.searching:
   en: Searching… %{scanned}
   zh-TW: 搜尋中… %{scanned}
@@ -1527,6 +2027,10 @@ info.searching:
   fr: "Recherche… %{scanned}"
   ko: "검색 중… %{scanned}"
   th: "กำลังค้นหา… %{scanned}"
+  vi: Đang tìm kiếm… %{scanned}
+  it: Ricerca in corso… %{scanned}
+  pl: Wyszukiwanie… %{scanned}
+  uk: Пошук… %{scanned}
 info.truncated:
   en: "Too many results; narrow the search"
   zh-TW: "結果太多，請縮小範圍"
@@ -1539,6 +2043,10 @@ info.truncated:
   fr: "Trop de résultats ; affinez la recherche"
   ko: "결과가 너무 많습니다. 검색 범위를 좁혀 주세요"
   th: "ผลลัพธ์มากเกินไป โปรดจำกัดการค้นหาให้แคบลง"
+  vi: Quá nhiều kết quả; hãy thu hẹp tìm kiếm
+  it: "Troppi risultati: restringi la ricerca"
+  pl: Zbyt wiele wyników; zawęź wyszukiwanie
+  uk: Забагато результатів; звузьте пошук
 info.unreadable_one:
   en: "1 folder couldn't be read"
   zh-TW: "%{count} 個資料夾無法讀取"
@@ -1551,6 +2059,10 @@ info.unreadable_one:
   fr: "1 dossier n'a pas pu être lu"
   ko: "폴더 1개를 읽을 수 없습니다"
   th: "อ่านโฟลเดอร์ไม่ได้ 1 โฟลเดอร์"
+  vi: Không thể đọc %{count} thư mục
+  it: 1 cartella non può essere letta
+  pl: Nie można odczytać 1 folderu
+  uk: Не вдалося прочитати 1 папку
 info.unreadable_other:
   en: "%{count} folders couldn't be read"
   zh-TW: "%{count} 個資料夾無法讀取"
@@ -1563,6 +2075,10 @@ info.unreadable_other:
   fr: "%{count} dossiers n'ont pas pu être lus"
   ko: "폴더 %{count}개를 읽을 수 없습니다"
   th: "อ่านโฟลเดอร์ไม่ได้ %{count} โฟลเดอร์"
+  vi: Không thể đọc %{count} thư mục
+  it: "%{count} cartelle non possono essere lette"
+  pl: "Foldery, których nie można odczytać: %{count}"
+  uk: "Не вдалося прочитати папок: %{count}"
 info.filtered:
   en: "%{shown} of %{total} items match"
   zh-TW: 符合 %{shown} 個，共 %{total} 個項目
@@ -1575,6 +2091,10 @@ info.filtered:
   fr: "%{shown} éléments sur %{total} correspondent"
   ko: "%{total}개 항목 중 %{shown}개 일치"
   th: "ตรงกัน %{shown} จาก %{total} รายการ"
+  vi: "%{shown} trong %{total} mục khớp"
+  it: "%{shown} di %{total} elementi corrispondono"
+  pl: "Pasujące elementy: %{shown} z %{total}"
+  uk: "Відповідає фільтру: %{shown} із %{total}"
 info.items_one:
   en: "1 item"
   zh-TW: "%{count} 個項目"
@@ -1587,6 +2107,10 @@ info.items_one:
   fr: "1 élément"
   ko: "1개 항목"
   th: "1 รายการ"
+  vi: "%{count} mục"
+  it: 1 elemento
+  pl: 1 element
+  uk: 1 елемент
 info.items_other:
   en: "%{count} items"
   zh-TW: "%{count} 個項目"
@@ -1599,6 +2123,10 @@ info.items_other:
   fr: "%{count} éléments"
   ko: "%{count}개 항목"
   th: "%{count} รายการ"
+  vi: "%{count} mục"
+  it: "%{count} elementi"
+  pl: "Elementy: %{count}"
+  uk: "Елементи: %{count}"
 time.today:
   en: "Today %{time}"
   zh-TW: 今天 %{time}
@@ -1611,6 +2139,10 @@ time.today:
   fr: "Aujourd'hui, %{time}"
   ko: "오늘 %{time}"
   th: "วันนี้ %{time}"
+  vi: Hôm nay %{time}
+  it: Oggi %{time}
+  pl: Dzisiaj %{time}
+  uk: Сьогодні, %{time}
 time.yesterday:
   en: "Yesterday %{time}"
   zh-TW: 昨天 %{time}
@@ -1623,6 +2155,10 @@ time.yesterday:
   fr: "Hier, %{time}"
   ko: "어제 %{time}"
   th: "เมื่อวาน %{time}"
+  vi: Hôm qua %{time}
+  it: Ieri %{time}
+  pl: Wczoraj %{time}
+  uk: Учора, %{time}
 time.this_year:
   en: "%{month}/%{day}"
   zh-TW: "%{month} 月 %{day} 日"
@@ -1635,6 +2171,10 @@ time.this_year:
   fr: "%{day}/%{month}"
   ko: "%{month}/%{day}"
   th: "%{day}/%{month}"
+  vi: "%{day}/%{month}"
+  it: "%{day}/%{month}"
+  pl: "%{day}.%{month}"
+  uk: "%{day}.%{month}"
 time.date:
   en: "%{year}/%{month}/%{day}"
   zh-TW: "%{year}/%{month}/%{day}"
@@ -1647,18 +2187,26 @@ time.date:
   fr: "%{day}/%{month}/%{year}"
   ko: "%{year}/%{month}/%{day}"
   th: "%{day}/%{month}/%{year}"
+  vi: "%{day}/%{month}/%{year}"
+  it: "%{day}/%{month}/%{year}"
+  pl: "%{day}.%{month}.%{year}"
+  uk: "%{day}.%{month}.%{year}"
 path.edit_tip:
-  en: Click to type a path (Ctrl+L)
-  zh-TW: 按一下以輸入路徑（Ctrl+L）
-  zh-CN: 单击以输入路径（Ctrl+L）
-  de: Klicken, um einen Pfad einzugeben (Strg+L)
-  es: Haga clic para escribir una ruta (Ctrl+L)
-  pt-BR: Clique para digitar um caminho (Ctrl+L)
-  ja: クリックしてパスを入力 (Ctrl+L)
-  ru: "Нажмите, чтобы ввести путь (Ctrl+L)"
-  fr: "Cliquez pour saisir un chemin (Ctrl+L)"
-  ko: "클릭하여 경로 입력 (Ctrl+L)"
-  th: "คลิกเพื่อพิมพ์พาธ (Ctrl+L)"
+  en: Click to type a path
+  zh-TW: 按一下以輸入路徑
+  zh-CN: 单击以输入路径
+  de: Klicken, um einen Pfad einzugeben
+  es: Haga clic para escribir una ruta
+  pt-BR: Clique para digitar um caminho
+  ja: クリックしてパスを入力
+  ru: "Нажмите, чтобы ввести путь"
+  fr: "Cliquez pour saisir un chemin"
+  ko: "클릭하여 경로 입력"
+  th: "คลิกเพื่อพิมพ์พาธ"
+  vi: Bấm để nhập đường dẫn
+  it: Fai clic per digitare un percorso
+  pl: Kliknij, aby wpisać ścieżkę
+  uk: Клацніть, щоб ввести шлях
 path.no_folders:
   en: No folders
   zh-TW: 沒有資料夾
@@ -1671,6 +2219,10 @@ path.no_folders:
   fr: "Aucun dossier"
   ko: "폴더 없음"
   th: "ไม่มีโฟลเดอร์"
+  vi: Không có thư mục
+  it: Nessuna cartella
+  pl: Brak folderów
+  uk: Немає папок
 path.history:
   en: Recent locations
   zh-TW: 最近的位置
@@ -1683,6 +2235,10 @@ path.history:
   fr: "Emplacements récents"
   ko: "최근 위치"
   th: "ตำแหน่งล่าสุด"
+  vi: Vị trí gần đây
+  it: Percorsi recenti
+  pl: Ostatnie lokalizacje
+  uk: Недавні розташування
 path.no_history:
   en: No recent locations
   zh-TW: 沒有最近的位置
@@ -1695,6 +2251,10 @@ path.no_history:
   fr: "Aucun emplacement récent"
   ko: "최근 위치 없음"
   th: "ไม่มีตำแหน่งล่าสุด"
+  vi: Không có vị trí gần đây
+  it: Nessun percorso recente
+  pl: Brak ostatnich lokalizacji
+  uk: Немає недавніх розташувань
 path.suggest_hint:
   en: "↑↓ choose · Tab complete · Enter go"
   zh-TW: ↑↓ 選擇 · Tab 補完 · Enter 前往
@@ -1707,6 +2267,10 @@ path.suggest_hint:
   fr: "↑↓ choisir · Tab compléter · Entrée valider"
   ko: "↑↓ 선택 · Tab 완성 · Enter 이동"
   th: "↑↓ เลือก · Tab เติมให้ครบ · Enter ไป"
+  vi: "↑↓ để chọn · Tab để hoàn tất · Enter để đi tới"
+  it: "↑↓ scegli · Tab completa · Invio vai"
+  pl: "↑↓ wybierz · Tab uzupełnij · Enter przejdź"
+  uk: "↑↓ вибір · Tab — доповнити · Enter — перейти"
 group.today:
   en: Today
   zh-TW: 今天
@@ -1719,6 +2283,10 @@ group.today:
   fr: "Aujourd'hui"
   ko: "오늘"
   th: "วันนี้"
+  vi: Hôm nay
+  it: Oggi
+  pl: Dzisiaj
+  uk: Сьогодні
 group.yesterday:
   en: Yesterday
   zh-TW: 昨天
@@ -1731,6 +2299,10 @@ group.yesterday:
   fr: "Hier"
   ko: "어제"
   th: "เมื่อวาน"
+  vi: Hôm qua
+  it: Ieri
+  pl: Wczoraj
+  uk: Учора
 group.this_week:
   en: Earlier this week
   zh-TW: 本週稍早
@@ -1743,6 +2315,10 @@ group.this_week:
   fr: "Plus tôt cette semaine"
   ko: "이번 주 초"
   th: "ก่อนหน้านี้ในสัปดาห์นี้"
+  vi: Đầu tuần này
+  it: Questa settimana
+  pl: Wcześniej w tym tygodniu
+  uk: Раніше цього тижня
 group.last_week:
   en: Last week
   zh-TW: 上週
@@ -1755,6 +2331,10 @@ group.last_week:
   fr: "La semaine dernière"
   ko: "지난주"
   th: "สัปดาห์ที่แล้ว"
+  vi: Tuần trước
+  it: La settimana scorsa
+  pl: Ostatni tydzień
+  uk: Минулого тижня
 group.this_month:
   en: Earlier this month
   zh-TW: 本月稍早
@@ -1767,6 +2347,10 @@ group.this_month:
   fr: "Plus tôt ce mois-ci"
   ko: "이번 달 초"
   th: "ก่อนหน้านี้ในเดือนนี้"
+  vi: Đầu tháng này
+  it: Questo mese
+  pl: Wcześniej w tym miesiącu
+  uk: Раніше цього місяця
 group.last_month:
   en: Last month
   zh-TW: 上個月
@@ -1779,6 +2363,10 @@ group.last_month:
   fr: "Le mois dernier"
   ko: "지난달"
   th: "เดือนที่แล้ว"
+  vi: Tháng trước
+  it: Il mese scorso
+  pl: Ostatni miesiąc
+  uk: Минулого місяця
 group.this_year:
   en: Earlier this year
   zh-TW: 今年稍早
@@ -1791,6 +2379,10 @@ group.this_year:
   fr: "Plus tôt cette année"
   ko: "올해 초"
   th: "ก่อนหน้านี้ในปีนี้"
+  vi: Đầu năm nay
+  it: "Quest'anno"
+  pl: Wcześniej w tym roku
+  uk: Раніше цього року
 group.year:
   en: "%{year}"
   zh-TW: "%{year} 年"
@@ -1803,6 +2395,10 @@ group.year:
   fr: "%{year}"
   ko: "%{year}"
   th: "%{year}"
+  vi: "%{year}"
+  it: "%{year}"
+  pl: "%{year}"
+  uk: "%{year}"
 group.future:
   en: In the future
   zh-TW: 未來
@@ -1815,6 +2411,10 @@ group.future:
   fr: "Dans le futur"
   ko: "미래"
   th: "ในอนาคต"
+  vi: Trong tương lai
+  it: In futuro
+  pl: W przyszłości
+  uk: У майбутньому
 group.unknown:
   en: Unknown
   zh-TW: 不明
@@ -1827,6 +2427,10 @@ group.unknown:
   fr: "Inconnu"
   ko: "알 수 없음"
   th: "ไม่ทราบ"
+  vi: Không xác định
+  it: Sconosciuto
+  pl: Nieznany
+  uk: Невідомо
 group.other:
   en: Other
   zh-TW: 其他
@@ -1839,6 +2443,10 @@ group.other:
   fr: "Autre"
   ko: "기타"
   th: "อื่นๆ"
+  vi: Khác
+  it: Other
+  pl: Other
+  uk: Other
 group.no_extension:
   en: No extension
   zh-TW: 沒有副檔名
@@ -1851,6 +2459,10 @@ group.no_extension:
   fr: "Sans extension"
   ko: "확장명 없음"
   th: "ไม่มีนามสกุล"
+  vi: Không có phần mở rộng
+  it: Senza estensione
+  pl: Bez rozszerzenia
+  uk: Без розширення
 group.no_attributes:
   en: No attributes
   zh-TW: 沒有屬性
@@ -1863,6 +2475,10 @@ group.no_attributes:
   fr: "Sans attributs"
   ko: "특성 없음"
   th: "ไม่มีแอตทริบิวต์"
+  vi: Không có thuộc tính
+  it: Senza attributi
+  pl: Bez atrybutów
+  uk: Без атрибутів
 group.size_empty:
   en: Empty (0 KB)
   zh-TW: 空的（0 KB）
@@ -1875,6 +2491,10 @@ group.size_empty:
   fr: "Vide (0 Ko)"
   ko: "비어 있음 (0 KB)"
   th: "ว่างเปล่า (0 KB)"
+  vi: Trống (0 KB)
+  it: Vuoto (0 KB)
+  pl: Puste (0 KB)
+  uk: Порожній (0 КБ)
 group.size_tiny:
   en: Tiny (0 – 16 KB)
   zh-TW: 極小（0 – 16 KB）
@@ -1887,6 +2507,10 @@ group.size_tiny:
   fr: "Minuscule (0 – 16 Ko)"
   ko: "아주 작음 (0 – 16 KB)"
   th: "เล็กมาก (0 – 16 KB)"
+  vi: Rất nhỏ (0 – 16 KB)
+  it: Minuscolo (0 – 16 KB)
+  pl: Malutkie (0 – 16 KB)
+  uk: Крихітний (0 – 16 КБ)
 group.size_small:
   en: Small (16 KB – 1 MB)
   zh-TW: 小（16 KB – 1 MB）
@@ -1899,6 +2523,10 @@ group.size_small:
   fr: "Petit (16 Ko – 1 Mo)"
   ko: "작음 (16 KB – 1 MB)"
   th: "เล็ก (16 KB – 1 MB)"
+  vi: Nhỏ (16 KB – 1 MB)
+  it: Piccolo (16 KB – 1 MB)
+  pl: Małe (16 KB – 1 MB)
+  uk: Малий (16 КБ – 1 МБ)
 group.size_medium:
   en: Medium (1 – 128 MB)
   zh-TW: 中（1 – 128 MB）
@@ -1911,6 +2539,10 @@ group.size_medium:
   fr: "Moyen (1 – 128 Mo)"
   ko: "보통 (1 – 128 MB)"
   th: "กลาง (1 – 128 MB)"
+  vi: Vừa (1 – 128 MB)
+  it: Medio (1 – 128 MB)
+  pl: Średnie (1 – 128 MB)
+  uk: Середній (1 – 128 МБ)
 group.size_large:
   en: Large (128 MB – 1 GB)
   zh-TW: 大（128 MB – 1 GB）
@@ -1923,6 +2555,10 @@ group.size_large:
   fr: "Grand (128 Mo – 1 Go)"
   ko: "큼 (128 MB – 1 GB)"
   th: "ใหญ่ (128 MB – 1 GB)"
+  vi: Lớn (128 MB – 1 GB)
+  it: Grande (128 MB – 1 GB)
+  pl: Duże (128 MB – 1 GB)
+  uk: Великий (128 МБ – 1 ГБ)
 group.size_huge:
   en: Huge (1 – 4 GB)
   zh-TW: 非常大（1 – 4 GB）
@@ -1935,6 +2571,10 @@ group.size_huge:
   fr: "Énorme (1 – 4 Go)"
   ko: "아주 큼 (1 – 4 GB)"
   th: "ใหญ่มาก (1 – 4 GB)"
+  vi: Rất lớn (1 – 4 GB)
+  it: Enorme (1 – 4 GB)
+  pl: Ogromne (1 – 4 GB)
+  uk: Величезний (1 – 4 ГБ)
 group.size_gigantic:
   en: Gigantic (> 4 GB)
   zh-TW: 巨大（超過 4 GB）
@@ -1947,18 +2587,42 @@ group.size_gigantic:
   fr: "Gigantesque (> 4 Go)"
   ko: "거대 (> 4 GB)"
   th: "ใหญ่มหึมา (> 4 GB)"
+  vi: Khổng lồ (> 4 GB)
+  it: Gigantesco (> 4 GB)
+  pl: Gigantyczne (> 4 GB)
+  uk: Гігантський (> 4 ГБ)
+key.with:
+  en: "%{label} (%{shortcut})"
+  zh-TW: "%{label}（%{shortcut}）"
+  zh-CN: "%{label}（%{shortcut}）"
+  de: "%{label} (%{shortcut})"
+  es: "%{label} (%{shortcut})"
+  pt-BR: "%{label} (%{shortcut})"
+  ja: "%{label} (%{shortcut})"
+  ru: "%{label} (%{shortcut})"
+  fr: "%{label} (%{shortcut})"
+  ko: "%{label} (%{shortcut})"
+  th: "%{label} (%{shortcut})"
+  vi: "%{label} (%{shortcut})"
+  it: "%{label} (%{shortcut})"
+  pl: "%{label} (%{shortcut})"
+  uk: "%{label} (%{shortcut})"
 info.hidden:
-  en: "%{count} hidden (Ctrl+H to show)"
-  zh-TW: 另有 %{count} 個隱藏（Ctrl+H 顯示）
-  zh-CN: 另有 %{count} 个隐藏项（Ctrl+H 显示）
-  de: "%{count} ausgeblendet (Strg+H zum Anzeigen)"
-  es: "%{count} ocultos (Ctrl+H para mostrar)"
-  pt-BR: "%{count} ocultos (Ctrl+H para mostrar)"
-  ja: "%{count} 個非表示 (Ctrl+H で表示)"
-  ru: "Скрыто: %{count} (Ctrl+H — показать)"
-  fr: "%{count} masqués (Ctrl+H pour afficher)"
-  ko: "%{count}개 숨김 (Ctrl+H로 표시)"
-  th: "ซ่อนอยู่ %{count} รายการ (กด Ctrl+H เพื่อแสดง)"
+  en: "%{count} hidden (%{shortcut} to show)"
+  zh-TW: 另有 %{count} 個隱藏（%{shortcut} 顯示）
+  zh-CN: 另有 %{count} 个隐藏项（%{shortcut} 显示）
+  de: "%{count} ausgeblendet (%{shortcut} zum Anzeigen)"
+  es: "%{count} ocultos (%{shortcut} para mostrar)"
+  pt-BR: "%{count} ocultos (%{shortcut} para mostrar)"
+  ja: "%{count} 個非表示 (%{shortcut} で表示)"
+  ru: "Скрыто: %{count} (%{shortcut} — показать)"
+  fr: "%{count} masqués (%{shortcut} pour afficher)"
+  ko: "%{count}개 숨김 (표시: %{shortcut})"
+  th: "ซ่อนอยู่ %{count} รายการ (กด %{shortcut} เพื่อแสดง)"
+  vi: "%{count} mục ẩn (%{shortcut} để hiển thị)"
+  it: "%{count} nascosti (%{shortcut} per mostrare)"
+  pl: "Ukryte: %{count} (%{shortcut}, aby pokazać)"
+  uk: "Приховано: %{count} (%{shortcut} — показати)"
 info.hidden_short:
   en: "%{count} hidden"
   zh-TW: "%{count} 個隱藏"
@@ -1971,6 +2635,10 @@ info.hidden_short:
   fr: "%{count} masqués"
   ko: "%{count}개 숨김"
   th: "ซ่อนอยู่ %{count} รายการ"
+  vi: "%{count} mục ẩn"
+  it: "%{count} nascosti"
+  pl: "Ukryte: %{count}"
+  uk: "Приховано: %{count}"
 info.size_files:
   en: "%{size} in files"
   zh-TW: "檔案共 %{size}"
@@ -1983,6 +2651,10 @@ info.size_files:
   fr: "%{size} dans les fichiers"
   ko: "파일 %{size}"
   th: "%{size} ในไฟล์"
+  vi: "%{size} trong các tệp"
+  it: "%{size} nei file"
+  pl: "%{size} w plikach"
+  uk: "У файлах: %{size}"
 info.size_total:
   en: "%{size} with subfolders"
   zh-TW: "含子資料夾共 %{size}"
@@ -1995,6 +2667,10 @@ info.size_total:
   fr: "%{size} avec les sous-dossiers"
   ko: "하위 폴더 포함 %{size}"
   th: "%{size} รวมโฟลเดอร์ย่อย"
+  vi: "%{size} gồm cả thư mục con"
+  it: "%{size} con le sottocartelle"
+  pl: "%{size} z podfolderami"
+  uk: "З вкладеними папками: %{size}"
 info.size_show:
   en: Show the folder's size
   zh-TW: 顯示資料夾大小
@@ -2007,6 +2683,10 @@ info.size_show:
   fr: "Afficher la taille du dossier"
   ko: "폴더 크기 표시"
   th: "แสดงขนาดของโฟลเดอร์"
+  vi: Hiển thị kích cỡ thư mục
+  it: Mostra la dimensione della cartella
+  pl: Pokaż rozmiar folderu
+  uk: Показувати розмір папки
 info.size_hide:
   en: Hide the folder's size
   zh-TW: 隱藏資料夾大小
@@ -2019,6 +2699,10 @@ info.size_hide:
   fr: "Masquer la taille du dossier"
   ko: "폴더 크기 숨기기"
   th: "ซ่อนขนาดของโฟลเดอร์"
+  vi: Ẩn kích cỡ thư mục
+  it: Nascondi la dimensione della cartella
+  pl: Ukryj rozmiar folderu
+  uk: Не показувати розмір папки
 info.loading:
   en: Loading…
   zh-TW: 載入中…
@@ -2031,6 +2715,10 @@ info.loading:
   fr: "Chargement…"
   ko: "로드하는 중…"
   th: "กำลังโหลด…"
+  vi: Đang tải…
+  it: Caricamento…
+  pl: Wczytywanie…
+  uk: Завантаження…
 # ─── List
 col.name:
   en: Name
@@ -2044,6 +2732,10 @@ col.name:
   fr: "Nom"
   ko: "이름"
   th: "ชื่อ"
+  vi: Tên
+  it: Nome
+  pl: Nazwa
+  uk: Ім’я
 col.location:
   en: Location
   zh-TW: 位置
@@ -2056,6 +2748,10 @@ col.location:
   fr: "Emplacement"
   ko: "위치"
   th: "ตำแหน่งที่ตั้ง"
+  vi: Vị trí
+  it: Posizione
+  pl: Lokalizacja
+  uk: Розташування
 col.created:
   en: Date created
   zh-TW: 建立日期
@@ -2068,6 +2764,10 @@ col.created:
   fr: "Date de création"
   ko: "만든 날짜"
   th: "วันที่สร้าง"
+  vi: Ngày tạo
+  it: Data creazione
+  pl: Data utworzenia
+  uk: Дата створення
 col.modified:
   en: Date modified
   zh-TW: 修改日期
@@ -2080,6 +2780,10 @@ col.modified:
   fr: "Modifié le"
   ko: "수정한 날짜"
   th: "วันที่แก้ไข"
+  vi: Ngày sửa đổi
+  it: Data modifica
+  pl: Data modyfikacji
+  uk: Дата змінення
 col.type:
   en: Type
   zh-TW: 類型
@@ -2092,6 +2796,10 @@ col.type:
   fr: "Type"
   ko: "종류"
   th: "ชนิด"
+  vi: Loại
+  it: Tipo
+  pl: Typ
+  uk: Тип
 col.size:
   en: Size
   zh-TW: 大小
@@ -2104,6 +2812,10 @@ col.size:
   fr: "Taille"
   ko: "크기"
   th: "ขนาด"
+  vi: Kích cỡ
+  it: Dimensione
+  pl: Rozmiar
+  uk: Розмір
 col.extension:
   en: Extension
   zh-TW: 副檔名
@@ -2116,6 +2828,10 @@ col.extension:
   fr: "Extension"
   ko: "확장명"
   th: "นามสกุล"
+  vi: Phần mở rộng
+  it: Estensione
+  pl: Rozszerzenie
+  uk: Розширення
 col.attributes:
   en: Attributes
   zh-TW: 屬性
@@ -2128,6 +2844,10 @@ col.attributes:
   fr: "Attributs"
   ko: "특성"
   th: "แอตทริบิวต์"
+  vi: Thuộc tính
+  it: Attributi
+  pl: Atrybuty
+  uk: "Атрибути:"
 # The same column on Linux, where it shows the Unix permissions (rwxr-xr-x).
 col.permissions:
   en: Permissions
@@ -2141,6 +2861,10 @@ col.permissions:
   fr: "Permissions"
   ko: "권한"
   th: "สิทธิ์"
+  vi: Quyền truy cập
+  it: Permessi
+  pl: Uprawnienia
+  uk: Дозволи
 col.link_target:
   en: Link target
   zh-TW: 連結目標
@@ -2153,6 +2877,10 @@ col.link_target:
   fr: "Cible du lien"
   ko: "링크 대상"
   th: "เป้าหมายของลิงก์"
+  vi: Đích của liên kết
+  it: Destinazione del collegamento
+  pl: Cel łącza
+  uk: Ціль посилання
 col.dimensions:
   en: Dimensions
   zh-TW: 影像尺寸
@@ -2165,6 +2893,90 @@ col.dimensions:
   fr: "Dimensions"
   ko: "치수"
   th: "ขนาดภาพ"
+  vi: Kích thước
+  it: Dimensioni
+  pl: Wymiary
+  uk: Розміри
+col.packed:
+  en: Compressed size
+  zh-TW: 壓縮後大小
+  zh-CN: 压缩后大小
+  de: Komprimierte Größe
+  es: Tamaño comprimido
+  pt-BR: Tamanho compactado
+  ja: 圧縮サイズ
+  ru: "Сжатый размер"
+  fr: "Taille compressée"
+  ko: "압축된 크기"
+  th: "ขนาดที่บีบอัด"
+  vi: Kích cỡ sau khi nén
+  it: Dimensione compressa
+  pl: Rozmiar po kompresji
+  uk: Стиснутий розмір
+col.ratio:
+  en: Ratio
+  zh-TW: 比例
+  zh-CN: 比率
+  de: Verhältnis
+  es: Relación
+  pt-BR: Taxa
+  ja: 圧縮率
+  ru: "Степень сжатия"
+  fr: "Ratio"
+  ko: "비율"
+  th: "อัตราส่วน"
+  vi: Tỷ lệ
+  it: Rapporto
+  pl: Współczynnik
+  uk: Ступінь стиснення
+ctx.extract:
+  en: Extract
+  zh-TW: 解壓縮
+  zh-CN: 解压
+  de: Extrahieren
+  es: Extraer
+  pt-BR: Extrair
+  ja: 展開
+  ru: "Извлечь"
+  fr: "Extraire"
+  ko: "압축 풀기"
+  th: "แตกไฟล์"
+  vi: Giải nén
+  it: Estrai
+  pl: Wypakuj
+  uk: Видобути
+props.method:
+  en: Compression method
+  zh-TW: 壓縮方法
+  zh-CN: 压缩方法
+  de: Komprimierungsmethode
+  es: Método de compresión
+  pt-BR: Método de compactação
+  ja: 圧縮方式
+  ru: "Метод сжатия"
+  fr: "Méthode de compression"
+  ko: "압축 방법"
+  th: "วิธีการบีบอัด"
+  vi: Phương pháp nén
+  it: Metodo di compressione
+  pl: Metoda kompresji
+  uk: Метод стиснення
+archive.locked:
+  en: Needs the password
+  zh-TW: 需要密碼
+  zh-CN: 需要密码
+  de: Passwort erforderlich
+  es: Necesita la contraseña
+  pt-BR: Precisa da senha
+  ja: パスワードが必要
+  ru: "Нужен пароль"
+  fr: "Mot de passe requis"
+  ko: "암호 필요"
+  th: "ต้องใช้รหัสผ่าน"
+  vi: Cần mật khẩu
+  it: Password necessaria
+  pl: Wymaga hasła
+  uk: Потрібен пароль
 col.sort_hint:
   en: "Shift+click to also sort by this"
   zh-TW: "Shift+按一下：同時依此排序"
@@ -2177,6 +2989,10 @@ col.sort_hint:
   fr: "Shift+clic pour trier aussi par cette colonne"
   ko: "Shift+클릭하면 이 열도 정렬에 추가됩니다"
   th: "กด Shift ค้างแล้วคลิกเพื่อเรียงลำดับตามคอลัมน์นี้ด้วย"
+  vi: Shift+bấm để sắp xếp thêm theo cột này
+  it: Maiusc+clic per ordinare anche in base a questo
+  pl: "Shift+kliknięcie: sortuj także według tej kolumny"
+  uk: Shift+клацання — також сортувати за цим стовпцем
 list.here:
   en: (this folder)
   zh-TW: "（這個資料夾）"
@@ -2189,6 +3005,10 @@ list.here:
   fr: "(ce dossier)"
   ko: "(이 폴더)"
   th: "(โฟลเดอร์นี้)"
+  vi: "(thư mục này)"
+  it: "(questa cartella)"
+  pl: "(ten folder)"
+  uk: "(ця папка)"
 list.search_prompt:
   en: "Type a name to search this folder and its subfolders"
   zh-TW: "輸入名稱搜尋這個資料夾與子資料夾"
@@ -2201,6 +3021,10 @@ list.search_prompt:
   fr: "Saisissez un nom pour rechercher dans ce dossier et ses sous-dossiers"
   ko: "이름을 입력하여 이 폴더와 하위 폴더 검색"
   th: "พิมพ์ชื่อเพื่อค้นหาในโฟลเดอร์นี้และโฟลเดอร์ย่อย"
+  vi: Nhập tên để tìm trong thư mục này và các thư mục con
+  it: Digita un nome per cercare in questa cartella e nelle sue sottocartelle
+  pl: Wpisz nazwę, aby przeszukać ten folder i jego podfoldery
+  uk: Введіть ім’я для пошуку в цій папці та її вкладених папках
 list.search_in_prompt:
   en: "Type a name to search %{name} and its subfolders"
   zh-TW: "輸入名稱搜尋 %{name} 與子資料夾"
@@ -2213,6 +3037,10 @@ list.search_in_prompt:
   fr: "Saisissez un nom pour rechercher dans %{name} et ses sous-dossiers"
   ko: "이름을 입력하여 %{name}과(와) 하위 폴더 검색"
   th: "พิมพ์ชื่อเพื่อค้นหาใน %{name} และโฟลเดอร์ย่อย"
+  vi: Nhập tên để tìm trong %{name} và các thư mục con
+  it: Digita un nome per cercare in %{name} e nelle sue sottocartelle
+  pl: Wpisz nazwę, aby przeszukać „%{name}” i jego podfoldery
+  uk: Введіть ім’я для пошуку в «%{name}» і його вкладених папках
 list.no_match:
   en: No matching items
   zh-TW: 沒有符合的項目
@@ -2225,6 +3053,10 @@ list.no_match:
   fr: "Aucun élément correspondant"
   ko: "일치하는 항목이 없습니다"
   th: "ไม่มีรายการที่ตรงกัน"
+  vi: Không có mục nào khớp
+  it: Nessun elemento corrispondente
+  pl: Brak pasujących elementów
+  uk: Немає відповідних елементів
 list.similar:
   en: Similar results
   zh-TW: 相近結果
@@ -2237,6 +3069,10 @@ list.similar:
   fr: "Résultats similaires"
   ko: "비슷한 결과"
   th: "ผลลัพธ์ที่คล้ายกัน"
+  vi: Kết quả tương tự
+  it: Risultati simili
+  pl: Podobne wyniki
+  uk: Схожі результати
 list.similar_only:
   en: No exact matches; showing similar results
   zh-TW: 沒有完全符合的項目，改為顯示相近結果
@@ -2249,6 +3085,10 @@ list.similar_only:
   fr: "Aucune correspondance exacte ; affichage de résultats similaires"
   ko: "정확히 일치하는 항목이 없습니다. 비슷한 결과를 표시합니다"
   th: "ไม่มีรายการที่ตรงทั้งหมด แสดงผลลัพธ์ที่คล้ายกัน"
+  vi: Không có kết quả khớp chính xác; đang hiển thị kết quả tương tự
+  it: "Nessuna corrispondenza esatta: vengono mostrati risultati simili"
+  pl: Brak dokładnych dopasowań; pokazano podobne wyniki
+  uk: Точних збігів немає; показано схожі результати
 list.searching:
   en: Searching…
   zh-TW: 搜尋中…
@@ -2261,6 +3101,10 @@ list.searching:
   fr: "Recherche…"
   ko: "검색하는 중…"
   th: "กำลังค้นหา…"
+  vi: Đang tìm kiếm…
+  it: Ricerca in corso…
+  pl: Wyszukiwanie…
+  uk: Пошук…
 list.searching_contents:
   en: Searching file contents…
   zh-TW: 正在搜尋檔案內容…
@@ -2273,6 +3117,10 @@ list.searching_contents:
   fr: "Recherche dans le contenu des fichiers…"
   ko: "파일 내용 검색하는 중…"
   th: "กำลังค้นหาเนื้อหาของไฟล์…"
+  vi: Đang tìm trong nội dung tệp…
+  it: Ricerca nel contenuto dei file…
+  pl: Wyszukiwanie w zawartości plików…
+  uk: Пошук у вмісті файлів…
 list.no_filter_match:
   en: No items match the filter
   zh-TW: 沒有符合篩選的項目
@@ -2285,6 +3133,10 @@ list.no_filter_match:
   fr: "Aucun élément ne correspond au filtre"
   ko: "필터와 일치하는 항목이 없습니다"
   th: "ไม่มีรายการที่ตรงกับตัวกรอง"
+  vi: Không có mục nào khớp với bộ lọc
+  it: Nessun elemento corrisponde al filtro
+  pl: Żaden element nie pasuje do filtru
+  uk: Жоден елемент не відповідає фільтру
 list.no_filter_hint:
   en: Press Esc to clear the filter
   zh-TW: 按 Esc 清除篩選
@@ -2297,6 +3149,10 @@ list.no_filter_hint:
   fr: "Appuyez sur Échap pour effacer le filtre"
   ko: "Esc 키를 눌러 필터 지우기"
   th: "กด Esc เพื่อล้างตัวกรอง"
+  vi: Nhấn Esc để xóa bộ lọc
+  it: Premi Esc per cancellare il filtro
+  pl: Naciśnij Esc, aby wyczyścić filtr
+  uk: Натисніть Esc, щоб очистити фільтр
 list.empty:
   en: This folder is empty
   zh-TW: 這個資料夾是空的
@@ -2309,6 +3165,10 @@ list.empty:
   fr: "Ce dossier est vide"
   ko: "이 폴더는 비어 있습니다"
   th: "โฟลเดอร์นี้ว่างเปล่า"
+  vi: Thư mục này trống
+  it: Questa cartella è vuota
+  pl: Ten folder jest pusty
+  uk: Ця папка порожня
 list.blank_disc:
   en: This disc is blank
   zh-TW: 這張光碟是空白的
@@ -2321,6 +3181,10 @@ list.blank_disc:
   fr: "Ce disque est vierge"
   ko: "이 디스크는 비어 있습니다"
   th: "ดิสก์นี้ว่างเปล่า"
+  vi: Đĩa này trống
+  it: Questo disco è vuoto
+  pl: Ta płyta jest pusta
+  uk: Цей диск порожній
 list.blank_disc_hint:
   en: Arke can't burn discs yet.
   zh-TW: Arke 還不能燒錄光碟。
@@ -2333,6 +3197,10 @@ list.blank_disc_hint:
   fr: "Arke ne peut pas encore graver de disques."
   ko: "Arke는 아직 디스크에 쓸 수 없습니다."
   th: "Arke ยังไม่สามารถเขียนดิสก์ได้"
+  vi: Arke chưa thể ghi đĩa.
+  it: Arke non può ancora masterizzare dischi.
+  pl: Arke nie potrafi jeszcze nagrywać płyt.
+  uk: Arke поки що не вміє записувати диски.
 list.burn_in_explorer:
   en: Burn with File Explorer
   zh-TW: 用檔案總管燒錄
@@ -2345,6 +3213,10 @@ list.burn_in_explorer:
   fr: "Graver avec l'Explorateur de fichiers"
   ko: "파일 탐색기로 디스크에 쓰기"
   th: "เขียนดิสก์ด้วย File Explorer"
+  vi: Ghi bằng File Explorer
+  it: Masterizza con Esplora file
+  pl: Nagraj w Eksploratorze plików
+  uk: Записати у Провіднику
 list.no_shares:
   en: No shared folders
   zh-TW: 沒有共用資料夾
@@ -2357,18 +3229,74 @@ list.no_shares:
   fr: "Aucun dossier partagé"
   ko: "공유 폴더가 없습니다"
   th: "ไม่มีโฟลเดอร์ที่แชร์"
+  vi: Không có thư mục được chia sẻ
+  it: Nessuna cartella condivisa
+  pl: Brak folderów udostępnionych
+  uk: Немає спільних папок
+list.empty_archive:
+  en: This archive is empty
+  zh-TW: 這個壓縮檔是空的
+  zh-CN: 这个压缩包是空的
+  de: Dieses Archiv ist leer
+  es: Este archivo comprimido está vacío
+  pt-BR: Este arquivo compactado está vazio
+  ja: このアーカイブは空です
+  ru: "Этот архив пуст"
+  fr: "Cette archive est vide"
+  ko: "이 압축 파일은 비어 있습니다"
+  th: "ไฟล์บีบอัดนี้ว่างเปล่า"
+  vi: Tệp nén này trống
+  it: Questo archivio è vuoto
+  pl: To archiwum jest puste
+  uk: Цей архів порожній
+list.archive_left_out:
+  en: It only has links, or items whose names are unsafe to extract
+  zh-TW: 裡面只有連結，或名稱解壓縮時不安全的項目
+  zh-CN: 里面只有链接，或名称解压时不安全的项目
+  de: Es enthält nur Verknüpfungen oder Elemente, deren Namen beim Extrahieren unsicher sind
+  es: Solo tiene enlaces o elementos cuyos nombres no son seguros de extraer
+  pt-BR: Só tem links ou itens cujos nomes não são seguros para extrair
+  ja: リンク、または展開すると安全でない名前の項目しかありません
+  ru: "В нём только ссылки или элементы с именами, которые небезопасно извлекать"
+  fr: "Elle ne contient que des liens ou des éléments dont le nom n'est pas sûr à extraire"
+  ko: "링크 또는 압축을 풀기에 안전하지 않은 이름의 항목만 있습니다"
+  th: "มีเพียงลิงก์ หรือรายการที่ชื่อไม่ปลอดภัยต่อการแตกไฟล์"
+  vi: Chỉ có liên kết hoặc các mục có tên không an toàn để giải nén
+  it: Contiene solo collegamenti o elementi con nomi non sicuri da estrarre
+  pl: Zawiera tylko łącza lub elementy, których nazwy są niebezpieczne do wypakowania
+  uk: У ньому лише посилання або елементи, імена яких небезпечно видобувати
 list.empty_hint:
-  en: Drag files here, or press Ctrl+Shift+N for a new folder
-  zh-TW: 把檔案拖進來，或按 Ctrl+Shift+N 新增資料夾
-  zh-CN: 将文件拖到这里，或按 Ctrl+Shift+N 新建文件夹
-  de: Dateien hierher ziehen oder Strg+Umschalt+N für einen neuen Ordner drücken
-  es: Arrastre archivos aquí o presione Ctrl+Shift+N para crear una carpeta
-  pt-BR: Arraste arquivos para cá ou pressione Ctrl+Shift+N para uma nova pasta
-  ja: ここにファイルをドラッグするか、Ctrl+Shift+N で新しいフォルダーを作成
-  ru: "Перетащите сюда файлы или нажмите Ctrl+Shift+N, чтобы создать папку"
-  fr: "Faites glisser des fichiers ici ou appuyez sur Ctrl+Shift+N pour créer un dossier"
-  ko: "여기로 파일을 끌어 놓거나 Ctrl+Shift+N을 눌러 새 폴더를 만드세요"
-  th: "ลากไฟล์มาวางที่นี่ หรือกด Ctrl+Shift+N เพื่อสร้างโฟลเดอร์ใหม่"
+  en: "Drag files here, or press %{shortcut} for a new folder"
+  zh-TW: "把檔案拖進來，或按 %{shortcut} 新增資料夾"
+  zh-CN: "将文件拖到这里，或按 %{shortcut} 新建文件夹"
+  de: "Dateien hierher ziehen oder %{shortcut} für einen neuen Ordner drücken"
+  es: "Arrastre archivos aquí o presione %{shortcut} para crear una carpeta"
+  pt-BR: "Arraste arquivos para cá ou pressione %{shortcut} para uma nova pasta"
+  ja: "ここにファイルをドラッグするか、%{shortcut} で新しいフォルダーを作成"
+  ru: "Перетащите сюда файлы или нажмите %{shortcut}, чтобы создать папку"
+  fr: "Faites glisser des fichiers ici ou appuyez sur %{shortcut} pour créer un dossier"
+  ko: "여기로 파일을 끌어 놓거나 %{shortcut} 키를 눌러 새 폴더를 만드세요"
+  th: "ลากไฟล์มาวางที่นี่ หรือกด %{shortcut} เพื่อสร้างโฟลเดอร์ใหม่"
+  vi: Kéo tệp vào đây hoặc nhấn %{shortcut} để tạo thư mục mới
+  it: Trascina qui i file oppure premi %{shortcut} per creare una nuova cartella
+  pl: Przeciągnij tu pliki lub naciśnij %{shortcut}, aby utworzyć nowy folder
+  uk: Перетягніть сюди файли або натисніть %{shortcut}, щоб створити папку
+list.empty_drop:
+  en: Drag files here
+  zh-TW: 把檔案拖進來
+  zh-CN: 将文件拖到这里
+  de: Dateien hierher ziehen
+  es: Arrastre archivos aquí
+  pt-BR: Arraste arquivos para cá
+  ja: ここにファイルをドラッグ
+  ru: "Перетащите сюда файлы"
+  fr: "Faites glisser des fichiers ici"
+  ko: "여기로 파일을 끌어 놓으세요"
+  th: "ลากไฟล์มาวางที่นี่"
+  vi: Kéo tệp vào đây
+  it: Trascina qui i file
+  pl: Przeciągnij tu pliki
+  uk: Перетягніть сюди файли
 list.failed_title:
   en: "Couldn't open “%{name}”"
   zh-TW: 無法開啟「%{name}」
@@ -2381,18 +3309,26 @@ list.failed_title:
   fr: "Impossible d'ouvrir « %{name} »"
   ko: "“%{name}”을(를) 열 수 없습니다"
   th: "ไม่สามารถเปิด “%{name}”"
+  vi: Không thể mở “%{name}”
+  it: Impossibile aprire “%{name}”
+  pl: Nie można otworzyć „%{name}”
+  uk: Не вдалося відкрити «%{name}»
 list.failed_edit:
-  en: Edit path (Ctrl+L)
-  zh-TW: 修改路徑（Ctrl+L）
-  zh-CN: 编辑路径（Ctrl+L）
-  de: Pfad bearbeiten (Strg+L)
-  es: Editar ruta (Ctrl+L)
-  pt-BR: Editar caminho (Ctrl+L)
-  ja: パスを編集 (Ctrl+L)
-  ru: "Изменить путь (Ctrl+L)"
-  fr: "Modifier le chemin (Ctrl+L)"
-  ko: "경로 편집 (Ctrl+L)"
-  th: "แก้ไขพาธ (Ctrl+L)"
+  en: Edit path
+  zh-TW: 修改路徑
+  zh-CN: 编辑路径
+  de: Pfad bearbeiten
+  es: Editar ruta
+  pt-BR: Editar caminho
+  ja: パスを編集
+  ru: "Изменить путь"
+  fr: "Modifier le chemin"
+  ko: "경로 편집"
+  th: "แก้ไขพาธ"
+  vi: Chỉnh sửa đường dẫn
+  it: Modifica percorso
+  pl: Edytuj ścieżkę
+  uk: Редагувати шлях
 # A folder whose permissions refuse the user: adds the user to them for good, after the system's
 # permission prompt, as File Explorer's Continue does (#1085). Also the error toast's button.
 list.get_access:
@@ -2407,6 +3343,10 @@ list.get_access:
   fr: "Obtenir l'accès de façon permanente…"
   ko: "영구적으로 액세스 권한 얻기…"
   th: "รับสิทธิ์เข้าถึงแบบถาวร…"
+  vi: Lấy quyền truy cập vĩnh viễn…
+  it: Ottieni accesso permanente…
+  pl: Uzyskaj dostęp na stałe…
+  uk: Отримати постійний доступ…
 list.access_title:
   en: "You need permission to open “%{name}”"
   zh-TW: 需要權限才能開啟「%{name}」
@@ -2419,6 +3359,10 @@ list.access_title:
   fr: "Une autorisation est nécessaire pour ouvrir « %{name} »"
   ko: "“%{name}”을(를) 열려면 권한이 필요합니다"
   th: "ต้องมีสิทธิ์จึงจะเปิด “%{name}” ได้"
+  vi: Bạn cần có quyền để mở “%{name}”
+  it: Serve l’autorizzazione per aprire “%{name}”
+  pl: Do otwarcia „%{name}” potrzebne jest uprawnienie
+  uk: Щоб відкрити «%{name}», потрібен дозвіл
 list.access_continue:
   en: Continue
   zh-TW: 繼續
@@ -2431,6 +3375,10 @@ list.access_continue:
   fr: Continuer
   ko: 계속
   th: ดำเนินการต่อ
+  vi: Tiếp tục
+  it: Continua
+  pl: Kontynuuj
+  uk: Продовжити
 list.access_body:
   en: "You don't have access to this folder yet. Continue to get access to it permanently; Windows asks for administrator approval first."
   zh-TW: 你目前沒有這個資料夾的存取權限。按「繼續」可以永久取得存取權，Windows 會先要求系統管理員確認。
@@ -2443,6 +3391,10 @@ list.access_body:
   fr: "Vous n'avez pas encore accès à ce dossier. Continuez pour en obtenir l'accès permanent ; Windows demande d'abord l'autorisation d'un administrateur."
   ko: 아직 이 폴더에 액세스할 권한이 없습니다. [계속]을 누르면 영구적으로 액세스할 수 있으며, Windows에서 먼저 관리자 승인을 요청합니다.
   th: คุณยังไม่มีสิทธิ์เข้าถึงโฟลเดอร์นี้ กด “ดำเนินการต่อ” เพื่อรับสิทธิ์เข้าถึงแบบถาวร โดย Windows จะขอสิทธิ์ผู้ดูแลระบบก่อน
+  vi: Bạn chưa có quyền truy cập vào thư mục này. Chọn Tiếp tục để lấy quyền truy cập vĩnh viễn; Windows sẽ yêu cầu quản trị viên phê duyệt trước.
+  it: "Non hai ancora accesso a questa cartella. Scegli Continua per ottenere l’accesso permanente: Windows richiede prima l’approvazione di un amministratore."
+  pl: Nie masz jeszcze dostępu do tego folderu. Wybierz Kontynuuj, aby uzyskać do niego dostęp na stałe; system Windows najpierw poprosi o zgodę administratora.
+  uk: У вас поки що немає доступу до цієї папки. Натисніть «Продовжити», щоб отримати постійний доступ; спершу Windows попросить підтвердження адміністратора.
 list.cannot_show:
   en: This location can't be shown
   zh-TW: 無法顯示這個位置
@@ -2455,6 +3407,10 @@ list.cannot_show:
   fr: "Cet emplacement ne peut pas être affiché"
   ko: "이 위치는 표시할 수 없습니다"
   th: "ไม่สามารถแสดงตำแหน่งนี้ได้"
+  vi: Không thể hiển thị vị trí này
+  it: Impossibile mostrare questo percorso
+  pl: Nie można pokazać tej lokalizacji
+  uk: Не вдалося показати це розташування
 preview.encoding:
   en: Encoding
   zh-TW: 編碼
@@ -2467,6 +3423,10 @@ preview.encoding:
   fr: "Encodage"
   ko: "인코딩"
   th: "การเข้ารหัส"
+  vi: Mã hóa
+  it: Codifica
+  pl: Kodowanie
+  uk: Кодування
 preview.encoding_legacy:
   en: System default (ANSI)
   zh-TW: 系統預設（Big5 等）
@@ -2479,6 +3439,10 @@ preview.encoding_legacy:
   fr: "Par défaut du système (ANSI)"
   ko: "시스템 기본값 (ANSI)"
   th: "ค่าเริ่มต้นของระบบ (ANSI)"
+  vi: Mặc định của hệ thống (ANSI)
+  it: Predefinita del sistema (ANSI)
+  pl: Domyślne systemowe (ANSI)
+  uk: Системна (ANSI)
 preview.archive_summary:
   en: "%{files}, %{dirs} · %{size} unpacked"
   zh-TW: "%{files}、%{dirs} · 解開後 %{size}"
@@ -2491,6 +3455,10 @@ preview.archive_summary:
   fr: "%{files}, %{dirs} · %{size} décompressés"
   ko: "%{files}, %{dirs} · 압축 해제 시 %{size}"
   th: "%{files}, %{dirs} · %{size} เมื่อแตกไฟล์"
+  vi: "%{files}, %{dirs} · %{size} khi giải nén"
+  it: "%{files}, %{dirs} · %{size} estratti"
+  pl: "%{files}, %{dirs} · %{size} po rozpakowaniu"
+  uk: "%{files}, %{dirs} · розпаковано: %{size}"
 preview.archive_partial:
   en: " (first part only)"
   zh-TW: "（只讀取了開頭部分）"
@@ -2503,6 +3471,10 @@ preview.archive_partial:
   fr: " (première partie seulement)"
   ko: " (앞부분만)"
   th: " (เฉพาะส่วนแรก)"
+  vi: " (chỉ phần đầu)"
+  it: " (solo la prima parte)"
+  pl: " (tylko pierwsza część)"
+  uk: " (лише початок)"
 preview.more_unknown:
   en: More items not shown
   zh-TW: 還有更多項目沒有列出
@@ -2515,6 +3487,10 @@ preview.more_unknown:
   fr: "D'autres éléments ne sont pas affichés"
   ko: "표시되지 않은 항목이 더 있습니다"
   th: "ไม่ได้แสดงรายการเพิ่มเติม"
+  vi: Các mục khác không được hiển thị
+  it: Altri elementi non mostrati
+  pl: Nie pokazano kolejnych elementów
+  uk: Інші елементи не показано
 preview.taken:
   en: Taken
   zh-TW: 拍攝時間
@@ -2527,6 +3503,10 @@ preview.taken:
   fr: "Pris le"
   ko: "촬영한 날짜"
   th: "ถ่ายเมื่อ"
+  vi: Ngày chụp
+  it: Scattata
+  pl: Zrobiono
+  uk: Дата зйомки
 preview.camera:
   en: Camera
   zh-TW: 相機
@@ -2539,6 +3519,10 @@ preview.camera:
   fr: "Appareil photo"
   ko: "카메라"
   th: "กล้อง"
+  vi: Máy ảnh
+  it: Fotocamera
+  pl: Aparat
+  uk: Камера
 preview.lens:
   en: Lens
   zh-TW: 鏡頭
@@ -2551,6 +3535,10 @@ preview.lens:
   fr: "Objectif"
   ko: "렌즈"
   th: "เลนส์"
+  vi: Ống kính
+  it: Obiettivo
+  pl: Obiektyw
+  uk: Об’єктив
 preview.exposure:
   en: Exposure
   zh-TW: 曝光
@@ -2563,6 +3551,10 @@ preview.exposure:
   fr: "Exposition"
   ko: "노출"
   th: "การรับแสง"
+  vi: Độ phơi sáng
+  it: Esposizione
+  pl: Ekspozycja
+  uk: Експозиція
 preview.range:
   en: "%{from} – %{to}"
   zh-TW: "%{from} ～ %{to}"
@@ -2575,6 +3567,10 @@ preview.range:
   fr: "%{from} – %{to}"
   ko: "%{from} – %{to}"
   th: "%{from} – %{to}"
+  vi: "%{from} – %{to}"
+  it: "%{from} – %{to}"
+  pl: "%{from} – %{to}"
+  uk: "%{from} – %{to}"
 preview.selected_one:
   en: "1 item selected"
   zh-TW: "已選取 %{count} 項"
@@ -2587,6 +3583,10 @@ preview.selected_one:
   fr: "1 élément sélectionné"
   ko: "항목 1개 선택됨"
   th: "เลือก 1 รายการ"
+  vi: Đã chọn %{count} mục
+  it: 1 elemento selezionato
+  pl: Zaznaczono 1 element
+  uk: Вибрано 1 елемент
 preview.selected_other:
   en: "%{count} items selected"
   zh-TW: "已選取 %{count} 項"
@@ -2599,6 +3599,10 @@ preview.selected_other:
   fr: "%{count} éléments sélectionnés"
   ko: "항목 %{count}개 선택됨"
   th: "เลือก %{count} รายการ"
+  vi: Đã chọn %{count} mục
+  it: "%{count} elementi selezionati"
+  pl: "Zaznaczone elementy: %{count}"
+  uk: "Вибрано елементів: %{count}"
 preview.selected_parts:
   en: "%{files}, %{dirs}"
   zh-TW: "%{files}、%{dirs}"
@@ -2611,6 +3615,10 @@ preview.selected_parts:
   fr: "%{files}, %{dirs}"
   ko: "%{files}, %{dirs}"
   th: "%{files}, %{dirs}"
+  vi: "%{files}, %{dirs}"
+  it: "%{files}, %{dirs}"
+  pl: "%{files}, %{dirs}"
+  uk: "%{files}, %{dirs}"
 preview.files_only_one:
   en: "1 file"
   zh-TW: "%{count} 個檔案"
@@ -2623,6 +3631,10 @@ preview.files_only_one:
   fr: "1 fichier"
   ko: "파일 1개"
   th: "1 ไฟล์"
+  vi: "%{count} tệp"
+  it: 1 file
+  pl: 1 plik
+  uk: 1 файл
 preview.files_only_other:
   en: "%{count} files"
   zh-TW: "%{count} 個檔案"
@@ -2635,6 +3647,10 @@ preview.files_only_other:
   fr: "%{count} fichiers"
   ko: "파일 %{count}개"
   th: "%{count} ไฟล์"
+  vi: "%{count} tệp"
+  it: "%{count} file"
+  pl: "Pliki: %{count}"
+  uk: "Файли: %{count}"
 preview.dirs_only_one:
   en: "1 folder"
   zh-TW: "%{count} 個資料夾"
@@ -2647,6 +3663,10 @@ preview.dirs_only_one:
   fr: "1 dossier"
   ko: "폴더 1개"
   th: "1 โฟลเดอร์"
+  vi: "%{count} thư mục"
+  it: 1 cartella
+  pl: 1 folder
+  uk: 1 папка
 preview.dirs_only_other:
   en: "%{count} folders"
   zh-TW: "%{count} 個資料夾"
@@ -2659,6 +3679,10 @@ preview.dirs_only_other:
   fr: "%{count} dossiers"
   ko: "폴더 %{count}개"
   th: "%{count} โฟลเดอร์"
+  vi: "%{count} thư mục"
+  it: "%{count} cartelle"
+  pl: "Foldery: %{count}"
+  uk: "Папки: %{count}"
 preview.total_size:
   en: Total size
   zh-TW: 總大小
@@ -2671,6 +3695,10 @@ preview.total_size:
   fr: "Taille totale"
   ko: "총 크기"
   th: "ขนาดรวม"
+  vi: Tổng kích cỡ
+  it: Dimensione totale
+  pl: Łączny rozmiar
+  uk: Загальний розмір
 preview.modified_range:
   en: Modified
   zh-TW: 修改日期
@@ -2683,6 +3711,10 @@ preview.modified_range:
   fr: "Modifié"
   ko: "수정한 날짜"
   th: "แก้ไขเมื่อ"
+  vi: Đã sửa đổi
+  it: Modificato
+  pl: Zmodyfikowano
+  uk: Змінено
 preview.by_type:
   en: By type
   zh-TW: 類型
@@ -2695,6 +3727,10 @@ preview.by_type:
   fr: "Par type"
   ko: "종류별"
   th: "ตามชนิด"
+  vi: Theo loại
+  it: Per tipo
+  pl: Według typu
+  uk: За типом
 preview.other_types:
   en: "Other types: %{count}"
   zh-TW: 其他類型 %{count} 項
@@ -2707,6 +3743,10 @@ preview.other_types:
   fr: "Autres types : %{count}"
   ko: "기타 종류: %{count}"
   th: "ชนิดอื่น: %{count}"
+  vi: "Loại khác: %{count}"
+  it: "%{count} altri tipi"
+  pl: "Inne typy: %{count}"
+  uk: "Інші типи: %{count}"
 preview.too_many:
   en: Too many to summarize
   zh-TW: "項目太多，只顯示數量"
@@ -2719,6 +3759,10 @@ preview.too_many:
   fr: "Trop d'éléments pour un résumé"
   ko: "너무 많아 요약할 수 없습니다"
   th: "มีมากเกินกว่าจะสรุปได้"
+  vi: Quá nhiều để tóm tắt
+  it: Troppi elementi da riepilogare
+  pl: Zbyt wiele, aby podsumować
+  uk: Забагато для підсумку
 preview.more_items:
   en: "%{count} more"
   zh-TW: 還有 %{count} 項
@@ -2731,6 +3775,10 @@ preview.more_items:
   fr: "%{count} de plus"
   ko: "%{count}개 더 있음"
   th: "อีก %{count} รายการ"
+  vi: Còn %{count} mục nữa
+  it: Altri %{count}
+  pl: "Jeszcze: %{count}"
+  uk: "Ще: %{count}"
 search.index_network_total_one:
   en: "Network: 1 item"
   zh-TW: "網路位置 %{count} 項"
@@ -2743,6 +3791,10 @@ search.index_network_total_one:
   fr: "Réseau : 1 élément"
   ko: "네트워크: 항목 1개"
   th: "เครือข่าย: 1 รายการ"
+  vi: "Mạng: %{count} mục"
+  it: "Rete: 1 elemento"
+  pl: "Sieć: 1 element"
+  uk: "Мережа: 1 елемент"
 search.index_network_total_other:
   en: "Network: %{count} items"
   zh-TW: "網路位置 %{count} 項"
@@ -2755,6 +3807,10 @@ search.index_network_total_other:
   fr: "Réseau : %{count} éléments"
   ko: "네트워크: 항목 %{count}개"
   th: "เครือข่าย: %{count} รายการ"
+  vi: "Mạng: %{count} mục"
+  it: "Rete: %{count} elementi"
+  pl: "Sieć: elementy: %{count}"
+  uk: "Мережа, елементи: %{count}"
 search.index_network_items_one:
   en: "1 item indexed"
   zh-TW: "已建立索引 %{count} 項"
@@ -2767,6 +3823,10 @@ search.index_network_items_one:
   fr: "1 élément indexé"
   ko: "항목 1개 인덱싱됨"
   th: "จัดทำดัชนี 1 รายการแล้ว"
+  vi: Đã lập chỉ mục %{count} mục
+  it: 1 elemento indicizzato
+  pl: Zaindeksowano 1 element
+  uk: Проіндексовано 1 елемент
 search.index_network_items_other:
   en: "%{count} items indexed"
   zh-TW: "已建立索引 %{count} 項"
@@ -2779,6 +3839,10 @@ search.index_network_items_other:
   fr: "%{count} éléments indexés"
   ko: "항목 %{count}개 인덱싱됨"
   th: "จัดทำดัชนี %{count} รายการแล้ว"
+  vi: Đã lập chỉ mục %{count} mục
+  it: "%{count} elementi indicizzati"
+  pl: "Zaindeksowane elementy: %{count}"
+  uk: "Проіндексовано елементів: %{count}"
 search.index_network_building:
   en: Indexing…
   zh-TW: 建立索引中…
@@ -2791,6 +3855,10 @@ search.index_network_building:
   fr: "Indexation…"
   ko: "인덱싱하는 중…"
   th: "กำลังจัดทำดัชนี…"
+  vi: Đang lập chỉ mục…
+  it: Indicizzazione…
+  pl: Indeksowanie…
+  uk: Індексування…
 search.index_network_offline:
   en: " (%{count} offline, showing the last results)"
   zh-TW: "（%{count} 個無法連線，顯示上次的結果）"
@@ -2803,6 +3871,10 @@ search.index_network_offline:
   fr: " (%{count} hors ligne, derniers résultats affichés)"
   ko: " (%{count}개 오프라인, 마지막 결과 표시 중)"
   th: " (ออฟไลน์ %{count} รายการ แสดงผลล่าสุด)"
+  vi: " (%{count} ngoại tuyến, đang hiển thị kết quả gần nhất)"
+  it: " (non in linea: %{count}, mostrati gli ultimi risultati)"
+  pl: " (w trybie offline: %{count}, pokazano ostatnie wyniki)"
+  uk: " (недоступно: %{count}, показано останні результати)"
 search.index_network_unreachable:
   en: " (offline, showing the last results)"
   zh-TW: "（無法連線，顯示上次的結果）"
@@ -2815,6 +3887,10 @@ search.index_network_unreachable:
   fr: " (hors ligne, derniers résultats affichés)"
   ko: " (오프라인, 마지막 결과 표시 중)"
   th: " (ออฟไลน์ แสดงผลล่าสุด)"
+  vi: " (ngoại tuyến, đang hiển thị kết quả gần nhất)"
+  it: " (non in linea, mostrati gli ultimi risultati)"
+  pl: " (offline, pokazano ostatnie wyniki)"
+  uk: " (офлайн, показано останні результати)"
 search.index_waiting:
   en: " · Low on resources, updating later"
   zh-TW: " · 系統資源不足，稍後再更新"
@@ -2827,6 +3903,10 @@ search.index_waiting:
   fr: " · Ressources faibles, mise à jour plus tard"
   ko: " · 리소스가 부족하여 나중에 업데이트합니다"
   th: " · ทรัพยากรเหลือน้อย จะอัปเดตภายหลัง"
+  vi: " · Thiếu tài nguyên, sẽ cập nhật sau"
+  it: " · Risorse insufficienti, aggiornamento più tardi"
+  pl: " · Mało zasobów, aktualizacja później"
+  uk: " · Мало ресурсів, оновлення пізніше"
 search.index_partial:
   en: " · Too many folders to follow them all; the rest updates daily"
   zh-TW: " · 資料夾太多，無法全部即時追蹤；其餘每天更新"
@@ -2839,6 +3919,10 @@ search.index_partial:
   fr: " · Trop de dossiers pour tous les suivre ; le reste est mis à jour chaque jour"
   ko: " · 폴더가 너무 많아 모두 추적할 수 없습니다. 나머지는 매일 업데이트됩니다"
   th: " · มีโฟลเดอร์มากเกินกว่าจะติดตามได้ทั้งหมด ส่วนที่เหลือจะอัปเดตทุกวัน"
+  vi: " · Quá nhiều thư mục để theo dõi hết; phần còn lại cập nhật hằng ngày"
+  it: " · Troppe cartelle da monitorare tutte: le altre si aggiornano ogni giorno"
+  pl: " · Zbyt wiele folderów, aby śledzić je wszystkie; pozostałe są aktualizowane codziennie"
+  uk: " · Забагато папок, щоб стежити за всіма; решта оновлюється щодня"
 search.index_network_large:
   en: "Very large: consider adding only the folders you use"
   zh-TW: "項目很多，建議只加入常用的資料夾"
@@ -2851,6 +3935,10 @@ search.index_network_large:
   fr: "Très volumineux : envisagez de n'ajouter que les dossiers que vous utilisez"
   ko: "매우 크므로 사용하는 폴더만 추가하는 것이 좋습니다"
   th: "ใหญ่มาก: ควรเพิ่มเฉพาะโฟลเดอร์ที่ใช้งาน"
+  vi: "Rất lớn: nên chỉ thêm các thư mục bạn dùng"
+  it: "Molto grande: valuta di aggiungere solo le cartelle che usi"
+  pl: "Bardzo duże: rozważ dodanie tylko używanych folderów"
+  uk: "Дуже великий: додайте лише папки, якими користуєтеся"
 search.index_network_dormant:
   en: last results; updates after you open it
   zh-TW: "上次的結果，開啟後才更新"
@@ -2863,6 +3951,10 @@ search.index_network_dormant:
   fr: "derniers résultats ; mise à jour après son ouverture"
   ko: "마지막 결과입니다. 열면 업데이트됩니다"
   th: "ผลล่าสุด จะอัปเดตหลังจากที่คุณเปิด"
+  vi: kết quả gần nhất; cập nhật sau khi bạn mở
+  it: ultimi risultati; si aggiorna dopo l’apertura
+  pl: ostatnie wyniki; aktualizacja po otwarciu
+  uk: останні результати; оновлюється після відкриття
 search.index_network_waiting:
   en: "Indexed after you open it once"
   zh-TW: "開啟過一次後才建立索引"
@@ -2875,6 +3967,10 @@ search.index_network_waiting:
   fr: "Indexé après sa première ouverture"
   ko: "한 번 열면 인덱싱됩니다"
   th: "จะจัดทำดัชนีหลังจากที่คุณเปิดครั้งแรก"
+  vi: Được lập chỉ mục sau khi bạn mở một lần
+  it: Indicizzato dopo la prima apertura
+  pl: Zaindeksowane po jednorazowym otwarciu
+  uk: Індексується після першого відкриття
 props.items_one:
   en: "%{count} item"
   zh-TW: "%{count} 個項目"
@@ -2887,6 +3983,10 @@ props.items_one:
   fr: "%{count} élément"
   ko: "항목 %{count}개"
   th: "%{count} รายการ"
+  vi: "%{count} mục"
+  it: "%{count} elemento"
+  pl: "%{count} element"
+  uk: "%{count} елемент"
 props.items_other:
   en: "%{count} items"
   zh-TW: "%{count} 個項目"
@@ -2899,6 +3999,10 @@ props.items_other:
   fr: "%{count} éléments"
   ko: "항목 %{count}개"
   th: "%{count} รายการ"
+  vi: "%{count} mục"
+  it: "%{count} elementi"
+  pl: "Elementy: %{count}"
+  uk: "Елементи: %{count}"
 props.n_files_one:
   en: "%{count} file"
   zh-TW: "%{count} 個檔案"
@@ -2911,6 +4015,10 @@ props.n_files_one:
   fr: "%{count} fichier"
   ko: "파일 %{count}개"
   th: "%{count} ไฟล์"
+  vi: "%{count} tệp"
+  it: "%{count} file"
+  pl: "%{count} plik"
+  uk: "%{count} файл"
 props.n_files_other:
   en: "%{count} files"
   zh-TW: "%{count} 個檔案"
@@ -2923,6 +4031,10 @@ props.n_files_other:
   fr: "%{count} fichiers"
   ko: "파일 %{count}개"
   th: "%{count} ไฟล์"
+  vi: "%{count} tệp"
+  it: "%{count} file"
+  pl: "Pliki: %{count}"
+  uk: "Файли: %{count}"
 props.n_folders_one:
   en: "%{count} folder"
   zh-TW: "%{count} 個資料夾"
@@ -2935,6 +4047,10 @@ props.n_folders_one:
   fr: "%{count} dossier"
   ko: "폴더 %{count}개"
   th: "%{count} โฟลเดอร์"
+  vi: "%{count} thư mục"
+  it: "%{count} cartella"
+  pl: "%{count} folder"
+  uk: "%{count} папка"
 props.n_folders_other:
   en: "%{count} folders"
   zh-TW: "%{count} 個資料夾"
@@ -2947,6 +4063,10 @@ props.n_folders_other:
   fr: "%{count} dossiers"
   ko: "폴더 %{count}개"
   th: "%{count} โฟลเดอร์"
+  vi: "%{count} thư mục"
+  it: "%{count} cartelle"
+  pl: "Foldery: %{count}"
+  uk: "Папки: %{count}"
 props.contains:
   en: "%{files}, %{folders}"
   zh-TW: "%{files}、%{folders}"
@@ -2959,6 +4079,10 @@ props.contains:
   fr: "%{files}, %{folders}"
   ko: "%{files}, %{folders}"
   th: "%{files}, %{folders}"
+  vi: "%{files}, %{folders}"
+  it: "%{files}, %{folders}"
+  pl: "%{files}, %{folders}"
+  uk: "%{files}, %{folders}"
 props.contains_label:
   en: Contains
   zh-TW: 內含
@@ -2971,6 +4095,10 @@ props.contains_label:
   fr: "Contient"
   ko: "포함"
   th: "ประกอบด้วย"
+  vi: Chứa
+  it: Contiene
+  pl: Zawiera
+  uk: Містить
 props.unreadable_one:
   en: "%{count} item could not be read"
   zh-TW: "無法讀取 %{count} 個項目"
@@ -2983,6 +4111,10 @@ props.unreadable_one:
   fr: "%{count} élément n'a pas pu être lu"
   ko: "항목 %{count}개를 읽을 수 없습니다"
   th: "อ่าน %{count} รายการไม่ได้"
+  vi: Không thể đọc %{count} mục
+  it: Impossibile leggere %{count} elemento
+  pl: Nie można odczytać %{count} elementu
+  uk: Не вдалося прочитати %{count} елемент
 props.unreadable_other:
   en: "%{count} items could not be read"
   zh-TW: "無法讀取 %{count} 個項目"
@@ -2995,6 +4127,10 @@ props.unreadable_other:
   fr: "%{count} éléments n'ont pas pu être lus"
   ko: "항목 %{count}개를 읽을 수 없습니다"
   th: "อ่าน %{count} รายการไม่ได้"
+  vi: Không thể đọc %{count} mục
+  it: Impossibile leggere %{count} elementi
+  pl: "Elementy, których nie można odczytać: %{count}"
+  uk: "Не вдалося прочитати елементів: %{count}"
 props.bytes:
   en: "%{size} (%{bytes} bytes)"
   zh-TW: "%{size}（%{bytes} 位元組）"
@@ -3007,6 +4143,10 @@ props.bytes:
   fr: "%{size} (%{bytes} octets)"
   ko: "%{size} (%{bytes}바이트)"
   th: "%{size} (%{bytes} ไบต์)"
+  vi: "%{size} (%{bytes} byte)"
+  it: "%{size} (%{bytes} byte)"
+  pl: "%{size} (%{bytes} bajtów)"
+  uk: "%{size} (%{bytes} байт)"
 props.bytes_only:
   en: "%{bytes} bytes"
   zh-TW: "%{bytes} 位元組"
@@ -3019,6 +4159,10 @@ props.bytes_only:
   fr: "%{bytes} octets"
   ko: "%{bytes}바이트"
   th: "%{bytes} ไบต์"
+  vi: "%{bytes} byte"
+  it: "%{bytes} byte"
+  pl: "%{bytes} bajtów"
+  uk: "%{bytes} байт"
 props.at_least:
   en: "%{size}, at least"
   zh-TW: "%{size}，至少"
@@ -3031,6 +4175,10 @@ props.at_least:
   fr: "%{size}, au moins"
   ko: "%{size} 이상"
   th: "อย่างน้อย %{size}"
+  vi: "%{size}, tối thiểu"
+  it: almeno %{size}
+  pl: "%{size}, co najmniej"
+  uk: "%{size}, щонайменше"
 props.size_on_disk:
   en: Size on disk
   zh-TW: 磁碟大小
@@ -3043,6 +4191,10 @@ props.size_on_disk:
   fr: "Taille sur le disque"
   ko: "디스크 할당 크기"
   th: "ขนาดบนดิสก์"
+  vi: Kích cỡ trên ổ đĩa
+  it: Dimensione su disco
+  pl: Rozmiar na dysku
+  uk: Розмір на диску
 props.accessed:
   en: Date accessed
   zh-TW: 存取日期
@@ -3055,6 +4207,10 @@ props.accessed:
   fr: "Dernier accès"
   ko: "액세스한 날짜"
   th: "วันที่เข้าถึง"
+  vi: Ngày truy cập
+  it: Data ultimo accesso
+  pl: Data dostępu
+  uk: Дата доступу
 props.calculating:
   en: Calculating…
   zh-TW: 計算中…
@@ -3067,6 +4223,10 @@ props.calculating:
   fr: "Calcul…"
   ko: "계산하는 중…"
   th: "กำลังคำนวณ…"
+  vi: Đang tính…
+  it: Calcolo in corso…
+  pl: Obliczanie…
+  uk: Обчислення…
 props.stop:
   en: Stop
   zh-TW: 停止
@@ -3079,6 +4239,10 @@ props.stop:
   fr: "Arrêter"
   ko: "중지"
   th: "หยุด"
+  vi: Dừng
+  it: Interrompi
+  pl: Zatrzymaj
+  uk: Зупинити
 props.read_only:
   en: Read-only
   zh-TW: 唯讀
@@ -3091,6 +4255,10 @@ props.read_only:
   fr: "Lecture seule"
   ko: "읽기 전용"
   th: "อ่านอย่างเดียว"
+  vi: Chỉ đọc
+  it: Sola lettura
+  pl: Tylko do odczytu
+  uk: Лише для читання
 props.hidden:
   en: Hidden
   zh-TW: 隱藏
@@ -3103,6 +4271,10 @@ props.hidden:
   fr: "Masqué"
   ko: "숨김"
   th: "ซ่อน"
+  vi: Ẩn
+  it: Nascosto
+  pl: Ukryte
+  uk: Прихований
 props.attr_failed:
   en: "Could not change the attribute: %{error}"
   zh-TW: "無法變更屬性：%{error}"
@@ -3115,6 +4287,10 @@ props.attr_failed:
   fr: "Impossible de modifier l'attribut : %{error}"
   ko: "특성을 변경할 수 없습니다: %{error}"
   th: "เปลี่ยนแอตทริบิวต์ไม่สำเร็จ: %{error}"
+  vi: "Không thể thay đổi thuộc tính: %{error}"
+  it: "Impossibile cambiare l’attributo: %{error}"
+  pl: "Nie można zmienić atrybutu: %{error}"
+  uk: "Не вдалося змінити атрибут: %{error}"
 props.rename_failed:
   en: "Could not rename: %{error}"
   zh-TW: "無法重新命名：%{error}"
@@ -3127,6 +4303,10 @@ props.rename_failed:
   fr: "Impossible de renommer : %{error}"
   ko: "이름을 바꿀 수 없습니다: %{error}"
   th: "เปลี่ยนชื่อไม่สำเร็จ: %{error}"
+  vi: "Không thể đổi tên: %{error}"
+  it: "Impossibile rinominare: %{error}"
+  pl: "Nie można zmienić nazwy: %{error}"
+  uk: "Не вдалося перейменувати: %{error}"
 props.opens_with:
   en: Opens with
   zh-TW: 開啟方式
@@ -3139,6 +4319,10 @@ props.opens_with:
   fr: "S'ouvre avec"
   ko: "연결 프로그램"
   th: "เปิดด้วย"
+  vi: Mở bằng
+  it: Si apre con
+  pl: Otwiera za pomocą
+  uk: Відкривається в
 props.no_app:
   en: No program
   zh-TW: 沒有程式
@@ -3151,6 +4335,10 @@ props.no_app:
   fr: "Aucun programme"
   ko: "프로그램 없음"
   th: "ไม่มีโปรแกรม"
+  vi: Không có chương trình
+  it: Nessun programma
+  pl: Brak programu
+  uk: Немає застосунку
 props.change:
   en: Change…
   zh-TW: 變更…
@@ -3163,6 +4351,10 @@ props.change:
   fr: "Modifier…"
   ko: "변경…"
   th: "เปลี่ยน…"
+  vi: Thay đổi…
+  it: Cambia…
+  pl: Zmień…
+  uk: Змінити…
 props.shortcut_target:
   en: Target
   zh-TW: 目標
@@ -3175,6 +4367,10 @@ props.shortcut_target:
   fr: "Cible"
   ko: "대상"
   th: "เป้าหมาย"
+  vi: Đích
+  it: Destinazione
+  pl: Cel
+  uk: Ціль
 props.used:
   en: Used
   zh-TW: 已使用
@@ -3187,6 +4383,10 @@ props.used:
   fr: "Utilisé"
   ko: "사용 중인 공간"
   th: "ใช้แล้ว"
+  vi: Đã dùng
+  it: Usato
+  pl: Zajęte
+  uk: Використано
 props.free:
   en: Free
   zh-TW: 可用
@@ -3199,6 +4399,10 @@ props.free:
   fr: "Libre"
   ko: "사용 가능한 공간"
   th: "ว่าง"
+  vi: Còn trống
+  it: Disponibile
+  pl: Wolne
+  uk: Вільно
 props.capacity:
   en: Capacity
   zh-TW: 容量
@@ -3211,6 +4415,10 @@ props.capacity:
   fr: "Capacité"
   ko: "용량"
   th: "ความจุ"
+  vi: Dung lượng
+  it: Capacità
+  pl: Pojemność
+  uk: Ємність
 props.file_system:
   en: File system
   zh-TW: 檔案系統
@@ -3223,6 +4431,10 @@ props.file_system:
   fr: "Système de fichiers"
   ko: "파일 시스템"
   th: "ระบบไฟล์"
+  vi: Hệ thống tệp
+  it: File system
+  pl: System plików
+  uk: Файлова система
 props.windows_properties:
   en: Windows properties…
   zh-TW: Windows 內容…
@@ -3235,6 +4447,10 @@ props.windows_properties:
   fr: "Propriétés Windows…"
   ko: "Windows 속성…"
   th: "คุณสมบัติของ Windows…"
+  vi: Thuộc tính Windows…
+  it: Proprietà di Windows…
+  pl: Właściwości systemu Windows…
+  uk: Властивості Windows…
 props.used_of:
   en: "%{used} used of %{total}"
   zh-TW: "已使用 %{used}，共 %{total}"
@@ -3247,6 +4463,10 @@ props.used_of:
   fr: "%{used} utilisés sur %{total}"
   ko: "%{total} 중 %{used} 사용"
   th: "ใช้แล้ว %{used} จากทั้งหมด %{total}"
+  vi: Đã dùng %{used} trong %{total}
+  it: "%{used} usati su %{total}"
+  pl: "Zajęte: %{used} z %{total}"
+  uk: Використано %{used} із %{total}
 props.taken:
   en: Date taken
   zh-TW: 拍攝日期
@@ -3259,6 +4479,10 @@ props.taken:
   fr: "Date de prise de vue"
   ko: "촬영한 날짜"
   th: "วันที่ถ่าย"
+  vi: Ngày chụp
+  it: Data di acquisizione
+  pl: Data wykonania
+  uk: Дата зйомки
 props.act_open:
   en: Open
   zh-TW: 開啟
@@ -3271,6 +4495,10 @@ props.act_open:
   fr: "Ouvrir"
   ko: "열기"
   th: "เปิด"
+  vi: Mở
+  it: Apri
+  pl: Otwórz
+  uk: Відкрити
 props.act_open_with:
   en: Open with…
   zh-TW: 開啟方式…
@@ -3283,6 +4511,10 @@ props.act_open_with:
   fr: "Ouvrir avec…"
   ko: "연결 프로그램…"
   th: "เปิดด้วย…"
+  vi: Mở bằng…
+  it: Apri con…
+  pl: Otwórz za pomocą…
+  uk: Відкрити за допомогою…
 props.act_favorite:
   en: Add to favorites
   zh-TW: 加入最愛
@@ -3295,6 +4527,10 @@ props.act_favorite:
   fr: "Ajouter aux favoris"
   ko: "즐겨찾기에 추가"
   th: "เพิ่มในรายการโปรด"
+  vi: Thêm vào Mục yêu thích
+  it: Aggiungi ai preferiti
+  pl: Dodaj do ulubionych
+  uk: Додати до вибраного
 props.act_unfavorite:
   en: Remove from favorites
   zh-TW: 從最愛移除
@@ -3307,6 +4543,10 @@ props.act_unfavorite:
   fr: "Retirer des favoris"
   ko: "즐겨찾기에서 제거"
   th: "นำออกจากรายการโปรด"
+  vi: Loại bỏ khỏi Mục yêu thích
+  it: Rimuovi dai preferiti
+  pl: Usuń z ulubionych
+  uk: Вилучити з вибраного
 props.act_show:
   en: Show in folder
   zh-TW: 在資料夾中顯示
@@ -3319,6 +4559,10 @@ props.act_show:
   fr: "Afficher dans le dossier"
   ko: "폴더에서 표시"
   th: "แสดงในโฟลเดอร์"
+  vi: Hiển thị trong thư mục
+  it: Mostra nella cartella
+  pl: Pokaż w folderze
+  uk: Показати в папці
 props.general:
   en: General
   zh-TW: 一般
@@ -3331,6 +4575,10 @@ props.general:
   fr: "Général"
   ko: "일반"
   th: "ทั่วไป"
+  vi: Chung
+  it: Generale
+  pl: Ogólne
+  uk: Основні
 props.times:
   en: Time
   zh-TW: 時間
@@ -3343,6 +4591,10 @@ props.times:
   fr: "Dates"
   ko: "날짜 및 시간"
   th: "เวลา"
+  vi: Thời gian
+  it: Ora
+  pl: Czas
+  uk: Час
 props.attributes:
   en: Attributes and security
   zh-TW: 屬性與安全性
@@ -3355,6 +4607,10 @@ props.attributes:
   fr: "Attributs et sécurité"
   ko: "특성 및 보안"
   th: "แอตทริบิวต์และความปลอดภัย"
+  vi: Thuộc tính và bảo mật
+  it: Attributi e sicurezza
+  pl: Atrybuty i zabezpieczenia
+  uk: Атрибути та безпека
 props.apply_inside:
   en: Apply to items inside
   zh-TW: 套用到內含項目
@@ -3367,6 +4623,10 @@ props.apply_inside:
   fr: "Appliquer aux éléments contenus"
   ko: "내부 항목에도 적용"
   th: "ใช้กับรายการภายใน"
+  vi: Áp dụng cho các mục bên trong
+  it: Applica agli elementi contenuti
+  pl: Zastosuj do elementów wewnątrz
+  uk: Застосувати до вкладених елементів
 props.downloaded:
   en: Downloaded from the internet
   zh-TW: 來自網際網路
@@ -3379,6 +4639,10 @@ props.downloaded:
   fr: "Téléchargé depuis Internet"
   ko: "인터넷에서 다운로드한 파일"
   th: "ดาวน์โหลดจากอินเทอร์เน็ต"
+  vi: Được tải xuống từ Internet
+  it: Scaricato da Internet
+  pl: Pobrano z Internetu
+  uk: Завантажено з інтернету
 props.unblock:
   en: Unblock
   zh-TW: 解除封鎖
@@ -3391,6 +4655,10 @@ props.unblock:
   fr: "Débloquer"
   ko: "차단 해제"
   th: "เลิกบล็อก"
+  vi: Bỏ chặn
+  it: Sblocca
+  pl: Odblokuj
+  uk: Розблокувати
 props.hash_calculate:
   en: Calculate
   zh-TW: 計算
@@ -3403,6 +4671,10 @@ props.hash_calculate:
   fr: "Calculer"
   ko: "계산"
   th: "คำนวณ"
+  vi: Tính
+  it: Calcola
+  pl: Oblicz
+  uk: Обчислити
 props.hash_copy:
   en: Copy
   zh-TW: 複製
@@ -3415,6 +4687,10 @@ props.hash_copy:
   fr: "Copier"
   ko: "복사"
   th: "คัดลอก"
+  vi: Sao chép
+  it: Copia
+  pl: Kopiuj
+  uk: Копіювати
 props.cancel:
   en: Cancel
   zh-TW: 取消
@@ -3427,6 +4703,10 @@ props.cancel:
   fr: "Annuler"
   ko: "취소"
   th: "ยกเลิก"
+  vi: Hủy bỏ
+  it: Annulla
+  pl: Anuluj
+  uk: Скасувати
 props.space:
   en: Where the space goes
   zh-TW: 空間用在哪裡
@@ -3439,6 +4719,10 @@ props.space:
   fr: "Où va l'espace"
   ko: "공간 사용 내역"
   th: "พื้นที่ถูกใช้ไปกับอะไร"
+  vi: Dung lượng dành cho đâu
+  it: Dove va lo spazio
+  pl: Na co idzie miejsce
+  uk: Куди йде місце
 props.cat_code:
   en: Code and build
   zh-TW: 程式碼與建置
@@ -3451,6 +4735,10 @@ props.cat_code:
   fr: "Code et build"
   ko: "코드 및 빌드"
   th: "โค้ดและการบิลด์"
+  vi: Mã nguồn và bản dựng
+  it: Codice e compilazione
+  pl: Kod i kompilacja
+  uk: Код і збірка
 props.cat_video:
   en: Video
   zh-TW: 影片
@@ -3463,6 +4751,10 @@ props.cat_video:
   fr: "Vidéo"
   ko: "비디오"
   th: "วิดีโอ"
+  vi: Video
+  it: Video
+  pl: Wideo
+  uk: Відео
 props.cat_images:
   en: Images
   zh-TW: 圖片
@@ -3475,6 +4767,10 @@ props.cat_images:
   fr: "Images"
   ko: "이미지"
   th: "รูปภาพ"
+  vi: Hình ảnh
+  it: Immagini
+  pl: Obrazy
+  uk: Зображення
 props.cat_documents:
   en: Documents
   zh-TW: 文件
@@ -3487,6 +4783,10 @@ props.cat_documents:
   fr: "Documents"
   ko: "문서"
   th: "เอกสาร"
+  vi: Tài liệu
+  it: Documenti
+  pl: Dokumenty
+  uk: Документи
 props.cat_audio:
   en: Audio
   zh-TW: 音訊
@@ -3499,6 +4799,10 @@ props.cat_audio:
   fr: "Audio"
   ko: "오디오"
   th: "เสียง"
+  vi: Âm thanh
+  it: Audio
+  pl: Dźwięk
+  uk: Аудіо
 props.cat_archives:
   en: Archives
   zh-TW: 壓縮檔
@@ -3511,6 +4815,10 @@ props.cat_archives:
   fr: "Archives"
   ko: "압축 파일"
   th: "ไฟล์บีบอัด"
+  vi: Tệp nén
+  it: Archivi
+  pl: Archiwa
+  uk: Архіви
 props.cat_other:
   en: Other
   zh-TW: 其他
@@ -3523,6 +4831,10 @@ props.cat_other:
   fr: "Autre"
   ko: "기타"
   th: "อื่น ๆ"
+  vi: Khác
+  it: Other
+  pl: Other
+  uk: Other
 props.close:
   en: Close
   zh-TW: 關閉
@@ -3535,6 +4847,10 @@ props.close:
   fr: "Fermer"
   ko: "닫기"
   th: "ปิด"
+  vi: Đóng
+  it: Chiudi
+  pl: Zamknij
+  uk: Закрити
 # ─── Tab dragging
 split.drop_here:
   en: Drop to open “%{name}” side by side
@@ -3548,6 +4864,10 @@ split.drop_here:
   fr: "Déposer pour ouvrir « %{name} » côte à côte"
   ko: "놓으면 “%{name}”을(를) 나란히 엽니다"
   th: "วางเพื่อเปิด “%{name}” เคียงข้างกัน"
+  vi: Thả để mở “%{name}” cạnh nhau
+  it: Rilascia per aprire “%{name}” affiancato
+  pl: Upuść, aby otworzyć „%{name}” obok siebie
+  uk: Відпустіть, щоб відкрити «%{name}» поруч
 preview.dimensions:
   en: Dimensions
   zh-TW: 尺寸
@@ -3560,6 +4880,10 @@ preview.dimensions:
   fr: "Dimensions"
   ko: "크기"
   th: "ขนาดภาพ"
+  vi: Kích thước
+  it: Dimensioni
+  pl: Wymiary
+  uk: Розміри
 preview.duration:
   en: Length
   zh-TW: 長度
@@ -3572,6 +4896,10 @@ preview.duration:
   fr: "Durée"
   ko: "길이"
   th: "ความยาว"
+  vi: Thời lượng
+  it: Durata
+  pl: Czas trwania
+  uk: Тривалість
 preview.bitrate:
   en: Bit rate
   zh-TW: 位元速率
@@ -3584,6 +4912,10 @@ preview.bitrate:
   fr: "Débit"
   ko: "비트 전송률"
   th: "บิตเรต"
+  vi: Tốc độ bit
+  it: Velocità in bit
+  pl: Szybkość transmisji
+  uk: Бітрейт
 preview.frame_rate:
   en: Frame rate
   zh-TW: 畫面播放速率
@@ -3596,6 +4928,10 @@ preview.frame_rate:
   fr: "Fréquence d'images"
   ko: "프레임 속도"
   th: "อัตราเฟรม"
+  vi: Tốc độ khung hình
+  it: Frequenza fotogrammi
+  pl: Liczba klatek na sekundę
+  uk: Частота кадрів
 preview.nothing_selected:
   en: Select an item to preview it
   zh-TW: "選取要預覽的項目"
@@ -3608,6 +4944,10 @@ preview.nothing_selected:
   fr: "Sélectionnez un élément pour l'afficher en aperçu"
   ko: "항목을 선택하면 미리 볼 수 있습니다"
   th: "เลือกรายการเพื่อแสดงตัวอย่าง"
+  vi: Chọn một mục để xem trước
+  it: Seleziona un elemento per visualizzarne l’anteprima
+  pl: Zaznacz element, aby wyświetlić jego podgląd
+  uk: Виберіть елемент, щоб переглянути його
 preview.info:
   en: Info
   zh-TW: 資訊
@@ -3620,6 +4960,10 @@ preview.info:
   fr: "Infos"
   ko: "정보"
   th: "ข้อมูล"
+  vi: Thông tin
+  it: Info
+  pl: Informacje
+  uk: Інформація
 preview.hide_info:
   en: Hide details
   zh-TW: 隱藏詳細資料
@@ -3632,6 +4976,10 @@ preview.hide_info:
   fr: "Masquer les détails"
   ko: "세부 정보 숨기기"
   th: "ซ่อนรายละเอียด"
+  vi: Ẩn chi tiết
+  it: Nascondi dettagli
+  pl: Ukryj szczegóły
+  uk: Сховати подробиці
 preview.show_info:
   en: Show details
   zh-TW: 顯示詳細資料
@@ -3644,6 +4992,10 @@ preview.show_info:
   fr: "Afficher les détails"
   ko: "세부 정보 표시"
   th: "แสดงรายละเอียด"
+  vi: Hiển thị chi tiết
+  it: Mostra dettagli
+  pl: Pokaż szczegóły
+  uk: Показати подробиці
 preview.md_link_tip:
   en: "%{url}\nCtrl+click to open"
   zh-TW: "%{url}\nCtrl+點擊開啟"
@@ -3656,6 +5008,10 @@ preview.md_link_tip:
   fr: "%{url}\nCtrl+clic pour ouvrir"
   ko: "%{url}\nCtrl+클릭하여 열기"
   th: "%{url}\nCtrl+คลิกเพื่อเปิด"
+  vi: "%{url}\nCtrl+bấm để mở"
+  it: "%{url}\nCtrl+clic per aprire"
+  pl: "%{url}\nCtrl+kliknięcie, aby otworzyć"
+  uk: "%{url}\nCtrl+клацання — відкрити"
 preview.md_image:
   en: "[image]"
   zh-TW: "[圖片]"
@@ -3668,6 +5024,10 @@ preview.md_image:
   fr: "[image]"
   ko: "[이미지]"
   th: "[รูปภาพ]"
+  vi: "[hình ảnh]"
+  it: "[immagine]"
+  pl: "[obraz]"
+  uk: "[зображення]"
 preview.in_last_column:
   en: Previewed in the last column
   zh-TW: "預覽顯示在最後一欄"
@@ -3680,6 +5040,10 @@ preview.in_last_column:
   fr: "Aperçu dans la dernière colonne"
   ko: "마지막 열에서 미리 보는 중"
   th: "แสดงตัวอย่างในคอลัมน์สุดท้าย"
+  vi: Xem trước hiển thị ở cột cuối
+  it: Anteprima nell’ultima colonna
+  pl: Podgląd w ostatniej kolumnie
+  uk: Попередній перегляд — в останньому стовпці
 preview.cloud:
   en: "Online-only file; it downloads when opened"
   zh-TW: "這個檔案只在雲端，開啟時會下載"
@@ -3692,6 +5056,26 @@ preview.cloud:
   fr: "Fichier en ligne uniquement ; il est téléchargé à l'ouverture"
   ko: "온라인 전용 파일입니다. 열면 다운로드됩니다"
   th: "ไฟล์ออนไลน์เท่านั้น จะดาวน์โหลดเมื่อเปิด"
+  vi: Tệp chỉ có trực tuyến; sẽ được tải xuống khi mở
+  it: "File solo online: viene scaricato all’apertura"
+  pl: Plik tylko online; zostanie pobrany po otwarciu
+  uk: Файл лише в хмарі; завантажиться під час відкриття
+preview.locked:
+  en: A password is needed to see this file
+  zh-TW: 需要密碼才能看到這個檔案
+  zh-CN: 需要密码才能查看此文件
+  de: Zum Anzeigen dieser Datei ist ein Kennwort erforderlich
+  es: Se necesita una contraseña para ver este archivo
+  pt-BR: É necessária uma senha para ver este arquivo
+  ja: このファイルを表示するにはパスワードが必要です
+  ru: "Чтобы просмотреть этот файл, нужен пароль"
+  fr: "Un mot de passe est nécessaire pour voir ce fichier"
+  ko: "이 파일을 보려면 암호가 필요합니다"
+  th: "ต้องใช้รหัสผ่านเพื่อดูไฟล์นี้"
+  vi: Cần mật khẩu để xem tệp này
+  it: Serve una password per vedere questo file
+  pl: Aby zobaczyć ten plik, potrzebne jest hasło
+  uk: Щоб побачити цей файл, потрібен пароль
 # ─── Whole-computer search (search box scope)
 search.index_enable_tip:
   en: "Index file names on local drives"
@@ -3705,6 +5089,10 @@ search.index_enable_tip:
   fr: "Indexer les noms de fichiers des lecteurs locaux"
   ko: "로컬 드라이브의 파일 이름 인덱싱"
   th: "จัดทำดัชนีชื่อไฟล์บนไดรฟ์ในเครื่อง"
+  vi: Lập chỉ mục tên tệp trên ổ đĩa cục bộ
+  it: Indicizza i nomi dei file sui dischi locali
+  pl: Indeksuj nazwy plików na dyskach lokalnych
+  uk: Індексувати імена файлів на локальних дисках
 search.index_building:
   en: Indexing… %{count} found
   zh-TW: 建立索引中… 已找到 %{count} 項
@@ -3717,6 +5105,10 @@ search.index_building:
   fr: "Indexation… %{count} trouvés"
   ko: "인덱싱하는 중… %{count}개 찾음"
   th: "กำลังจัดทำดัชนี… พบ %{count} รายการ"
+  vi: Đang lập chỉ mục… đã tìm thấy %{count}
+  it: Indicizzazione… trovati %{count}
+  pl: "Indeksowanie… znaleziono: %{count}"
+  uk: "Індексування… знайдено: %{count}"
 search.index_updating:
   en: "This PC: %{count} items · updating"
   zh-TW: 整台電腦 %{count} 項 · 更新中
@@ -3729,6 +5121,10 @@ search.index_updating:
   fr: "Ce PC : %{count} éléments · mise à jour"
   ko: "내 PC: 항목 %{count}개 · 업데이트하는 중"
   th: "พีซีเครื่องนี้: %{count} รายการ · กำลังอัปเดต"
+  vi: "PC này: %{count} mục · đang cập nhật"
+  it: "Questo PC: %{count} elementi · aggiornamento"
+  pl: "Ten komputer: elementy: %{count} · aktualizowanie"
+  uk: "Цей ПК, елементи: %{count} · оновлення"
 search.index_ready:
   en: "This PC: %{count} items"
   zh-TW: 整台電腦 %{count} 項
@@ -3741,6 +5137,10 @@ search.index_ready:
   fr: "Ce PC : %{count} éléments"
   ko: "내 PC: 항목 %{count}개"
   th: "พีซีเครื่องนี้: %{count} รายการ"
+  vi: "PC này: %{count} mục"
+  it: "Questo PC: %{count} elementi"
+  pl: "Ten komputer: elementy: %{count}"
+  uk: "Цей ПК, елементи: %{count}"
 search.syntax:
   en: "ext:pdf  size:>10mb  dm:today"
   zh-TW: "ext:pdf  size:>10mb  dm:今天"
@@ -3753,6 +5153,10 @@ search.syntax:
   fr: "ext:pdf  size:>10mb  dm:today"
   ko: "ext:pdf  size:>10mb  dm:today"
   th: "ext:pdf  size:>10mb  dm:today"
+  vi: ext:pdf  size:>10mb  dm:hôm nay
+  it: ext:pdf  size:>10mb  dm:oggi
+  pl: ext:pdf  size:>10mb  dm:dzisiaj
+  uk: ext:pdf  size:>10mb  dm:сьогодні
 search.index_rebuild:
   en: "Rebuild the index now"
   zh-TW: "重新建立索引"
@@ -3765,6 +5169,10 @@ search.index_rebuild:
   fr: "Reconstruire l'index maintenant"
   ko: "지금 인덱스 다시 만들기"
   th: "สร้างดัชนีใหม่ทันที"
+  vi: Lập lại chỉ mục ngay
+  it: Ricrea l’indice ora
+  pl: Przebuduj indeks teraz
+  uk: Перебудувати індекс зараз
 search.index_rebuild_live:
   en: Rescan now
   zh-TW: "立即重新掃描"
@@ -3777,6 +5185,10 @@ search.index_rebuild_live:
   fr: "Réanalyser maintenant"
   ko: "지금 다시 검색"
   th: "สแกนใหม่ทันที"
+  vi: Quét lại ngay
+  it: Analizza di nuovo ora
+  pl: Skanuj ponownie teraz
+  uk: Сканувати знову
 search.index_live:
   en: "This PC: %{count} items · live"
   zh-TW: 整台電腦 %{count} 項 · 即時更新
@@ -3789,6 +5201,10 @@ search.index_live:
   fr: "Ce PC : %{count} éléments · en direct"
   ko: "내 PC: 항목 %{count}개 · 실시간"
   th: "พีซีเครื่องนี้: %{count} รายการ · แบบเรียลไทม์"
+  vi: "PC này: %{count} mục · trực tiếp"
+  it: "Questo PC: %{count} elementi · in tempo reale"
+  pl: "Ten komputer: elementy: %{count} · na żywo"
+  uk: "Цей ПК, елементи: %{count} · наживо"
 search.service_install:
   en: "Live updates: install a background service so changes made while Arke is closed are picked up too (needs administrator approval)"
   zh-TW: "即時更新：安裝背景服務，Arke 關閉期間的變更也能補上（需要系統管理員同意）"
@@ -3801,6 +5217,10 @@ search.service_install:
   fr: "Mises à jour en direct : installez un service en arrière-plan pour que les modifications faites pendant qu'Arke est fermé soient aussi prises en compte (nécessite l'approbation d'un administrateur)"
   ko: "실시간 업데이트: 백그라운드 서비스를 설치하면 Arke가 닫혀 있는 동안의 변경 사항도 반영됩니다(관리자 승인 필요)"
   th: "อัปเดตแบบเรียลไทม์: ติดตั้งบริการเบื้องหลังเพื่อให้รับการเปลี่ยนแปลงที่เกิดขึ้นขณะปิด Arke ด้วย (ต้องได้รับอนุมัติจากผู้ดูแลระบบ)"
+  vi: "Cập nhật trực tiếp: cài đặt dịch vụ nền để cả các thay đổi khi Arke đang đóng cũng được ghi nhận (cần quản trị viên phê duyệt)"
+  it: "Aggiornamenti in tempo reale: installa un servizio in background per rilevare anche le modifiche fatte quando Arke è chiuso (richiede l’approvazione di un amministratore)"
+  pl: "Aktualizacje na żywo: zainstaluj usługę w tle, aby uwzględniać także zmiany wprowadzone, gdy Arke jest zamknięty (wymaga zgody administratora)"
+  uk: "Оновлення наживо: установіть фонову службу, щоб зміни, внесені, коли Arke закрито, теж враховувалися (потрібне підтвердження адміністратора)"
 search.service_live:
   en: "Updating live. Click to remove the background service."
   zh-TW: "即時更新中。按一下移除背景服務。"
@@ -3813,6 +5233,10 @@ search.service_live:
   fr: "Mise à jour en direct. Cliquez pour supprimer le service en arrière-plan."
   ko: "실시간으로 업데이트하는 중입니다. 클릭하면 백그라운드 서비스를 제거합니다."
   th: "กำลังอัปเดตแบบเรียลไทม์ คลิกเพื่อลบบริการเบื้องหลัง"
+  vi: Đang cập nhật trực tiếp. Bấm để loại bỏ dịch vụ nền.
+  it: Aggiornamento in tempo reale. Fai clic per rimuovere il servizio in background.
+  pl: Aktualizowanie na żywo. Kliknij, aby usunąć usługę w tle.
+  uk: Оновлення наживо. Клацніть, щоб вилучити фонову службу.
 search.service_building:
   en: Building the index; live updates start when it's done. Click to remove the background service.
   zh-TW: 正在建立索引，建好後開始即時更新。按一下移除背景服務。
@@ -3825,6 +5249,10 @@ search.service_building:
   fr: "Création de l'index ; les mises à jour en direct démarrent à la fin. Cliquez pour supprimer le service en arrière-plan."
   ko: "인덱스를 만드는 중입니다. 완료되면 실시간 업데이트가 시작됩니다. 클릭하면 백그라운드 서비스를 제거합니다."
   th: "กำลังสร้างดัชนี การอัปเดตแบบเรียลไทม์จะเริ่มเมื่อเสร็จสิ้น คลิกเพื่อลบบริการเบื้องหลัง"
+  vi: Đang lập chỉ mục; cập nhật trực tiếp sẽ bắt đầu khi xong. Bấm để loại bỏ dịch vụ nền.
+  it: "Creazione dell’indice: gli aggiornamenti in tempo reale iniziano al termine. Fai clic per rimuovere il servizio in background."
+  pl: Trwa tworzenie indeksu; aktualizacje na żywo rozpoczną się po jego ukończeniu. Kliknij, aby usunąć usługę w tle.
+  uk: Триває створення індексу; оновлення наживо почнуться після його завершення. Клацніть, щоб вилучити фонову службу.
 search.service_offline:
   en: "The background service isn't connected; using normal updates for now. Click to remove it."
   zh-TW: "背景服務沒有連上，暫時用一般方式更新。按一下移除。"
@@ -3837,6 +5265,10 @@ search.service_offline:
   fr: "Le service en arrière-plan n'est pas connecté ; mises à jour normales pour l'instant. Cliquez pour le supprimer."
   ko: "백그라운드 서비스에 연결되어 있지 않아 지금은 일반 업데이트를 사용합니다. 클릭하면 제거합니다."
   th: "บริการเบื้องหลังไม่ได้เชื่อมต่อ ตอนนี้ใช้การอัปเดตตามปกติ คลิกเพื่อลบ"
+  vi: Dịch vụ nền chưa được kết nối; tạm thời dùng cách cập nhật thông thường. Bấm để loại bỏ.
+  it: "Il servizio in background non è connesso: per ora si usano gli aggiornamenti normali. Fai clic per rimuoverlo."
+  pl: Usługa w tle nie jest połączona; na razie używane są zwykłe aktualizacje. Kliknij, aby ją usunąć.
+  uk: Фонова служба не підключена; поки що використовується звичайне оновлення. Клацніть, щоб вилучити її.
 search.service_busy:
   en: Waiting for administrator approval…
   zh-TW: 等待系統管理員同意…
@@ -3849,6 +5281,10 @@ search.service_busy:
   fr: "En attente de l'approbation d'un administrateur…"
   ko: "관리자 승인을 기다리는 중…"
   th: "กำลังรอการอนุมัติจากผู้ดูแลระบบ…"
+  vi: Đang chờ quản trị viên phê duyệt…
+  it: In attesa dell’approvazione di un amministratore…
+  pl: Oczekiwanie na zgodę administratora…
+  uk: Очікування підтвердження адміністратора…
 info.cached_refreshing:
   en: Showing last contents, refreshing…
   zh-TW: 先顯示上次的內容，更新中…
@@ -3861,6 +5297,10 @@ info.cached_refreshing:
   fr: "Affichage du dernier contenu, actualisation…"
   ko: "마지막 내용을 표시하는 중, 새로 고치는 중…"
   th: "แสดงเนื้อหาล่าสุด กำลังรีเฟรช…"
+  vi: Đang hiển thị nội dung lần trước, đang làm mới…
+  it: Ultimo contenuto mostrato, aggiornamento in corso…
+  pl: Pokazano ostatnią zawartość, odświeżanie…
+  uk: Показано останній вміст, оновлення…
 info.cached_offline:
   en: Showing last contents (server unreachable)
   zh-TW: "顯示的是上次的內容（無法連線到伺服器）"
@@ -3873,6 +5313,10 @@ info.cached_offline:
   fr: "Affichage du dernier contenu (serveur inaccessible)"
   ko: "마지막 내용을 표시하는 중(서버에 연결할 수 없음)"
   th: "แสดงเนื้อหาล่าสุด (เชื่อมต่อเซิร์ฟเวอร์ไม่ได้)"
+  vi: Đang hiển thị nội dung lần trước (không kết nối được máy chủ)
+  it: Ultimo contenuto mostrato (server non raggiungibile)
+  pl: Pokazano ostatnią zawartość (serwer jest nieosiągalny)
+  uk: Показано останній вміст (сервер недоступний)
 compare.sync_tip:
   en: Synchronized browsing
   zh-TW: 同步瀏覽
@@ -3885,6 +5329,10 @@ compare.sync_tip:
   fr: "Navigation synchronisée"
   ko: "동기화된 탐색"
   th: "การเรียกดูแบบซิงค์"
+  vi: Duyệt đồng bộ
+  it: Esplorazione sincronizzata
+  pl: Przeglądanie synchroniczne
+  uk: Синхронний перегляд
 compare.compare_tip:
   en: Compare folders
   zh-TW: 比較資料夾
@@ -3897,6 +5345,10 @@ compare.compare_tip:
   fr: "Comparer les dossiers"
   ko: "폴더 비교"
   th: "เปรียบเทียบโฟลเดอร์"
+  vi: So sánh thư mục
+  it: Confronta cartelle
+  pl: Porównaj foldery
+  uk: Порівняти папки
 compare.working:
   en: Comparing…
   zh-TW: 比較中…
@@ -3909,6 +5361,10 @@ compare.working:
   fr: "Comparaison…"
   ko: "비교하는 중…"
   th: "กำลังเปรียบเทียบ…"
+  vi: Đang so sánh…
+  it: Confronto in corso…
+  pl: Porównywanie…
+  uk: Порівняння…
 compare.same:
   en: Same items
   zh-TW: 內容相同
@@ -3921,6 +5377,10 @@ compare.same:
   fr: "Éléments identiques"
   ko: "동일한 항목"
   th: "รายการที่เหมือนกัน"
+  vi: Các mục giống nhau
+  it: Elementi uguali
+  pl: Takie same elementy
+  uk: Однакові елементи
 compare.differ_one:
   en: 1 differs
   zh-TW: "%{count} 項不同"
@@ -3933,6 +5393,10 @@ compare.differ_one:
   fr: "1 diffère"
   ko: "1개가 다름"
   th: "ต่างกัน 1 รายการ"
+  vi: "%{count} mục khác nhau"
+  it: 1 diverso
+  pl: 1 różni się
+  uk: 1 відрізняється
 compare.differ_other:
   en: "%{count} differ"
   zh-TW: "%{count} 項不同"
@@ -3945,6 +5409,10 @@ compare.differ_other:
   fr: "%{count} diffèrent"
   ko: "%{count}개가 다름"
   th: "ต่างกัน %{count} รายการ"
+  vi: "%{count} mục khác nhau"
+  it: "%{count} diversi"
+  pl: "Różnią się: %{count}"
+  uk: "Відмінностей: %{count}"
 compare.select:
   en: Select
   zh-TW: 選取
@@ -3957,6 +5425,10 @@ compare.select:
   fr: "Sélectionner"
   ko: "선택"
   th: "เลือก"
+  vi: Chọn
+  it: Seleziona
+  pl: Wybierz
+  uk: Виділити
 compare.select_tip:
   en: Select the differences in both panes
   zh-TW: 在兩個窗格選取不同的項目
@@ -3969,6 +5441,10 @@ compare.select_tip:
   fr: "Sélectionner les différences dans les deux volets"
   ko: "두 창에서 다른 항목 선택"
   th: "เลือกรายการที่แตกต่างในทั้งสองบานหน้าต่าง"
+  vi: Chọn các mục khác nhau trong cả hai ngăn
+  it: Seleziona le differenze in entrambi i riquadri
+  pl: Zaznacz różnice w obu okienkach
+  uk: Виділити відмінності в обох панелях
 compare.only_here:
   en: Only here
   zh-TW: 僅此側
@@ -3981,6 +5457,10 @@ compare.only_here:
   fr: "Uniquement ici"
   ko: "여기에만 있음"
   th: "มีเฉพาะที่นี่"
+  vi: Chỉ có ở đây
+  it: Solo qui
+  pl: Tylko tutaj
+  uk: Лише тут
 compare.newer:
   en: Newer
   zh-TW: 較新
@@ -3993,6 +5473,10 @@ compare.newer:
   fr: "Plus récent"
   ko: "더 최신"
   th: "ใหม่กว่า"
+  vi: Mới hơn
+  it: Più recente
+  pl: Nowsze
+  uk: Новіші
 compare.older:
   en: Older
   zh-TW: 較舊
@@ -4005,6 +5489,10 @@ compare.older:
   fr: "Plus ancien"
   ko: "더 오래됨"
   th: "เก่ากว่า"
+  vi: Cũ hơn
+  it: Meno recente
+  pl: Starsze
+  uk: Старіші
 compare.differs:
   en: Differs
   zh-TW: 不同
@@ -4017,6 +5505,10 @@ compare.differs:
   fr: "Différent"
   ko: "다름"
   th: "แตกต่าง"
+  vi: Khác nhau
+  it: Diverso
+  pl: Różni się
+  uk: Відрізняється
 # ─── PDF preview
 preview.pdf_unreadable:
   en: "This PDF can't be previewed (it may be protected or damaged)"
@@ -4030,6 +5522,26 @@ preview.pdf_unreadable:
   fr: "Impossible d'afficher l'aperçu de ce PDF (il est peut-être protégé ou endommagé)"
   ko: "이 PDF는 미리 볼 수 없습니다(보호되어 있거나 손상되었을 수 있습니다)"
   th: "ไม่สามารถแสดงตัวอย่าง PDF นี้ได้ (อาจถูกป้องกันหรือเสียหาย)"
+  vi: Không thể xem trước PDF này (có thể đã được bảo vệ hoặc bị hỏng)
+  it: Impossibile visualizzare l’anteprima di questo PDF (potrebbe essere protetto o danneggiato)
+  pl: Nie można wyświetlić podglądu tego pliku PDF (może być chroniony lub uszkodzony)
+  uk: Цей PDF не можна переглянути (він може бути захищений або пошкоджений)
+preview.pdf_missing:
+  en: "This PC's Windows has no PDF preview component"
+  zh-TW: "這台電腦的 Windows 沒有 PDF 預覽元件"
+  zh-CN: "这台电脑的 Windows 没有 PDF 预览组件"
+  de: "Windows auf diesem PC hat keine Komponente für die PDF-Vorschau"
+  es: "Windows en este equipo no tiene el componente de vista previa de PDF"
+  pt-BR: "O Windows deste computador não tem o componente de visualização de PDF"
+  ja: "この PC の Windows には PDF プレビューのコンポーネントがありません"
+  ru: "В Windows на этом компьютере нет компонента просмотра PDF"
+  fr: "Windows sur ce PC n'a pas le composant d'aperçu des PDF"
+  ko: "이 PC의 Windows에는 PDF 미리 보기 구성 요소가 없습니다"
+  th: "Windows ของพีซีเครื่องนี้ไม่มีส่วนประกอบสำหรับแสดงตัวอย่าง PDF"
+  vi: Windows trên PC này không có thành phần xem trước PDF
+  it: Windows su questo PC non ha il componente per l’anteprima dei PDF
+  pl: System Windows na tym komputerze nie ma składnika podglądu plików PDF
+  uk: У Windows на цьому ПК немає компонента попереднього перегляду PDF
 preview.pages:
   en: Pages
   zh-TW: 頁數
@@ -4042,6 +5554,10 @@ preview.pages:
   fr: "Pages"
   ko: "페이지"
   th: "หน้า"
+  vi: Số trang
+  it: Pagine
+  pl: Strony
+  uk: Сторінки
 preview.gzip_name:
   en: Contains
   zh-TW: 內含檔案
@@ -4054,6 +5570,10 @@ preview.gzip_name:
   fr: "Contient"
   ko: "포함"
   th: "ประกอบด้วย"
+  vi: Chứa
+  it: Contiene
+  pl: Zawiera
+  uk: Вміст
 preview.gzip_size:
   en: Original size
   zh-TW: 原始大小
@@ -4066,6 +5586,10 @@ preview.gzip_size:
   fr: "Taille d'origine"
   ko: "원본 크기"
   th: "ขนาดเดิม"
+  vi: Kích cỡ gốc
+  it: Dimensione originale
+  pl: Oryginalny rozmiar
+  uk: Початковий розмір
 preview.page_of:
   en: "Page %{page} of %{pages}"
   zh-TW: "第 %{page} 頁，共 %{pages} 頁"
@@ -4078,6 +5602,10 @@ preview.page_of:
   fr: "Page %{page} sur %{pages}"
   ko: "페이지 %{page}/%{pages}"
   th: "หน้า %{page} จาก %{pages}"
+  vi: Trang %{page} trong %{pages}
+  it: Pagina %{page} di %{pages}
+  pl: Strona %{page} z %{pages}
+  uk: Сторінка %{page} із %{pages}
 preview.prev_page:
   en: Previous page
   zh-TW: 上一頁
@@ -4090,6 +5618,10 @@ preview.prev_page:
   fr: "Page précédente"
   ko: "이전 페이지"
   th: "หน้าก่อนหน้า"
+  vi: Trang trước
+  it: Pagina precedente
+  pl: Poprzednia strona
+  uk: Попередня сторінка
 preview.next_page:
   en: Next page
   zh-TW: 下一頁
@@ -4102,6 +5634,10 @@ preview.next_page:
   fr: "Page suivante"
   ko: "다음 페이지"
   th: "หน้าถัดไป"
+  vi: Trang sau
+  it: Pagina successiva
+  pl: Następna strona
+  uk: Наступна сторінка
 # ─── Office preview (.docx, .xlsx, .pptx)
 preview.office_unreadable:
   en: "Can't preview this file"
@@ -4115,6 +5651,10 @@ preview.office_unreadable:
   fr: "Impossible d'afficher l'aperçu de ce fichier"
   ko: "이 파일은 미리 볼 수 없습니다"
   th: "ไม่สามารถแสดงตัวอย่างไฟล์นี้ได้"
+  vi: Không thể xem trước tệp này
+  it: Impossibile visualizzare l’anteprima di questo file
+  pl: Nie można wyświetlić podglądu tego pliku
+  uk: Не вдається переглянути цей файл
 preview.office_protected:
   en: This file is password-protected
   zh-TW: 這個檔案受密碼保護
@@ -4127,6 +5667,10 @@ preview.office_protected:
   fr: "Ce fichier est protégé par mot de passe"
   ko: "이 파일은 암호로 보호되어 있습니다"
   th: "ไฟล์นี้มีการป้องกันด้วยรหัสผ่าน"
+  vi: Tệp này được bảo vệ bằng mật khẩu
+  it: Questo file è protetto da password
+  pl: Ten plik jest chroniony hasłem
+  uk: Цей файл захищено паролем
 preview.office_too_large:
   en: Too large to preview
   zh-TW: 檔案太大，無法預覽
@@ -4139,6 +5683,10 @@ preview.office_too_large:
   fr: "Trop volumineux pour l'aperçu"
   ko: "너무 커서 미리 볼 수 없습니다"
   th: "ใหญ่เกินกว่าจะแสดงตัวอย่าง"
+  vi: Quá lớn để xem trước
+  it: Troppo grande per l’anteprima
+  pl: Za duży, aby wyświetlić podgląd
+  uk: Завеликий для перегляду
 preview.office_truncated:
   en: Preview truncated
   zh-TW: 預覽內容已截斷
@@ -4151,6 +5699,10 @@ preview.office_truncated:
   fr: "Aperçu tronqué"
   ko: "미리 보기가 중간까지만 표시됩니다"
   th: "แสดงตัวอย่างเพียงบางส่วน"
+  vi: Bản xem trước đã bị cắt bớt
+  it: Anteprima troncata
+  pl: Podgląd został obcięty
+  uk: Попередній перегляд обрізано
 preview.office_image:
   en: Image
   zh-TW: 圖片
@@ -4163,6 +5715,10 @@ preview.office_image:
   fr: "Image"
   ko: "이미지"
   th: "รูปภาพ"
+  vi: Hình ảnh
+  it: Immagine
+  pl: Obraz
+  uk: Зображення
 preview.sheet_partial:
   en: "Showing the first %{rows} rows and %{cols} columns"
   zh-TW: "只顯示前 %{rows} 列、%{cols} 欄"
@@ -4175,6 +5731,10 @@ preview.sheet_partial:
   fr: "Affichage des %{rows} premières lignes et des %{cols} premières colonnes"
   ko: "처음 %{rows}개 행과 %{cols}개 열을 표시합니다"
   th: "แสดง %{rows} แถวแรกและ %{cols} คอลัมน์แรก"
+  vi: Chỉ hiển thị %{rows} hàng đầu và %{cols} cột đầu
+  it: Mostrate le prime %{rows} righe e %{cols} colonne
+  pl: "Pokazano pierwsze wiersze: %{rows} i kolumny: %{cols}"
+  uk: Показано лише перші рядки (%{rows}) і стовпці (%{cols})
 preview.sheet_more_rows:
   en: "Showing the first %{rows} rows"
   zh-TW: "只顯示前 %{rows} 列"
@@ -4187,6 +5747,10 @@ preview.sheet_more_rows:
   fr: "Affichage des %{rows} premières lignes"
   ko: "처음 %{rows}개 행을 표시합니다"
   th: "แสดง %{rows} แถวแรก"
+  vi: Chỉ hiển thị %{rows} hàng đầu
+  it: Mostrate le prime %{rows} righe
+  pl: "Pokazano pierwsze wiersze: %{rows}"
+  uk: "Показано лише перші рядки: %{rows}"
 preview.sheet_more_cols:
   en: "Showing the first %{cols} columns"
   zh-TW: "只顯示前 %{cols} 欄"
@@ -4199,6 +5763,10 @@ preview.sheet_more_cols:
   fr: "Affichage des %{cols} premières colonnes"
   ko: "처음 %{cols}개 열을 표시합니다"
   th: "แสดง %{cols} คอลัมน์แรก"
+  vi: Chỉ hiển thị %{cols} cột đầu
+  it: Mostrate le prime %{cols} colonne
+  pl: "Pokazano pierwsze kolumny: %{cols}"
+  uk: "Показано лише перші стовпці: %{cols}"
 preview.sheet_empty:
   en: This sheet is empty
   zh-TW: 這個工作表是空的
@@ -4211,6 +5779,10 @@ preview.sheet_empty:
   fr: "Cette feuille est vide"
   ko: "이 시트는 비어 있습니다"
   th: "ชีตนี้ว่างเปล่า"
+  vi: Trang tính này trống
+  it: Questo foglio è vuoto
+  pl: Ten arkusz jest pusty
+  uk: Цей аркуш порожній
 preview.sheets:
   en: Sheets
   zh-TW: 工作表
@@ -4223,6 +5795,10 @@ preview.sheets:
   fr: "Feuilles"
   ko: "시트"
   th: "ชีต"
+  vi: Trang tính
+  it: Fogli
+  pl: Arkusze
+  uk: Аркуші
 preview.slides:
   en: Slides
   zh-TW: 投影片
@@ -4235,6 +5811,10 @@ preview.slides:
   fr: "Diapositives"
   ko: "슬라이드"
   th: "สไลด์"
+  vi: Trang chiếu
+  it: Diapositive
+  pl: Slajdy
+  uk: Слайди
 preview.slide_of:
   en: "Slide %{page} of %{pages}"
   zh-TW: "第 %{page} 張投影片，共 %{pages} 張"
@@ -4247,6 +5827,10 @@ preview.slide_of:
   fr: "Diapositive %{page} sur %{pages}"
   ko: "슬라이드 %{page}/%{pages}"
   th: "สไลด์ %{page} จาก %{pages}"
+  vi: Trang chiếu %{page} trong %{pages}
+  it: Diapositiva %{page} di %{pages}
+  pl: Slajd %{page} z %{pages}
+  uk: Слайд %{page} із %{pages}
 preview.prev_slide:
   en: Previous slide
   zh-TW: 上一張投影片
@@ -4259,6 +5843,10 @@ preview.prev_slide:
   fr: "Diapositive précédente"
   ko: "이전 슬라이드"
   th: "สไลด์ก่อนหน้า"
+  vi: Trang chiếu trước
+  it: Diapositiva precedente
+  pl: Poprzedni slajd
+  uk: Попередній слайд
 preview.next_slide:
   en: Next slide
   zh-TW: 下一張投影片
@@ -4271,6 +5859,10 @@ preview.next_slide:
   fr: "Diapositive suivante"
   ko: "다음 슬라이드"
   th: "สไลด์ถัดไป"
+  vi: Trang chiếu sau
+  it: Diapositiva successiva
+  pl: Następny slajd
+  uk: Наступний слайд
 preview.slide_n:
   en: "Slide %{n}"
   zh-TW: "第 %{n} 張投影片"
@@ -4283,6 +5875,10 @@ preview.slide_n:
   fr: "Diapositive %{n}"
   ko: "슬라이드 %{n}"
   th: "สไลด์ %{n}"
+  vi: Trang chiếu %{n}
+  it: Diapositiva %{n}
+  pl: Slajd %{n}
+  uk: Слайд %{n}
 preview.slide_no_text:
   en: No text on this slide
   zh-TW: 這張投影片沒有文字
@@ -4295,6 +5891,10 @@ preview.slide_no_text:
   fr: "Aucun texte sur cette diapositive"
   ko: "이 슬라이드에는 텍스트가 없습니다"
   th: "สไลด์นี้ไม่มีข้อความ"
+  vi: Không có văn bản trên trang chiếu này
+  it: Nessun testo in questa diapositiva
+  pl: Na tym slajdzie nie ma tekstu
+  uk: На цьому слайді немає тексту
 preview.ql_key_move:
   en: Previous / next
   zh-TW: 上一個／下一個
@@ -4307,6 +5907,10 @@ preview.ql_key_move:
   fr: "Précédent / suivant"
   ko: "이전 / 다음"
   th: "ก่อนหน้า / ถัดไป"
+  vi: Trước / sau
+  it: Precedente / successivo
+  pl: Poprzedni / następny
+  uk: Попередній / наступний
 preview.ql_key_pages:
   en: Pages
   zh-TW: 翻頁
@@ -4319,6 +5923,10 @@ preview.ql_key_pages:
   fr: "Pages"
   ko: "페이지"
   th: "หน้า"
+  vi: Trang
+  it: Pagine
+  pl: Strony
+  uk: Сторінки
 preview.ql_key_play:
   en: Play / pause
   zh-TW: 播放／暫停
@@ -4331,6 +5939,10 @@ preview.ql_key_play:
   fr: "Lecture / pause"
   ko: "재생 / 일시 중지"
   th: "เล่น / หยุดชั่วคราว"
+  vi: Phát / tạm dừng
+  it: Riproduci / pausa
+  pl: Odtwórz / wstrzymaj
+  uk: Відтворити / призупинити
 preview.ql_key_seek:
   en: Back / forward 5 s
   zh-TW: 倒轉／快轉 5 秒
@@ -4343,6 +5955,10 @@ preview.ql_key_seek:
   fr: "Reculer / avancer de 5 s"
   ko: "5초 뒤로 / 앞으로"
   th: "ย้อนกลับ / ไปข้างหน้า 5 วินาที"
+  vi: Lùi / tiến 5 giây
+  it: Indietro / avanti di 5 s
+  pl: Wstecz / naprzód o 5 s
+  uk: Назад / вперед на 5 с
 preview.ql_key_fullscreen:
   en: Full screen
   zh-TW: 全螢幕
@@ -4355,6 +5971,10 @@ preview.ql_key_fullscreen:
   fr: "Plein écran"
   ko: "전체 화면"
   th: "เต็มหน้าจอ"
+  vi: Toàn màn hình
+  it: Schermo intero
+  pl: Pełny ekran
+  uk: На весь екран
 preview.video_fullscreen:
   en: Full screen
   zh-TW: 全螢幕
@@ -4367,6 +5987,10 @@ preview.video_fullscreen:
   fr: "Plein écran"
   ko: "전체 화면"
   th: "เต็มหน้าจอ"
+  vi: Toàn màn hình
+  it: Schermo intero
+  pl: Pełny ekran
+  uk: На весь екран
 preview.video_exit_fullscreen:
   en: Exit full screen
   zh-TW: 結束全螢幕
@@ -4379,6 +6003,10 @@ preview.video_exit_fullscreen:
   fr: "Quitter le plein écran"
   ko: "전체 화면 종료"
   th: "ออกจากโหมดเต็มหน้าจอ"
+  vi: Thoát toàn màn hình
+  it: Esci da schermo intero
+  pl: Zakończ pełny ekran
+  uk: Вийти з повноекранного режиму
 preview.video_play:
   en: Play
   zh-TW: 播放
@@ -4391,6 +6019,10 @@ preview.video_play:
   fr: "Lire"
   ko: "재생"
   th: "เล่น"
+  vi: Phát
+  it: Riproduci
+  pl: Odtwórz
+  uk: Відтворити
 preview.video_pause:
   en: Pause
   zh-TW: 暫停
@@ -4403,6 +6035,10 @@ preview.video_pause:
   fr: "Pause"
   ko: "일시 중지"
   th: "หยุดชั่วคราว"
+  vi: Tạm dừng
+  it: Pausa
+  pl: Wstrzymaj
+  uk: Pause
 preview.video_mute:
   en: Mute
   zh-TW: 靜音
@@ -4415,6 +6051,10 @@ preview.video_mute:
   fr: "Muet"
   ko: "음소거"
   th: "ปิดเสียง"
+  vi: Tắt tiếng
+  it: Muto
+  pl: Wycisz
+  uk: Вимкнути звук
 preview.video_unmute:
   en: Unmute
   zh-TW: 取消靜音
@@ -4427,6 +6067,10 @@ preview.video_unmute:
   fr: "Réactiver le son"
   ko: "음소거 해제"
   th: "เปิดเสียง"
+  vi: Bật tiếng
+  it: Riattiva audio
+  pl: Włącz dźwięk
+  uk: Увімкнути звук
 preview.video_cant_play:
   en: This video can't be played here.
   zh-TW: 這部影片無法在這裡播放。
@@ -4439,6 +6083,10 @@ preview.video_cant_play:
   fr: "Cette vidéo ne peut pas être lue ici."
   ko: "이 동영상은 여기에서 재생할 수 없습니다."
   th: "ไม่สามารถเล่นวิดีโอนี้ที่นี่ได้"
+  vi: Không thể phát video này tại đây.
+  it: Impossibile riprodurre questo video qui.
+  pl: Nie można tutaj odtworzyć tego wideo.
+  uk: Це відео не можна відтворити тут.
 preview.no_preview:
   en: No preview available
   zh-TW: 無法預覽
@@ -4451,6 +6099,10 @@ preview.no_preview:
   fr: "Aucun aperçu disponible"
   ko: "미리 보기를 사용할 수 없습니다"
   th: "ไม่มีตัวอย่าง"
+  vi: Không có bản xem trước
+  it: Anteprima non disponibile
+  pl: Podgląd niedostępny
+  uk: Попередній перегляд недоступний
 preview.position:
   en: "%{index} of %{total}"
   zh-TW: "%{index} / %{total}"
@@ -4463,6 +6115,10 @@ preview.position:
   fr: "%{index} sur %{total}"
   ko: "%{index}/%{total}"
   th: "%{index} จาก %{total}"
+  vi: "%{index} trong %{total}"
+  it: "%{index} di %{total}"
+  pl: "%{index} z %{total}"
+  uk: "%{index} із %{total}"
 preview.prev_item:
   en: Previous item
   zh-TW: 上一個項目
@@ -4475,6 +6131,10 @@ preview.prev_item:
   fr: "Élément précédent"
   ko: "이전 항목"
   th: "รายการก่อนหน้า"
+  vi: Mục trước
+  it: Elemento precedente
+  pl: Poprzedni element
+  uk: Попередній елемент
 preview.next_item:
   en: Next item
   zh-TW: 下一個項目
@@ -4487,6 +6147,10 @@ preview.next_item:
   fr: "Élément suivant"
   ko: "다음 항목"
   th: "รายการถัดไป"
+  vi: Mục sau
+  it: Elemento successivo
+  pl: Następny element
+  uk: Наступний елемент
 preview.zoom_fit:
   en: Fit
   zh-TW: 符合視窗
@@ -4499,6 +6163,10 @@ preview.zoom_fit:
   fr: "Ajuster"
   ko: "맞춤"
   th: "พอดี"
+  vi: Vừa khung
+  it: Adatta
+  pl: Dopasuj
+  uk: Вмістити
 preview.zoom_tip:
   en: Switch between fit and actual size (the wheel zooms too)
   zh-TW: 在符合視窗與實際大小間切換（也可用滾輪縮放）
@@ -4511,6 +6179,10 @@ preview.zoom_tip:
   fr: "Basculer entre ajusté et taille réelle (la molette zoome aussi)"
   ko: "화면 맞춤과 실제 크기 전환(휠로도 확대/축소할 수 있습니다)"
   th: "สลับระหว่างพอดีกับขนาดจริง (ล้อเมาส์ก็ซูมได้)"
+  vi: Chuyển giữa vừa khung và kích cỡ thực (con lăn chuột cũng phóng to thu nhỏ được)
+  it: Passa da adatta alla finestra a dimensioni reali (anche la rotellina esegue lo zoom)
+  pl: Przełącz między dopasowaniem a rzeczywistym rozmiarem (kółko myszy również powiększa)
+  uk: Перемикання між вписуванням у вікно та фактичним розміром (масштабувати можна й коліщатком)
 preview.doc_zoom_tip:
   en: Back to 100% (Ctrl+wheel or Ctrl+= and Ctrl+- zoom)
   zh-TW: 回到 100%（以 Ctrl+滾輪或 Ctrl+= 與 Ctrl+- 縮放）
@@ -4523,6 +6195,10 @@ preview.doc_zoom_tip:
   fr: "Retour à 100 % (Ctrl+molette ou Ctrl+= et Ctrl+- pour zoomer)"
   ko: "100%로 되돌리기(Ctrl+휠 또는 Ctrl+=, Ctrl+-로 확대/축소)"
   th: "กลับไปที่ 100% (Ctrl+ล้อเมาส์ หรือ Ctrl+= และ Ctrl+- เพื่อซูม)"
+  vi: Quay về 100% (Ctrl+con lăn hoặc Ctrl+= và Ctrl+- để phóng to thu nhỏ)
+  it: Torna al 100% (Ctrl+rotellina o Ctrl+= e Ctrl+- per lo zoom)
+  pl: Wróć do 100% (Ctrl+kółko lub Ctrl+= i Ctrl+- powiększają)
+  uk: "Повернути 100% (масштабування: Ctrl+коліщатко або Ctrl+= і Ctrl+-)"
 preview.pages_n_one:
   en: "1 page"
   zh-TW: "%{count} 頁"
@@ -4535,6 +6211,10 @@ preview.pages_n_one:
   fr: "1 page"
   ko: "1페이지"
   th: "1 หน้า"
+  vi: "%{count} trang"
+  it: 1 pagina
+  pl: 1 strona
+  uk: 1 сторінка
 preview.pages_n_other:
   en: "%{count} pages"
   zh-TW: "%{count} 頁"
@@ -4547,6 +6227,10 @@ preview.pages_n_other:
   fr: "%{count} pages"
   ko: "%{count}페이지"
   th: "%{count} หน้า"
+  vi: "%{count} trang"
+  it: "%{count} pagine"
+  pl: "Strony: %{count}"
+  uk: "Сторінки: %{count}"
 preview.slides_n_one:
   en: "1 slide"
   zh-TW: "%{count} 張投影片"
@@ -4559,6 +6243,10 @@ preview.slides_n_one:
   fr: "1 diapositive"
   ko: "슬라이드 1개"
   th: "1 สไลด์"
+  vi: "%{count} trang chiếu"
+  it: 1 diapositiva
+  pl: 1 slajd
+  uk: 1 слайд
 preview.slides_n_other:
   en: "%{count} slides"
   zh-TW: "%{count} 張投影片"
@@ -4571,6 +6259,10 @@ preview.slides_n_other:
   fr: "%{count} diapositives"
   ko: "슬라이드 %{count}개"
   th: "%{count} สไลด์"
+  vi: "%{count} trang chiếu"
+  it: "%{count} diapositive"
+  pl: "Slajdy: %{count}"
+  uk: "Слайди: %{count}"
 preview.sheets_n_one:
   en: "1 sheet"
   zh-TW: "%{count} 個工作表"
@@ -4583,6 +6275,10 @@ preview.sheets_n_one:
   fr: "1 feuille"
   ko: "시트 1개"
   th: "1 ชีต"
+  vi: "%{count} trang tính"
+  it: 1 foglio
+  pl: 1 arkusz
+  uk: 1 аркуш
 preview.sheets_n_other:
   en: "%{count} sheets"
   zh-TW: "%{count} 個工作表"
@@ -4595,6 +6291,10 @@ preview.sheets_n_other:
   fr: "%{count} feuilles"
   ko: "시트 %{count}개"
   th: "%{count} ชีต"
+  vi: "%{count} trang tính"
+  it: "%{count} fogli"
+  pl: "Arkusze: %{count}"
+  uk: "Аркуші: %{count}"
 tabs.drop_new_window:
   en: Release to open in a new window
   zh-TW: 放開以在新視窗開啟
@@ -4607,6 +6307,10 @@ tabs.drop_new_window:
   fr: "Relâcher pour ouvrir dans une nouvelle fenêtre"
   ko: "놓으면 새 창에서 열립니다"
   th: "ปล่อยเพื่อเปิดในหน้าต่างใหม่"
+  vi: Thả để mở trong cửa sổ mới
+  it: Rilascia per aprire in una nuova finestra
+  pl: Zwolnij, aby otworzyć w nowym oknie
+  uk: Відпустіть, щоб відкрити в новому вікні
 tabs.drop_into_window:
   en: Release to move to this window
   zh-TW: 放開以移到這個視窗
@@ -4619,6 +6323,10 @@ tabs.drop_into_window:
   fr: "Relâcher pour déplacer vers cette fenêtre"
   ko: "놓으면 이 창으로 이동합니다"
   th: "ปล่อยเพื่อย้ายมายังหน้าต่างนี้"
+  vi: Thả để chuyển vào cửa sổ này
+  it: Rilascia per spostare in questa finestra
+  pl: Zwolnij, aby przenieść do tego okna
+  uk: Відпустіть, щоб перемістити в це вікно
 tabs.all:
   en: All tabs
   zh-TW: 所有分頁
@@ -4631,3 +6339,7 @@ tabs.all:
   fr: "Tous les onglets"
   ko: "모든 탭"
   th: "แท็บทั้งหมด"
+  vi: Tất cả thẻ
+  it: Tutte le schede
+  pl: Wszystkie karty
+  uk: Усі вкладки

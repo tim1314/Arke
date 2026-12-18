@@ -1090,6 +1090,80 @@ fn drawn_in(
     popup_cx.debug_bounds(selector)
 }
 
+/// The five icon buttons of a folder have room for their labels in every language: at the menu's
+/// edges as much as the other rows have, and some between them. The menu is as wide as that takes,
+/// within its widest; a file's four share it evenly.
+#[gpui::test]
+fn icon_buttons_have_room_for_their_labels(cx: &mut TestAppContext) {
+    use crate::theme;
+    const BUTTONS: [(&str, &str); 5] = [
+        ("menu-action-NewFolderIn", "menu.new_folder"),
+        ("menu-action-Cut", "menu.cut"),
+        ("menu-action-Copy", "menu.copy"),
+        ("menu-action-Rename", "menu.rename"),
+        ("menu-action-Delete", "menu.delete"),
+    ];
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![dir("docs"), file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    for locale in arke_lang::codes() {
+        rust_i18n::set_locale(locale);
+        right_click(&view, cx, Some(0));
+        let (popup, _) = level_popup(&view, cx, 0).expect("the menu has a window");
+        let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
+        let panel = drawn_in(&mut popup_cx, "context-menu-0").expect("the menu drawn");
+        assert!(
+            panel.size.width <= theme::scaled_px(420.) + px(0.5),
+            "{locale}: {panel:?}"
+        );
+        for (ix, (selector, key)) in BUTTONS.into_iter().enumerate() {
+            let button = drawn_in(&mut popup_cx, selector).expect("the button drawn");
+            let label = t!(key).into_owned();
+            let run = gpui::TextRun {
+                len: label.len(),
+                font: theme::ui_font_at(gpui::FontWeight::NORMAL),
+                color: gpui::Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let text = popup_cx.update(|window, _| {
+                let text_system = window.text_system();
+                let line = text_system.shape_line(label.into(), theme::fs_12(), &[run], None);
+                line.width
+            });
+            // The label is centered: half of what it leaves is at each side.
+            let room = (button.size.width - text) / 2.;
+            let edge = match ix {
+                0 => Some(button.left() - panel.left() + room),
+                4 => Some(panel.right() - button.right() + room),
+                _ => None,
+            };
+            let least = if edge.is_some() { 12. } else { 4. };
+            assert!(
+                edge.unwrap_or(room) >= theme::scaled_px(least) - px(1.),
+                "{locale}: {key} has {room:?} beside it, {edge:?} to the edge"
+            );
+        }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+
+    rust_i18n::set_locale("zh-TW");
+    right_click(&view, cx, Some(1));
+    let (popup, _) = level_popup(&view, cx, 0).expect("the menu has a window");
+    let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
+    let widths: Vec<gpui::Pixels> = BUTTONS[1..]
+        .iter()
+        .map(|(selector, _)| drawn_in(&mut popup_cx, selector).expect("drawn").size.width)
+        .collect();
+    assert!(
+        widths.iter().all(|w| (*w - widths[0]).abs() < px(0.5)),
+        "{widths:?}"
+    );
+}
+
 /// In Chinese the icon buttons' text is the label alone, never "剪下(T)", which crowds them. The
 /// key shows beside the top of the icon once the underlines do, with a gap, without moving the
 /// button, and works whether it is shown or not (#422).

@@ -20,6 +20,17 @@ fn services(fs: &Arc<FakeFs>) -> Services {
     }
 }
 
+/// A window whose size changes as it is shown is laid out for the size it has then (#1756): one
+/// that came back behind another had its contents too small until it was clicked.
+#[gpui::test]
+fn a_window_fills_the_size_it_is_shown_with(cx: &mut TestAppContext) {
+    let shown = gpui::size(gpui::px(900.), gpui::px(700.));
+    cx.resize_next_window_when_shown(shown);
+    let (_ws, cx) = setup_workspace(cx, fake_fs(), r"C:\a");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, _| window.viewport_size()), shown);
+}
+
 fn fake_fs() -> Arc<FakeFs> {
     let fs = FakeFs::new();
     for dir in [r"C:\a", r"C:\b", r"C:\c", r"C:\d"] {
@@ -171,6 +182,7 @@ fn saved_window(paths: &[&str], place: Option<WindowPlace>) -> SessionWindow {
             other: serde_json::Map::new(),
         },
         place,
+        taskbar: None,
     }
 }
 
@@ -932,6 +944,43 @@ fn the_front_window_stays_in_front_when_windows_behind_activate(cx: &mut TestApp
     assert_eq!(saved_firsts(cx), [p(r"C:\a"), p(r"C:\b"), p(r"C:\c")]);
 }
 
+/// The last session's windows open in the order they had in the taskbar, the one used last ends up
+/// in front, and both orders are saved again as they were, so the next start is the same (#1730).
+/// They used to open by last use, which turned the taskbar around at every restart.
+#[gpui::test]
+fn restored_windows_keep_their_order_in_the_taskbar(cx: &mut TestAppContext) {
+    let fs = fake_fs();
+    no_window_yet(cx);
+    let at = |taskbar: u32, path: &str| SessionWindow {
+        taskbar: Some(taskbar),
+        ..saved_window(&[path], None)
+    };
+    settings(cx, |s| {
+        s.start_location = StartLocation::LastSession;
+        // Used last first: c, a, b. In the taskbar: a, b, c.
+        s.session_windows = vec![at(2, r"C:\c"), at(0, r"C:\a"), at(1, r"C:\b")];
+    });
+    let services = services(&fs);
+    cx.update(|cx| crate::app_windows::open_explorer(cx, &services, None, None, Instant::now()));
+    settle(cx);
+    let opened: Vec<Vec<Option<PathBuf>>> =
+        workspaces(cx).into_iter().map(|w| tabs_of(w, cx)).collect();
+    assert_eq!(
+        opened,
+        [
+            vec![Some(p(r"C:\a"))],
+            vec![Some(p(r"C:\b"))],
+            vec![Some(p(r"C:\c"))],
+        ],
+        "opened in the taskbar's order"
+    );
+    let front = window_on(cx, r"C:\c");
+    assert_eq!(last_active(cx), Some(front.into()), "the one used last");
+    assert_eq!(saved_firsts(cx), [p(r"C:\c"), p(r"C:\a"), p(r"C:\b")]);
+    let taskbar: Vec<Option<u32>> = saved_windows(cx).iter().map(|w| w.taskbar).collect();
+    assert_eq!(taskbar, [Some(2), Some(0), Some(1)]);
+}
+
 /// A second `arke.exe` waits for its answer for 2 s, then opens a window of its own: the request
 /// that restores the session is answered once the front window is up, the others open after, and
 /// at most 20 come back.
@@ -1107,6 +1156,7 @@ fn saved_window_with_pins(paths: &[&str], pinned: &[&str]) -> SessionWindow {
             other: serde_json::Map::new(),
         },
         place: None,
+        taskbar: None,
     }
 }
 
@@ -1246,17 +1296,18 @@ fn a_pinned_tab_is_saved_when_last_tabs_is_off(cx: &mut TestAppContext) {
     );
 }
 
-/// The emailed log (#913's kind): `.7z` files set to open with Arke. Arke started with one shows it
-/// selected in its folder and says why it doesn't open it, instead of handing it back to Windows,
-/// which started Arke with it again every 130 ms, a window each time. A file of another type still
-/// opens with its program.
+/// The emailed log (#913's kind): files set to open with Arke, which has nothing to open them with.
+/// Arke started with one shows it selected in its folder and says why it doesn't open it, instead
+/// of handing it back to Windows, which started Arke with it again every 130 ms, a window each
+/// time. A file of another type still opens with its program. The `.7z` of that log is an archive
+/// Arke goes into by now (`archives::an_archive_opens_as_its_type_does`).
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_file_that_opens_with_arke_is_shown_not_handed_back(cx: &mut TestAppContext) {
     let fs = fake_fs();
-    fs.insert_dir(r"C:\dl", vec![file("w.7z", 1), file("n.txt", 1)]);
+    fs.insert_dir(r"C:\dl", vec![file("w.cab", 1), file("n.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
-    shell.arke_types.lock().push("7z".to_owned());
+    shell.arke_types.lock().push("cab".to_owned());
     let (ws, vcx) = setup_workspace(cx, Arc::clone(&fs), r"C:\a");
     let first = ws.update(vcx, |ws, _| ws.active_view().clone());
     wait_until(vcx, &first, "a", loaded(r"C:\a"));
@@ -1273,12 +1324,12 @@ fn a_file_that_opens_with_arke_is_shown_not_handed_back(cx: &mut TestAppContext)
     };
 
     let before = window_ids(cx);
-    let window = opened_window(cx, &before, |cx| open(cx, r"C:\dl\w.7z"));
+    let window = opened_window(cx, &before, |cx| open(cx, r"C:\dl\w.cab"));
     let view = loaded_view(cx, window, r"C:\dl");
     until(cx, "the file selected, with a note", |cx| {
         cx.update(|cx| {
             let v = view.read(cx);
-            selected_names(v) == ["w.7z"] && v.error.is_some()
+            selected_names(v) == ["w.cab"] && v.error.is_some()
         })
     });
     assert!(shell.opened.lock().is_empty(), "not handed back to Windows");

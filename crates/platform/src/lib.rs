@@ -71,6 +71,9 @@ pub enum DriveEvent {
     /// A drive letter came or went (a USB drive plugged in or pulled out): the sidebar's drive
     /// list is read again (#330).
     Changed,
+    /// A drive is being dismounted. Its letter may go with it a moment later, and no other notice
+    /// need come (an image another program ejects): the drives are looked at again (#1782).
+    Dismounted,
     /// A phone or other portable device came or went: the phone list is read again (#292).
     Phones,
     /// A folder was renamed (File Explorer, another program): tabs showing it or something

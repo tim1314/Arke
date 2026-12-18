@@ -134,6 +134,176 @@ fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
     assert!(!view.update(cx, |v, _| v.quick_look.open));
 }
 
+/// The key repeating while it is held down (what the keyboard sends after its delay).
+fn repeat_of(cx: &mut VisualTestContext, key: &'static str) {
+    cx.simulate_event(gpui::KeyDownEvent {
+        // With the character the keyboard sends along, as Windows' key messages do.
+        keystroke: gpui::Keystroke::parse(key).unwrap().with_simulated_ime(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    cx.run_until_parked();
+}
+
+/// A folder (empty) and files to hold keys over.
+fn held_keys_folder() -> Arc<FakeFs> {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\q",
+        vec![
+            dir("sub"),
+            file("a.txt", 1),
+            file("b.txt", 1),
+            file("c.txt", 1),
+        ],
+    );
+    fs.insert_dir(r"C:\q\sub", Vec::new());
+    for name in ["a", "b", "c"] {
+        fs.set_content(
+            Path::new(r"C:\q").join(format!("{name}.txt")),
+            b"x".to_vec(),
+        );
+    }
+    fs
+}
+
+/// Holds `key` down over what is selected: the press, then three repeats, and the next press and
+/// its repeats (#1801). Only a press opens or closes Quick Look.
+fn hold_to_toggle(cx: &mut VisualTestContext, view: &Entity<Explorer>, key: &'static str) {
+    let open = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.quick_look.open);
+    assert!(!open(cx));
+    cx.simulate_keystrokes(key);
+    assert!(open(cx), "{key}: the press opens it");
+    for _ in 0..3 {
+        repeat_of(cx, key);
+    }
+    assert!(open(cx), "{key}: the repeats don't close it");
+    cx.simulate_keystrokes(key);
+    assert!(!open(cx), "{key}: the next press closes it at once");
+    for _ in 0..3 {
+        repeat_of(cx, key);
+    }
+    assert!(!open(cx), "{key}: the repeats don't open it again");
+}
+
+/// Space held down repeats: only the press itself opens or closes Quick Look, not the repeats
+/// after it, over a folder and a file, with the preview pane on or off (#1801). The keyboard
+/// reports a repeat as `is_held` (`gpui-pre-windows` `handle_keydown_msg`, bit 30 of the key
+/// message's `lParam`), and the window tells it to the handler of the command.
+#[gpui::test]
+fn a_held_space_toggles_quick_look_once(cx: &mut TestAppContext) {
+    let (view, cx) = setup(
+        cx,
+        held_keys_folder(),
+        Arc::new(FakeShell::default()),
+        r"C:\q",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    for pane in [false, true] {
+        view.update(cx, |v, cx| {
+            v.display.preview_pane = pane;
+            cx.notify();
+        });
+        for row in [0, 1] {
+            view.update(cx, |v, cx| v.select_index(row, cx));
+            hold_to_toggle(cx, &view, "space");
+        }
+    }
+}
+
+/// With a Chinese input method on, Space isn't a key event: the method takes the key and hands the
+/// list a " " as text, after a key message the window knows to be a repeat or not. A repeat is not a
+/// new press (#1801).
+#[gpui::test]
+fn a_held_space_an_input_method_took_is_one_press(cx: &mut TestAppContext) {
+    let (view, cx) = setup(
+        cx,
+        held_keys_folder(),
+        Arc::new(FakeShell::default()),
+        r"C:\q",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    let open = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.quick_look.open);
+    cx.simulate_input_method_text(" ", false);
+    assert!(open(cx), "the press opens it");
+    for _ in 0..3 {
+        cx.simulate_input_method_text(" ", true);
+    }
+    assert!(open(cx), "the repeats don't close it");
+    cx.simulate_input_method_text(" ", false);
+    assert!(!open(cx), "the next press closes it");
+    for _ in 0..3 {
+        cx.simulate_input_method_text(" ", true);
+    }
+    assert!(!open(cx), "the repeats don't open it again");
+}
+
+/// Run from the command list or a menu there is no key, so nothing is a repeat.
+#[gpui::test]
+fn quick_look_from_the_command_list_toggles(cx: &mut TestAppContext) {
+    let (view, cx) = setup(
+        cx,
+        held_keys_folder(),
+        Arc::new(FakeShell::default()),
+        r"C:\q",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    let open = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.quick_look.open);
+    cx.dispatch_action(crate::explorer::SpacePreview);
+    cx.run_until_parked();
+    assert!(open(cx), "the command opens it");
+    // After a held key, too: the repeat's state is gone with its dispatch.
+    // (A key that does nothing: a letter would be typed ahead, and Space with it.)
+    repeat_of(cx, "f9");
+    cx.dispatch_action(crate::explorer::SpacePreview);
+    cx.run_until_parked();
+    assert!(!open(cx), "and closes it");
+}
+
+/// The command on another key: that key held is no different.
+#[gpui::test]
+fn a_held_key_of_the_command_toggles_it_once_whichever_key_it_is(cx: &mut TestAppContext) {
+    let (ws, cx) = setup_workspace(cx, held_keys_folder(), r"C:\q");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.shortcuts
+                        .insert("quick_look".to_owned(), vec!["f3".to_owned()]);
+                },
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    hold_to_toggle(cx, &view, "f3");
+}
+
+/// Arrow keys held in Quick Look still step through the files, one for each repeat.
+#[gpui::test]
+fn held_arrows_still_step_through_the_files_in_quick_look(cx: &mut TestAppContext) {
+    let (view, cx) = setup(
+        cx,
+        held_keys_folder(),
+        Arc::new(FakeShell::default()),
+        r"C:\q",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    cx.simulate_keystrokes("space");
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+    repeat_of(cx, "down");
+    repeat_of(cx, "down");
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(3));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+}
+
 /// Page and page count of the PDF on screen.
 fn pdf_page(v: &Explorer, cx: &App) -> Option<u32> {
     match v.preview.read(cx).shown().map(|p| &p.body) {
@@ -486,5 +656,124 @@ fn the_quick_look_card_is_sized_by_its_edges(cx: &mut TestAppContext) {
     assert!(
         (stage_w(cx) - before).abs() < px(2.),
         "back to the first width"
+    );
+}
+
+/// A split tab with Quick Look open on the left side's long text file, and a point on the card
+/// that lies over the right side's list (the veil and the card cover both sides).
+fn look_over_the_other_side(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Explorer>,
+    Entity<Explorer>,
+    gpui::Point<gpui::Pixels>,
+    &mut VisualTestContext,
+) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![file("a.txt", 4000)]);
+    let text = (0..400)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs.set_content(Path::new(r"C:\a").join("a.txt"), text.into_bytes());
+    fs.insert_many(r"C:\b", 200);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    cx.simulate_resize(gpui::size(px(1400.), px(800.)));
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    let (left, right) = super::tabs::split_to(&ws, cx, r"C:\b");
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down space");
+    wait_until_app(cx, &left, "text previewed", previewed);
+    cx.run_until_parked();
+    assert!(left.update(cx, |v, _| v.quick_look.open));
+    let stage = cx
+        .debug_bounds("ql-stage")
+        .expect("Quick Look should be drawn");
+    let list = right.update(cx, |v, _| v.list_bounds_for_test());
+    let over = stage.intersect(&list);
+    assert!(
+        over.size.width > px(40.) && over.size.height > px(40.),
+        "the card {stage:?} should cover the right side's list {list:?}"
+    );
+    (left, right, over.center(), cx)
+}
+
+/// What the right side's list shows: its view and icon size.
+fn look_of(
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+) -> (ViewMode, crate::explorer::IconSize) {
+    view.update(cx, |v, _| (v.view_mode, v.icons.size))
+}
+
+/// Ctrl+wheel over the part of Quick Look that lies over the other side zooms what Quick Look
+/// shows, as over its own side, and not the other side's list behind it (#1802).
+#[gpui::test]
+fn ctrl_wheel_over_the_other_side_zooms_quick_look(cx: &mut TestAppContext) {
+    let (left, right, at, cx) = look_over_the_other_side(cx);
+    let before = look_of(&right, cx);
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0., 3.)),
+        modifiers: ctrl(),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        look_of(&right, cx),
+        before,
+        "the other side's list was zoomed behind Quick Look"
+    );
+    assert!(
+        view_zoom(&left, cx) > 1.,
+        "Quick Look's text should have been zoomed"
+    );
+}
+
+fn view_zoom(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> f32 {
+    view.update(cx, |v, cx| v.preview.read(cx).doc_zoom())
+}
+
+/// The plain wheel over the same part scrolls Quick Look's text and not the other side's list.
+#[gpui::test]
+fn wheel_over_the_other_side_scrolls_quick_look(cx: &mut TestAppContext) {
+    let (left, right, at, cx) = look_over_the_other_side(cx);
+    let list_before = right.update(cx, |v, _| v.list_scroll_for_test().y);
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0., -5.)),
+        modifiers: Modifiers::none(),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        right.update(cx, |v, _| v.list_scroll_for_test().y),
+        list_before,
+        "the other side's list scrolled behind Quick Look"
+    );
+    let offset = left.update(cx, |v, cx| {
+        v.preview.read(cx).previewer.look_scroll.offset().y
+    });
+    assert!(offset < px(0.), "the text should scroll, offset {offset:?}");
+}
+
+/// A touchpad pinch over the same part doesn't size the other side's list either.
+#[gpui::test]
+fn pinch_over_the_other_side_leaves_its_list_alone(cx: &mut TestAppContext) {
+    let (_left, right, at, cx) = look_over_the_other_side(cx);
+    let before = look_of(&right, cx);
+    cx.simulate_event(gpui::PinchEvent {
+        position: at,
+        delta: 0.5,
+        modifiers: Modifiers::none(),
+        phase: gpui::TouchPhase::Started,
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        look_of(&right, cx),
+        before,
+        "the other side's list was sized behind Quick Look"
     );
 }

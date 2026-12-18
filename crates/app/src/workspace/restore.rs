@@ -7,7 +7,7 @@ use arke_core::NavKind;
 use gpui::{App, Context, Entity, Window};
 
 use super::{Startup, Tab, Workspace, saved};
-use crate::explorer::StartClock;
+use crate::explorer::{Explorer, StartClock};
 use crate::settings::SettingsStore;
 
 impl Workspace {
@@ -204,21 +204,21 @@ impl Workspace {
                 }
                 return;
             }
-            let mut others = store.settings.last_windows();
+            let others = store.settings.last_windows();
             let single_window = store.settings.single_window;
             if others.is_empty() {
                 return;
             }
+            // This window takes the one used last, with the folder in front.
+            let took = single_window.then_some(0);
             if single_window {
-                // This window takes the one used last, with the folder in front.
-                let front = others.remove(0);
-                self.restore_session_before(&front.session, window, cx);
+                self.restore_session_before(&others[0].session, window, cx);
             }
-            if !others.is_empty() {
+            if others.len() > usize::from(single_window) {
                 let services = self.services.clone();
                 let handle = window.window_handle();
                 cx.defer(move |cx| {
-                    crate::app_windows::open_session_windows(cx, &services, others, handle);
+                    crate::app_windows::open_session_windows(cx, &services, others, took, handle);
                 });
             }
             return;
@@ -245,23 +245,23 @@ impl Workspace {
                     self.open_home_as(false, true, window, cx);
                     return;
                 }
-                // This window takes the one used last; the others open behind it.
-                let mut others = store.settings.last_windows();
-                if others.is_empty() {
-                    return;
-                }
-                let front = others.remove(0);
-                let Some(first) = front.first_folder().cloned() else {
+                // This window takes the first in the taskbar; the others open beside it (#1730).
+                let others = store.settings.last_windows();
+                let took = crate::settings::SessionWindow::first_in_taskbar(&others);
+                let Some(first) = others.get(took).and_then(|w| w.first_folder()).cloned() else {
                     return;
                 };
                 self.active_view()
                     .update(cx, |v, cx| v.navigate(first, NavKind::New, cx));
-                self.restore_session(&front.session, window, cx);
-                if !others.is_empty() {
+                self.restore_session(&others[took].session, window, cx);
+                if others.len() > 1 {
                     let services = self.services.clone();
                     let handle = window.window_handle();
+                    let took = Some(took);
                     cx.defer(move |cx| {
-                        crate::app_windows::open_session_windows(cx, &services, others, handle);
+                        crate::app_windows::open_session_windows(
+                            cx, &services, others, took, handle,
+                        );
                     });
                 }
             }
@@ -273,9 +273,9 @@ impl Workspace {
         }
     }
 
-    /// Where the only window goes once the settings are read: to the place of the window used last
-    /// when it takes that one's tabs, or where the last window was when it opened before they said
-    /// so. `None` leaves it: it opened there (`open_explorer_window`), or another one is open.
+    /// Where the only window goes once the settings are read: to the place of the session's window
+    /// it takes the tabs of, or where the last window was when it opened before they said so.
+    /// `None` leaves it: it opened there (`open_explorer_window`), or another one is open.
     fn place_from_settings(
         &self,
         startup: Startup,
@@ -286,14 +286,17 @@ impl Workspace {
         if other_explorer_windows(cx) {
             return None;
         }
-        // Opened on a folder, it takes the window used last in single window mode only.
+        // Opened on a folder, it takes the window used last in single window mode only; else the
+        // first in the taskbar (`start_from_settings`).
         let takes_tabs = start == crate::settings::StartLocation::LastSession
             && (startup == Startup::Default || settings.single_window);
-        let front = settings
-            .last_windows()
-            .into_iter()
-            .next()
-            .filter(|_| takes_tabs);
+        let windows = settings.last_windows();
+        let took = if startup == Startup::Default {
+            crate::settings::SessionWindow::first_in_taskbar(&windows)
+        } else {
+            0
+        };
+        let front = windows.into_iter().nth(took).filter(|_| takes_tabs);
         front.and_then(|w| w.place).or_else(|| {
             settings
                 .window
@@ -331,6 +334,12 @@ impl Workspace {
     /// run's welcome page goes beside it, not over it. Call before the window's first frame.
     pub(crate) const fn mark_opened_on_folder(&mut self) {
         self.opened_on_folder = true;
+    }
+
+    /// The window's first frame has the folder's list if that is in by now: it was started before
+    /// the window was there (`explorer/ahead.rs`). Call before the window's first frame.
+    pub(crate) fn list_in_first_frame(&self, cx: &mut Context<Self>) {
+        self.active_view().update(cx, Explorer::list_in_first_frame);
     }
 
     /// A window the resident process opened on request: time its start from `received`, when

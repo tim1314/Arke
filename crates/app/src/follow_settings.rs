@@ -12,14 +12,17 @@ use crate::explorer::Services;
 use crate::global_search::GlobalSearch;
 use crate::open_request::{answer_taken_over, note_open_by, open_fresh};
 use crate::{
-    explorer, media, paths, platform, remote_shell, settings, theme, update, update_route,
-    workspace,
+    child_hosts, drive_check, explorer, media, menu_rows, paths, platform, remote_shell, settings,
+    theme, update, update_route, workspace,
 };
 
 /// Drives removed, locked or dismounted from outside Arke: watchers on them were already closed
 /// on the notification thread (`platform/src/windows/devnotify.rs`); here every window moves its tabs off the drive.
-/// A drive plugged in or pulled out also has every sidebar read its drives again.
-pub(crate) fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remotes>) {
+/// A drive plugged in or pulled out also has every sidebar read its drives again. One that comes or
+/// goes without a notice is found by `drive_check.rs`.
+pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
+    let remotes = Arc::clone(&services.remotes);
+    let shell = Arc::clone(&services.shell);
     let events = platform::sys::watch_drives();
     // Phones already connected (#292); later ones arrive as `Phones` below.
     remote_shell::refresh_phones(Arc::clone(&remotes), cx);
@@ -29,23 +32,16 @@ pub(crate) fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remo
                 platform::DriveEvent::Leaving(drive) => {
                     cx.update(|cx| workspace::leave_drive_everywhere(&drive, cx));
                 }
-                platform::DriveEvent::Changed => {
-                    // Unix: thumbnails go by mount point, read again. Windows: by drive letter,
-                    // each asked again (#1380).
-                    #[cfg(not(windows))]
-                    cx.update(media::MediaStore::mounts_changed);
-                    #[cfg(windows)]
-                    cx.update(media::MediaStore::drives_changed);
-                    cx.update(workspace::reload_places_everywhere);
-                    cx.update(|cx| {
-                        if let Some(global) = GlobalSearch::global(cx) {
-                            global.read(cx).drives_changed();
-                        }
-                    });
+                platform::DriveEvent::Changed => cx.update(|cx| {
+                    drives_changed(cx);
+                    drive_check::noticed(&shell, cx);
+                }),
+                platform::DriveEvent::Dismounted => {
+                    cx.update(|cx| drive_check::dismounted(&shell, cx));
                 }
                 platform::DriveEvent::Phones => {
                     let remotes = Arc::clone(&remotes);
-                    cx.update(|cx| remote_shell::refresh_phones(remotes, cx));
+                    cx.update(|cx| remote_shell::phones_changed(remotes, cx));
                 }
                 platform::DriveEvent::Renamed { from, to } => {
                     cx.update(|cx| workspace::follow_rename_everywhere(&from, &to, cx));
@@ -54,6 +50,20 @@ pub(crate) fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remo
         }
     })
     .detach();
+}
+
+/// A drive came or went: what lists drives, or keeps something for each, reads them again.
+pub(crate) fn drives_changed(cx: &mut App) {
+    // Unix: thumbnails go by mount point, read again. Windows: by drive letter, each asked again
+    // (#1380).
+    #[cfg(not(windows))]
+    media::MediaStore::mounts_changed(cx);
+    #[cfg(windows)]
+    media::MediaStore::drives_changed(cx);
+    workspace::reload_places_everywhere(cx);
+    if let Some(global) = GlobalSearch::global(cx) {
+        global.read(cx).drives_changed();
+    }
 }
 
 /// "Start at Windows sign-in": when on, put a shortcut in the Startup folder pointing at the
@@ -414,6 +424,24 @@ pub(crate) fn follow_jump_list(store: &gpui::Entity<settings::SettingsStore>, cx
         let _ = tx.send(lists);
     })
     .detach();
+}
+
+/// "Remember folders you visit" (#977) goes for what is learned of the context menus as well: while
+/// it is off, no kind of item that was right-clicked is written down, neither for the menu hosts
+/// (`shell_host/learned.rs`) nor with what its menu had (`menu_rows.rs`).
+pub(crate) fn follow_menu_learning(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App) {
+    let mut applied: Option<bool> = None;
+    let mut apply = move |store: &settings::SettingsStore| {
+        // Before settings load the values are defaults.
+        let keep = store.settings.remember_folders;
+        if store.loaded && applied.replace(keep) != Some(keep) {
+            child_hosts::keep_menu_kinds(keep);
+            menu_rows::keep(keep);
+        }
+    };
+    apply(store.read(cx));
+    cx.observe(store, move |store, cx| apply(store.read(cx)))
+        .detach();
 }
 
 /// "Language" setting: switch when loaded or changed and redraw all windows (input placeholders

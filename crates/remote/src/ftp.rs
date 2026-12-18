@@ -1,0 +1,2006 @@
+//! FTP client: the part of RFC 959 and its usual extensions that a file manager needs, on plain
+//! sockets. No encryption: the user is told before the first connection that the password and the
+//! contents are not (see [`Login::check`]).
+//!
+//! Passive mode only: EPSV, then PASV when the server has no EPSV. The data connection always goes
+//! to the host the control connection is on, whatever address the server announces (a server behind
+//! a router announces its private one, and a hostile one could name a third host).
+//!
+//! Folders are read with MLSD when the server has it (FEAT), else LIST in the Unix and the DOS
+//! layouts ([`listing`]). Names are UTF-8 when valid, else GBK, and are written back the way they
+//! were read ([`Session::wire`]).
+//!
+//! What a server says never reaches a command or a path unchecked: names with a CR, LF, NUL, `/` or
+//! `\` are left out of listings, a path with `..` is refused, and replies and listings are read
+//! within limits ([`Tuning`]). Every wait is a timeout, and polls the cancel check ten times a
+//! second.
+
+mod listing;
+
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+
+use arke_core::{Entry, EntryKind};
+use parking_lot::Mutex;
+
+use self::listing::{Item, Kind};
+use crate::error::{RemoteError, RemoteResult};
+
+/// Asks whether to stop; polled while waiting, so a cancel is felt within a tenth of a second.
+pub(crate) type Cancel<'a> = &'a dyn Fn() -> bool;
+
+/// How long a blocked read or write waits before the cancel check and the clock are looked at.
+const POLL: Duration = Duration::from_millis(100);
+/// A transfer's block.
+const CHUNK: usize = 64 * 1024;
+/// A multi-line reply with more lines than this is a server gone wrong.
+const MAX_REPLY_LINES: usize = 200;
+/// Items taken from one listing.
+const MAX_ENTRIES: usize = 200_000;
+/// Links of one folder looked into to tell folders from files (each costs a round trip).
+const MAX_LINK_CHECKS: usize = 40;
+/// A connection idle for longer is asked NOOP before it is used again.
+const REUSE_AFTER: Duration = Duration::from_secs(10);
+/// Idle connections kept per server.
+const MAX_IDLE: usize = 2;
+/// The wait for a reply that only settles a connection (NOOP, the end of an early closed transfer).
+const SETTLE: Duration = Duration::from_secs(5);
+
+/// The waits and limits, apart so that tests can make them short.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Tuning {
+    /// Connecting a socket.
+    pub(crate) connect: Duration,
+    /// A control reply.
+    pub(crate) reply: Duration,
+    /// Data that does not come (or go) while a transfer runs.
+    pub(crate) data: Duration,
+    /// Most bytes read for one listing.
+    pub(crate) max_listing: usize,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(10),
+            reply: Duration::from_secs(30),
+            data: Duration::from_secs(30),
+            max_listing: 32 * 1024 * 1024,
+        }
+    }
+}
+
+/// Who signs in to which server.
+pub(crate) struct Login {
+    /// `host` or `host:port`, for messages.
+    pub(crate) shown: String,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    /// `None` signs in as `anonymous`.
+    pub(crate) user: Option<String>,
+    pub(crate) password: Option<String>,
+    /// The user allowed sending everything unencrypted to this location.
+    pub(crate) allow_insecure: bool,
+}
+
+impl Login {
+    /// Before any connection: nothing goes out unencrypted, password and contents alike, except
+    /// where the user allowed it (or to this computer), and a user without a password is asked
+    /// for one.
+    fn check(&self) -> RemoteResult<()> {
+        if !self.allow_insecure && !crate::dav::is_loopback(&self.host) {
+            return Err(RemoteError::Insecure);
+        }
+        if self.user.is_some() && self.password.is_none() {
+            return Err(RemoteError::NeedsLogin);
+        }
+        Ok(())
+    }
+
+    fn refused(&self) -> RemoteError {
+        if self.user.is_some() {
+            RemoteError::LoginFailed
+        } else {
+            RemoteError::NeedsLogin
+        }
+    }
+}
+
+/// One reply of the server.
+struct Reply {
+    code: u16,
+    /// The text of each line, without the code; a multi-line reply's middle lines as they came.
+    lines: Vec<String>,
+}
+
+impl Reply {
+    const fn class(&self) -> u16 {
+        self.code / 100
+    }
+
+    /// What it says, on one line and fit to show: no control characters, not too long.
+    fn text(&self) -> String {
+        let joined: Vec<&str> = self
+            .lines
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        joined
+            .join(" ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(160)
+            .collect()
+    }
+}
+
+/// What an error reply with no hint in its words means.
+#[derive(Clone, Copy)]
+enum Unknown {
+    /// The item isn't there (a read, a delete, a rename).
+    NotFound,
+    /// Something else: show what the server said.
+    Server,
+}
+
+/// The error for a reply that is not what the command wanted. Servers word their refusals in their
+/// own ways (and answer 550 for both a missing and a protected item), so the words decide first.
+fn failure(reply: &Reply, unknown: Unknown) -> RemoteError {
+    let text = reply.text();
+    let lower = text.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let missing = has(&[
+        "no such",
+        "not found",
+        "not exist",
+        "doesn't exist",
+        "cannot find",
+        "can't find",
+    ]);
+    let taken = has(&["exists", "already"]);
+    let refused = has(&[
+        "permission",
+        "denied",
+        "not allowed",
+        "forbidden",
+        "read-only",
+        "read only",
+        "access",
+    ]);
+    match reply.code {
+        // Closing, the transfer aborted, or no longer signed in: the connection is no use.
+        421 | 426 | 530 => RemoteError::Lost,
+        _ if missing => RemoteError::NotFound,
+        _ if taken => RemoteError::Exists,
+        _ if refused => RemoteError::Denied,
+        450 | 550 | 551 if matches!(unknown, Unknown::NotFound) => RemoteError::NotFound,
+        code => RemoteError::Server(format!("{code} {text}").trim().to_owned()),
+    }
+}
+
+/// `reply` when its code is one of `ok`, else the error for it.
+fn check(reply: Reply, ok: &[u16], unknown: Unknown) -> RemoteResult<Reply> {
+    if ok.contains(&reply.code) {
+        Ok(reply)
+    } else {
+        Err(failure(&reply, unknown))
+    }
+}
+
+/// The code of a reply's first (or last) line, and whether more lines follow (`NNN-`).
+fn status_of(line: &[u8]) -> Option<(u16, bool)> {
+    let digits = line.get(..3)?;
+    if !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let code = digits
+        .iter()
+        .fold(0u16, |acc, digit| acc * 10 + u16::from(digit - b'0'));
+    if !(100..600).contains(&code) {
+        return None;
+    }
+    match line.get(3) {
+        None | Some(b' ') => Some((code, false)),
+        Some(b'-') => Some((code, true)),
+        Some(_) => None,
+    }
+}
+
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The command line for `verb` and its argument (none when empty), with the line end. An argument
+/// with a CR, LF or NUL would end the command and start another one, so it is refused (a name
+/// from a server can have any bytes).
+fn command_line(verb: &str, arg: &[u8]) -> RemoteResult<Vec<u8>> {
+    let mut line = verb.as_bytes().to_vec();
+    if !arg.is_empty() {
+        if arg.iter().any(|b| matches!(b, b'\r' | b'\n' | 0)) {
+            return Err(RemoteError::Server("invalid characters in a name".into()));
+        }
+        line.push(b' ');
+        for &byte in arg {
+            line.push(byte);
+            // The control connection speaks Telnet: its escape byte is doubled.
+            if byte == 0xFF {
+                line.push(0xFF);
+            }
+        }
+    }
+    line.extend_from_slice(b"\r\n");
+    Ok(line)
+}
+
+/// The port of an EPSV reply, `(|||6446|)`: nothing else may be in it, as the host is always the
+/// one the control connection is on.
+fn parse_epsv(text: &str) -> Option<u16> {
+    let inner = text.split_once('(')?.1.split_once(')')?.0;
+    let delimiter = inner.chars().next()?;
+    if delimiter.is_ascii_alphanumeric() {
+        return None;
+    }
+    let parts: Vec<&str> = inner.split(delimiter).collect();
+    if parts.len() != 5 || [0, 1, 2, 4].iter().any(|&at| !parts[at].is_empty()) {
+        return None;
+    }
+    parts[3].parse::<u16>().ok().filter(|port| *port != 0)
+}
+
+/// The port of a PASV reply, `(192,168,1,5,19,137)`: the address is not taken (see the module
+/// docs), the six numbers only have to be there.
+fn parse_pasv(text: &str) -> Option<u16> {
+    let numbers: Vec<u32> = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.parse().unwrap_or(u32::MAX))
+        .collect();
+    let last = numbers.get(numbers.len().checked_sub(6)?..)?;
+    if last.iter().any(|n| *n > 255) {
+        return None;
+    }
+    u16::try_from(last[4] * 256 + last[5])
+        .ok()
+        .filter(|port| *port != 0)
+}
+
+/// Whether a name read from a listing names one item of its folder.
+fn is_plain(name: &str) -> bool {
+    crate::hub::plain_name(name) && !name.contains(['\r', '\n'])
+}
+
+/// A name as the server sent it: UTF-8 when it is, else GBK; whether it was GBK says so.
+fn decode_name(bytes: &[u8]) -> (String, bool) {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return (text.to_owned(), false);
+    }
+    let (text, had_errors) = encoding_rs::GBK.decode_without_bom_handling(bytes);
+    if had_errors {
+        (lossy(bytes), false)
+    } else {
+        (text.into_owned(), true)
+    }
+}
+
+/// An absolute path as the bytes of a command, UTF-8 or GBK. Nothing that is not a path gets
+/// through: no line end or NUL, no `..`, nothing relative (which a server would take from its own
+/// working folder, or for an option when it starts with a `-`).
+fn encode_path(path: &str, gbk: bool) -> RemoteResult<Vec<u8>> {
+    if !path.starts_with('/')
+        || path.split('/').any(|part| part == "..")
+        || path.contains(['\r', '\n', '\0'])
+    {
+        return Err(RemoteError::Server("invalid characters in a name".into()));
+    }
+    if gbk && !path.is_ascii() {
+        let (bytes, _, unmappable) = encoding_rs::GBK.encode(path);
+        if unmappable {
+            return Err(RemoteError::Server(
+                "the server can't take this name in its encoding".into(),
+            ));
+        }
+        return Ok(bytes.into_owned());
+    }
+    Ok(path.as_bytes().to_vec())
+}
+
+/// `name` in the folder `parent` (`/` or a path without a trailing slash).
+fn join(parent: &str, name: &str) -> String {
+    format!("{}/{name}", parent.trim_end_matches('/'))
+}
+
+/// A name for a file being uploaded, beside the file's final one: the upload goes there first.
+pub(crate) fn temp_path(path: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{parent}/.arke-{}-{n}.part", std::process::id())
+}
+
+fn is_timeout(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
+fn lost(err: &io::Error) -> RemoteError {
+    log::info!("ftp: connection lost: {err}");
+    RemoteError::Lost
+}
+
+/// Reads some bytes (0 at the end of the stream), waiting `idle` at most for the first of them and
+/// asking `cancel` every [`POLL`].
+fn read_polled(
+    stream: &mut TcpStream,
+    buf: &mut [u8],
+    cancel: Cancel<'_>,
+    idle: Duration,
+) -> RemoteResult<usize> {
+    let started = Instant::now();
+    loop {
+        if cancel() {
+            return Err(RemoteError::Cancelled);
+        }
+        match stream.read(buf) {
+            Ok(n) => return Ok(n),
+            Err(err) if is_timeout(&err) => {
+                if started.elapsed() > idle {
+                    return Err(RemoteError::Timeout);
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(lost(&err)),
+        }
+    }
+}
+
+/// Writes all of `data`, giving up when nothing could be written for `idle`.
+fn write_polled(
+    stream: &mut TcpStream,
+    mut data: &[u8],
+    cancel: Cancel<'_>,
+    idle: Duration,
+) -> RemoteResult<()> {
+    let mut moved = Instant::now();
+    while !data.is_empty() {
+        if cancel() {
+            return Err(RemoteError::Cancelled);
+        }
+        match stream.write(data) {
+            Ok(0) => return Err(RemoteError::Lost),
+            Ok(n) => {
+                data = &data[n..];
+                moved = Instant::now();
+            }
+            Err(err) if is_timeout(&err) => {
+                if moved.elapsed() > idle {
+                    return Err(RemoteError::Timeout);
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(lost(&err)),
+        }
+    }
+    Ok(())
+}
+
+/// Where a control connection is in a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Between commands: it can be used again.
+    Ready,
+    /// A transfer was started and its end not read: replies would come out of step.
+    Busy,
+    /// Not to be used again.
+    Broken,
+}
+
+/// What FEAT said.
+#[derive(Clone, Copy, Default)]
+struct Features {
+    /// MLST and MLSD.
+    mlst: bool,
+    /// Names are UTF-8 (offered, and `OPTS UTF8 ON` took).
+    utf8: bool,
+    /// MDTM, a file's time in UTC.
+    mdtm: bool,
+}
+
+impl Features {
+    fn parse(lines: &[String]) -> Self {
+        let mut features = Self::default();
+        for line in lines {
+            let line = line.trim().to_ascii_uppercase();
+            if line.starts_with("MLST") {
+                features.mlst = true;
+            } else if line == "UTF8" {
+                features.utf8 = true;
+            } else if line == "MDTM" {
+                features.mdtm = true;
+            }
+        }
+        features
+    }
+}
+
+/// A signed in control connection.
+pub(crate) struct Session {
+    stream: TcpStream,
+    /// Bytes of the control connection read and not used yet.
+    inbox: Vec<u8>,
+    /// The server's address: where every data connection goes.
+    peer: IpAddr,
+    shown: String,
+    tuning: Tuning,
+    features: Features,
+    /// EPSV is tried until a server says it has none.
+    epsv: bool,
+    state: State,
+    last_used: Instant,
+    /// The server writes names in GBK (shared by the server's connections).
+    legacy: Arc<AtomicBool>,
+    /// How far east of UTC the times LIST gives are, in seconds, once known ([`Self::right_times`]).
+    zone: Option<i64>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.state != State::Broken {
+            let _ = self.stream.write_all(b"QUIT\r\n");
+        }
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+impl Session {
+    /// Connects and signs in.
+    fn connect(
+        login: &Login,
+        tuning: Tuning,
+        cancel: Cancel<'_>,
+        legacy: Arc<AtomicBool>,
+    ) -> RemoteResult<Self> {
+        login.check()?;
+        if cancel() {
+            return Err(RemoteError::Cancelled);
+        }
+        let addrs = resolve(&login.host, login.port, tuning.connect)?;
+        let stream = addrs.iter().find_map(|addr| {
+            TcpStream::connect_timeout(addr, tuning.connect)
+                .inspect_err(|e| log::info!("ftp: can't connect to {addr}: {e}"))
+                .ok()
+        });
+        let Some(stream) = stream else {
+            return Err(RemoteError::Unreachable(login.shown.clone()));
+        };
+        let peer = stream.peer_addr().map_err(|e| lost(&e))?.ip();
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(POLL))?;
+        stream.set_write_timeout(Some(POLL))?;
+        let mut session = Self {
+            stream,
+            inbox: Vec::new(),
+            peer,
+            shown: login.shown.clone(),
+            tuning,
+            features: Features::default(),
+            epsv: true,
+            state: State::Ready,
+            last_used: Instant::now(),
+            legacy,
+            zone: None,
+        };
+        session.sign_in(login, cancel)?;
+        Ok(session)
+    }
+
+    fn sign_in(&mut self, login: &Login, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let mut hello = self.read_reply(cancel)?;
+        if hello.code == 120 {
+            hello = self.read_reply(cancel)?;
+        }
+        if hello.code != 220 {
+            return Err(RemoteError::Server(format!(
+                "{} {}",
+                hello.code,
+                hello.text()
+            )));
+        }
+        let user = login.user.as_deref().unwrap_or("anonymous");
+        let mut reply = self.command(cancel, "USER", user.as_bytes())?;
+        if reply.code == 331 || reply.code == 332 {
+            let password = login.password.as_deref().unwrap_or("anonymous@");
+            reply = self.command(cancel, "PASS", password.as_bytes())?;
+        }
+        match reply.code {
+            230 | 202 => {}
+            530 | 331 => return Err(login.refused()),
+            332 => return Err(RemoteError::Server("the server wants an account".into())),
+            _ => return Err(failure(&reply, Unknown::Server)),
+        }
+        let features = self.command(cancel, "FEAT", b"")?;
+        if features.code == 211 {
+            self.features = Features::parse(&features.lines);
+        }
+        let reply = self.command(cancel, "TYPE", b"I")?;
+        check(reply, &[200], Unknown::Server)?;
+        if self.features.utf8 {
+            let reply = self.command(cancel, "OPTS", b"UTF8 ON")?;
+            self.features.utf8 = reply.class() == 2;
+        }
+        Ok(())
+    }
+
+    /// One line of the control connection, without its line end.
+    fn read_line(&mut self, cancel: Cancel<'_>, limit: Duration) -> RemoteResult<Vec<u8>> {
+        loop {
+            if let Some(end) = self.inbox.iter().position(|b| *b == b'\n') {
+                let mut line: Vec<u8> = self.inbox.drain(..=end).collect();
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                return Ok(line);
+            }
+            if self.inbox.len() > listing::MAX_LINE {
+                self.state = State::Broken;
+                return Err(RemoteError::Server("the server's reply is too long".into()));
+            }
+            let mut buf = [0u8; 1024];
+            let n = read_polled(&mut self.stream, &mut buf, cancel, limit)?;
+            if n == 0 {
+                return Err(RemoteError::Lost);
+            }
+            self.inbox.extend_from_slice(&buf[..n]);
+        }
+    }
+
+    fn read_reply(&mut self, cancel: Cancel<'_>) -> RemoteResult<Reply> {
+        let limit = self.tuning.reply;
+        let first = self.read_line(cancel, limit)?;
+        let Some((code, multi)) = status_of(&first) else {
+            self.state = State::Broken;
+            return Err(RemoteError::Server(
+                "unexpected reply from the server".into(),
+            ));
+        };
+        let mut lines = vec![lossy(first.get(4..).unwrap_or_default())];
+        if multi {
+            // Up to the line that has the same code and a space after it.
+            loop {
+                if lines.len() > MAX_REPLY_LINES {
+                    self.state = State::Broken;
+                    return Err(RemoteError::Server("the server's reply is too long".into()));
+                }
+                let line = self.read_line(cancel, limit)?;
+                let last =
+                    line.get(..3) == first.get(..3) && matches!(line.get(3), None | Some(b' '));
+                lines.push(lossy(
+                    line.get(4..).filter(|_| last).unwrap_or(line.as_slice()),
+                ));
+                if last {
+                    break;
+                }
+            }
+        }
+        if code == 421 {
+            self.state = State::Broken;
+        }
+        Ok(Reply { code, lines })
+    }
+
+    fn command(&mut self, cancel: Cancel<'_>, verb: &str, arg: &[u8]) -> RemoteResult<Reply> {
+        let line = command_line(verb, arg)?;
+        write_polled(&mut self.stream, &line, cancel, self.tuning.reply)?;
+        self.read_reply(cancel)
+    }
+
+    /// Whether the server still answers.
+    fn ping(&mut self, cancel: Cancel<'_>) -> bool {
+        let saved = self.tuning.reply;
+        self.tuning.reply = saved.min(SETTLE);
+        let alive = self
+            .command(cancel, "NOOP", b"")
+            .is_ok_and(|reply| reply.class() == 2);
+        self.tuning.reply = saved;
+        alive
+    }
+
+    /// `path` as the bytes to put in a command ([`encode_path`]), in the encoding the server's
+    /// names are in: GBK once a listing had names in it that weren't UTF-8, and the server was not
+    /// told to use UTF-8.
+    fn wire(&self, path: &str) -> RemoteResult<Vec<u8>> {
+        let gbk = self.legacy.load(Ordering::Relaxed) && !self.features.utf8;
+        encode_path(path, gbk)
+    }
+
+    /// A passive data connection to the server.
+    fn open_data(&mut self, cancel: Cancel<'_>) -> RemoteResult<TcpStream> {
+        let mut port = None;
+        if self.epsv {
+            let reply = self.command(cancel, "EPSV", b"")?;
+            if reply.code == 229 {
+                port = Some(parse_epsv(&reply.text()).ok_or_else(bad_passive)?);
+            } else if reply.class() == 5 {
+                self.epsv = false;
+            } else {
+                return Err(failure(&reply, Unknown::Server));
+            }
+        }
+        let port = if let Some(port) = port {
+            port
+        } else {
+            if !self.peer.is_ipv4() {
+                return Err(RemoteError::Server("the server has no EPSV".into()));
+            }
+            let reply = self.command(cancel, "PASV", b"")?;
+            let reply = check(reply, &[227], Unknown::Server)?;
+            parse_pasv(&reply.text()).ok_or_else(bad_passive)?
+        };
+        let addr = SocketAddr::new(self.peer, port);
+        let stream = TcpStream::connect_timeout(&addr, self.tuning.connect).map_err(|e| {
+            log::info!("ftp: no data connection to {addr}: {e}");
+            RemoteError::Unreachable(self.shown.clone())
+        })?;
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(POLL))?;
+        stream.set_write_timeout(Some(POLL))?;
+        Ok(stream)
+    }
+
+    /// Starts a transfer (`RETR`, `STOR`, `LIST`...): the data connection, and the command that
+    /// the server must answer with its go-ahead. Until [`Self::finish`] reads the end of it, the
+    /// connection is busy.
+    fn begin(
+        &mut self,
+        cancel: Cancel<'_>,
+        verb: &str,
+        arg: &[u8],
+        unknown: Unknown,
+    ) -> RemoteResult<TcpStream> {
+        self.state = State::Busy;
+        let started = self.open_data(cancel).and_then(|data| {
+            let reply = self.command(cancel, verb, arg)?;
+            check(reply, &[125, 150], unknown)?;
+            Ok(data)
+        });
+        // A server that said no is in step as before.
+        if matches!(
+            started,
+            Err(RemoteError::NotFound
+                | RemoteError::Denied
+                | RemoteError::Exists
+                | RemoteError::Server(_))
+        ) {
+            self.state = State::Ready;
+        }
+        started
+    }
+
+    /// The end of a transfer: the server's word that it is complete.
+    fn finish(&mut self, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let reply = self.read_reply(cancel)?;
+        self.state = State::Ready;
+        check(reply, &[226, 250], Unknown::Server).map(|_| ())
+    }
+
+    /// After a transfer closed early: the server answers it one way or another; when it doesn't
+    /// soon, the connection is given up.
+    fn settle(&mut self, cancel: Cancel<'_>) {
+        let saved = self.tuning.reply;
+        self.tuning.reply = saved.min(SETTLE);
+        if self.read_reply(cancel).is_ok() {
+            self.state = State::Ready;
+        }
+        self.tuning.reply = saved;
+    }
+
+    /// What `path` is, or `None` when there is nothing there.
+    fn probe(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
+        if path == "/" {
+            return Ok(Some(folder()));
+        }
+        let arg = self.wire(path)?;
+        if self.features.mlst {
+            let reply = self.command(cancel, "MLST", &arg)?;
+            return match reply.code {
+                250 => reply
+                    .lines
+                    .get(1)
+                    .and_then(|line| {
+                        listing::parse_mlsd(line.strip_prefix(' ').unwrap_or(line).as_bytes())
+                    })
+                    .map(Some)
+                    .ok_or_else(|| RemoteError::Server("unexpected reply from the server".into())),
+                450 | 550 => Ok(None),
+                _ => Err(failure(&reply, Unknown::Server)),
+            };
+        }
+        // No MLST: a folder can be entered; a file has a size.
+        if self.is_dir(path, cancel)? {
+            return Ok(Some(folder()));
+        }
+        let reply = self.command(cancel, "SIZE", &arg)?;
+        match reply.code {
+            213 => {
+                let size = reply
+                    .lines
+                    .first()
+                    .and_then(|line| line.trim().parse().ok())
+                    .unwrap_or(0);
+                let modified = self.modified(&arg, cancel)?;
+                Ok(Some(Item {
+                    name: Vec::new(),
+                    kind: Kind::File,
+                    size,
+                    modified,
+                }))
+            }
+            // No SIZE either: the folder's listing is all there is to ask.
+            500..=504 => self.probe_in_parent(path, cancel),
+            _ => Ok(None),
+        }
+    }
+
+    fn probe_in_parent(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent = if parent.is_empty() { "/" } else { parent };
+        let items = self.list_items(parent, cancel)?;
+        Ok(items
+            .into_iter()
+            .find(|(listed, _)| listed == name)
+            .map(|(_, item)| item))
+    }
+
+    fn modified(&mut self, arg: &[u8], cancel: Cancel<'_>) -> RemoteResult<Option<SystemTime>> {
+        let reply = self.command(cancel, "MDTM", arg)?;
+        Ok(reply
+            .lines
+            .first()
+            .filter(|_| reply.code == 213)
+            .and_then(|line| listing::parse_fact_time(line)))
+    }
+
+    /// Whether the server can enter `path`.
+    fn is_dir(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<bool> {
+        let arg = self.wire(path)?;
+        let reply = self.command(cancel, "CWD", &arg)?;
+        Ok(reply.class() == 2)
+    }
+
+    /// Whether the link at `path` leads to a folder; a link that can't be told is a file.
+    fn link_is_dir(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<bool> {
+        match self.is_dir(path, cancel) {
+            Err(err @ (RemoteError::Lost | RemoteError::Timeout | RemoteError::Cancelled)) => {
+                Err(err)
+            }
+            other => Ok(other.unwrap_or(false)),
+        }
+    }
+
+    /// The items of a folder, named in text and fit to be one item of it.
+    fn list_items(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Vec<(String, Item)>> {
+        let arg = self.wire(path)?;
+        let verb = if self.features.mlst { "MLSD" } else { "LIST" };
+        let bytes = self.collect(cancel, verb, &arg)?;
+        let now = SystemTime::now();
+        let mut items = Vec::new();
+        for line in listing::lines(&bytes) {
+            let item = if self.features.mlst {
+                listing::parse_mlsd(line)
+            } else {
+                listing::parse_list(line, now)
+            };
+            let Some(item) = item else {
+                continue;
+            };
+            let (name, legacy) = decode_name(&item.name);
+            if legacy && !self.features.utf8 {
+                self.legacy.store(true, Ordering::Relaxed);
+            }
+            if !is_plain(&name) {
+                log::debug!("ftp: {}: skipped an item listed as {name:?}", self.shown);
+                continue;
+            }
+            items.push((name, item));
+            if items.len() >= MAX_ENTRIES {
+                break;
+            }
+        }
+        if !self.features.mlst {
+            self.right_times(path, &mut items, cancel)?;
+        }
+        Ok(items)
+    }
+
+    /// Makes the times LIST gave the moments they stand for. It writes them by the server's clock
+    /// and doesn't say in which zone that is, but MDTM answers in UTC: asked once per connection,
+    /// for the newest file of the first folder with one, the difference is the zone. A server
+    /// without MDTM is taken to be in this PC's zone, as most people's are.
+    fn right_times(
+        &mut self,
+        folder: &str,
+        items: &mut [(String, Item)],
+        cancel: Cancel<'_>,
+    ) -> RemoteResult<()> {
+        if self.zone.is_none() && self.features.mdtm {
+            let timed = items.iter().filter_map(|(name, item)| {
+                let listed = item.modified.filter(|time| listing::has_clock(*time))?;
+                (item.kind == listing::Kind::File).then_some((listed, name))
+            });
+            let newest = timed.max().and_then(|(listed, name)| {
+                let path = format!("{}/{name}", folder.trim_end_matches('/'));
+                Some((listed, self.wire(&path).ok()?))
+            });
+            if let Some((listed, arg)) = newest {
+                let utc = self.modified(&arg, cancel)?;
+                self.zone = utc.and_then(|utc| listing::zone_between(listed, utc));
+                // No use asking again.
+                self.features.mdtm = self.zone.is_some();
+            }
+        }
+        for (_, item) in items {
+            item.modified = item.modified.map(|listed| match self.zone {
+                Some(east) => listing::moved_west(listed, east),
+                None => listing::by_this_pcs_clock(listed),
+            });
+        }
+        Ok(())
+    }
+
+    /// What a command that sends its answer on the data connection sent, all of it.
+    fn collect(&mut self, cancel: Cancel<'_>, verb: &str, arg: &[u8]) -> RemoteResult<Vec<u8>> {
+        let mut data = self.begin(cancel, verb, arg, Unknown::NotFound)?;
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            let n = read_polled(&mut data, &mut buf, cancel, self.tuning.data)?;
+            if n == 0 {
+                break;
+            }
+            if out.len() + n > self.tuning.max_listing {
+                return Err(RemoteError::Server("the listing is too large".into()));
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        drop(data);
+        self.finish(cancel)?;
+        Ok(out)
+    }
+
+    fn entry(
+        &mut self,
+        item: &Item,
+        name: String,
+        path: &str,
+        cancel: Cancel<'_>,
+    ) -> RemoteResult<Entry> {
+        let kind = match item.kind {
+            Kind::File => EntryKind::File,
+            Kind::Dir => EntryKind::Dir,
+            Kind::Link => EntryKind::Link {
+                is_dir: self.link_is_dir(path, cancel)?,
+            },
+        };
+        let size = if kind == EntryKind::File {
+            item.size
+        } else {
+            0
+        };
+        Ok(Entry::new(name, kind, size, item.modified, 0))
+    }
+
+    /// Lists a folder.
+    pub(crate) fn list(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Vec<Entry>> {
+        let items = self.list_items(path, cancel)?;
+        let mut entries = Vec::with_capacity(items.len());
+        let mut links = 0;
+        for (name, item) in items {
+            let child = join(path, &name);
+            let entry = if item.kind == Kind::Link {
+                links += 1;
+                let is_dir = links <= MAX_LINK_CHECKS && self.link_is_dir(&child, cancel)?;
+                Entry::new(name, EntryKind::Link { is_dir }, 0, item.modified, 0)
+            } else {
+                self.entry(&item, name, &child, cancel)?
+            };
+            entries.push(entry);
+        }
+        Ok(entries)
+    }
+
+    /// One item.
+    pub(crate) fn stat(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Entry> {
+        let item = self.probe(path, cancel)?.ok_or(RemoteError::NotFound)?;
+        let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+        self.entry(&item, name, path, cancel)
+    }
+
+    /// Up to `len` bytes from the start of a file.
+    pub(crate) fn read_head(
+        &mut self,
+        path: &str,
+        len: u64,
+        cancel: Cancel<'_>,
+    ) -> RemoteResult<Vec<u8>> {
+        let arg = self.wire(path)?;
+        let want = usize::try_from(len).unwrap_or(usize::MAX);
+        let mut data = self.begin(cancel, "RETR", &arg, Unknown::NotFound)?;
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; CHUNK];
+        while out.len() < want {
+            let n = read_polled(&mut data, &mut buf, cancel, self.tuning.data)?;
+            if n == 0 {
+                break;
+            }
+            let take = n.min(want - out.len());
+            out.extend_from_slice(&buf[..take]);
+        }
+        let whole = out.len() < want;
+        drop(data);
+        if whole {
+            self.finish(cancel)?;
+        } else {
+            self.settle(cancel);
+        }
+        Ok(out)
+    }
+
+    /// Downloads a file into `out`; `progress` gets the bytes of each block.
+    pub(crate) fn download(
+        &mut self,
+        path: &str,
+        out: &mut dyn Write,
+        cancel: Cancel<'_>,
+        progress: &mut dyn FnMut(u64),
+    ) -> RemoteResult<()> {
+        let arg = self.wire(path)?;
+        let mut data = self.begin(cancel, "RETR", &arg, Unknown::NotFound)?;
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            let n = read_polled(&mut data, &mut buf, cancel, self.tuning.data)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])?;
+            progress(u64::try_from(n).unwrap_or(u64::MAX));
+        }
+        drop(data);
+        self.finish(cancel)
+    }
+
+    /// Uploads what `reader` gives to `path`, which the server creates or empties first.
+    pub(crate) fn store(
+        &mut self,
+        path: &str,
+        reader: &mut dyn Read,
+        cancel: Cancel<'_>,
+        progress: &mut dyn FnMut(u64),
+    ) -> RemoteResult<()> {
+        let arg = self.wire(path)?;
+        let mut data = self.begin(cancel, "STOR", &arg, Unknown::Server)?;
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            if cancel() {
+                return Err(RemoteError::Cancelled);
+            }
+            let n = match reader.read(&mut buf) {
+                Ok(n) => n,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err.into()),
+            };
+            if n == 0 {
+                break;
+            }
+            write_polled(&mut data, &buf[..n], cancel, self.tuning.data)?;
+            progress(u64::try_from(n).unwrap_or(u64::MAX));
+        }
+        // Closing the connection is how the server learns the file is complete.
+        let _ = data.shutdown(Shutdown::Write);
+        drop(data);
+        self.finish(cancel)
+    }
+
+    /// Creates a folder.
+    pub(crate) fn mkdir(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let arg = self.wire(path)?;
+        let reply = self.command(cancel, "MKD", &arg)?;
+        if reply.class() == 2 {
+            return Ok(());
+        }
+        // Few servers say that the name is taken in words that can be told from other refusals.
+        match self.probe(path, cancel) {
+            Ok(Some(_)) => Err(RemoteError::Exists),
+            _ => Err(failure(&reply, Unknown::Server)),
+        }
+    }
+
+    /// Deletes a file.
+    pub(crate) fn remove_file(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let arg = self.wire(path)?;
+        let reply = self.command(cancel, "DELE", &arg)?;
+        check(reply, &[250, 200], Unknown::NotFound).map(|_| ())
+    }
+
+    /// Deletes an empty folder.
+    pub(crate) fn remove_dir(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let arg = self.wire(path)?;
+        let reply = self.command(cancel, "RMD", &arg)?;
+        check(reply, &[250, 200], Unknown::NotFound).map(|_| ())
+    }
+
+    /// Renames or moves; never replaces an item (a server may, so it is asked first).
+    pub(crate) fn rename(&mut self, from: &str, to: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        if self.probe(to, cancel)?.is_some() {
+            return Err(RemoteError::Exists);
+        }
+        self.move_to(from, to, cancel)
+    }
+
+    fn move_to(&mut self, from: &str, to: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        let (a, b) = (self.wire(from)?, self.wire(to)?);
+        let reply = self.command(cancel, "RNFR", &a)?;
+        check(reply, &[350], Unknown::NotFound)?;
+        let reply = self.command(cancel, "RNTO", &b)?;
+        check(reply, &[250], Unknown::Server).map(|_| ())
+    }
+
+    /// Puts `temp`, a finished upload, in the place of `to`: the file that was there goes first,
+    /// if the server won't rename over it.
+    pub(crate) fn replace(&mut self, temp: &str, to: &str, cancel: Cancel<'_>) -> RemoteResult<()> {
+        match self.move_to(temp, to, cancel) {
+            Err(err @ (RemoteError::Server(_) | RemoteError::Denied | RemoteError::Exists)) => {
+                if self.probe(to, cancel)?.is_none() {
+                    return Err(err);
+                }
+                self.remove_file(to, cancel)?;
+                self.move_to(temp, to, cancel)
+            }
+            other => other,
+        }
+    }
+}
+
+/// The addresses of a host name. The system's lookup has no time limit of its own, so it runs on a
+/// thread that is left behind when it takes longer than `limit`.
+fn resolve(host: &str, port: u16, limit: Duration) -> RemoteResult<Vec<SocketAddr>> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    let (tx, rx) = flume::bounded(1);
+    let name = host.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("ftp-resolve".into())
+        .spawn(move || {
+            let found: io::Result<Vec<SocketAddr>> = (name.as_str(), port)
+                .to_socket_addrs()
+                .map(Iterator::collect);
+            let _ = tx.send(found);
+        });
+    if let Err(err) = spawned {
+        log::warn!("ftp: no thread to look up {host}: {err}");
+        return Err(RemoteError::NoSuchHost(host.to_owned()));
+    }
+    match rx.recv_timeout(limit) {
+        Ok(Ok(addrs)) => Ok(addrs),
+        Ok(Err(err)) => {
+            log::info!("ftp: {host} not found: {err}");
+            Err(RemoteError::NoSuchHost(host.to_owned()))
+        }
+        Err(_) => Err(RemoteError::Timeout),
+    }
+}
+
+fn bad_passive() -> RemoteError {
+    RemoteError::Server("the server's passive reply makes no sense".into())
+}
+
+/// What the server's root, or any folder known only by being enterable, is.
+const fn folder() -> Item {
+    Item {
+        name: Vec::new(),
+        kind: Kind::Dir,
+        size: 0,
+        modified: None,
+    }
+}
+
+/// One server (scheme, user, host and port): its idle connections, and what has been learned of
+/// it.
+pub(crate) struct Server {
+    idle: Mutex<Vec<Session>>,
+    /// Names seen in GBK ([`Session::wire`]).
+    legacy: Arc<AtomicBool>,
+    /// A finished upload could not be renamed into place: the next ones go to their own name.
+    direct: AtomicBool,
+    tuning: Tuning,
+}
+
+impl Server {
+    pub(crate) fn new(tuning: Tuning) -> Self {
+        Self {
+            idle: Mutex::default(),
+            legacy: Arc::default(),
+            direct: AtomicBool::new(false),
+            tuning,
+        }
+    }
+
+    /// Whether uploads go straight to their name, because this server won't rename.
+    pub(crate) fn uploads_direct(&self) -> bool {
+        self.direct.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn upload_direct(&self) {
+        self.direct.store(true, Ordering::Relaxed);
+    }
+
+    fn checkout(&self, login: &Login, cancel: Cancel<'_>) -> RemoteResult<(Session, bool)> {
+        login.check()?;
+        loop {
+            let candidate = self.idle.lock().pop();
+            let Some(mut session) = candidate else {
+                let fresh = Session::connect(login, self.tuning, cancel, Arc::clone(&self.legacy))?;
+                return Ok((fresh, false));
+            };
+            if session.last_used.elapsed() > REUSE_AFTER && !session.ping(cancel) {
+                log::info!("ftp: {}: an idle connection had dropped", login.shown);
+                continue;
+            }
+            return Ok((session, true));
+        }
+    }
+
+    fn checkin(&self, mut session: Session) {
+        session.last_used = Instant::now();
+        let mut idle = self.idle.lock();
+        if idle.len() < MAX_IDLE {
+            idle.push(session);
+        }
+    }
+
+    /// Runs `op` on a signed in connection, a new one when none is idle. With `retry`, an
+    /// operation that finds a connection reused after a pause dropped is run again on a new one
+    /// (never one that sent or received data: `op` may have done part of its work).
+    pub(crate) fn run<T>(
+        &self,
+        login: &Login,
+        cancel: Cancel<'_>,
+        retry: bool,
+        mut op: impl FnMut(&mut Session) -> RemoteResult<T>,
+    ) -> RemoteResult<T> {
+        for attempt in 0..2 {
+            let (mut session, reused) = self.checkout(login, cancel)?;
+            let result = op(&mut session);
+            let broken = matches!(
+                result,
+                Err(RemoteError::Lost
+                    | RemoteError::Timeout
+                    | RemoteError::Cancelled
+                    | RemoteError::Local(_))
+            );
+            if !broken && session.state == State::Ready {
+                self.checkin(session);
+            }
+            match result {
+                Err(RemoteError::Lost) if retry && reused && attempt == 0 => {
+                    log::info!("ftp: {}: connection dropped, reconnecting", login.shown);
+                }
+                other => return other,
+            }
+        }
+        Err(RemoteError::Lost)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+
+    use super::*;
+    use crate::testing::{PASSWORD, USER};
+    use crate::testing_ftp::{FtpHandle, FtpOptions, Hostile, ListFormat, serve_ftp};
+
+    fn never() -> bool {
+        false
+    }
+
+    /// A server over a folder of its own, and a client for it.
+    struct Fixture {
+        root: PathBuf,
+        _guard: tempfile::TempDir,
+        server: Server,
+        login: Login,
+        handle: FtpHandle,
+    }
+
+    fn quick() -> Tuning {
+        Tuning {
+            connect: Duration::from_secs(2),
+            reply: Duration::from_secs(5),
+            data: Duration::from_secs(5),
+            max_listing: 1024 * 1024,
+        }
+    }
+
+    fn fixture(options: FtpOptions, tuning: Tuning) -> Fixture {
+        let guard = tempfile::Builder::new()
+            .prefix("arke-ftp-")
+            .tempdir()
+            .unwrap();
+        let root = guard.path().to_path_buf();
+        let handle = serve_ftp(root.clone(), options);
+        let login = Login {
+            shown: format!("127.0.0.1:{}", handle.port),
+            host: "127.0.0.1".into(),
+            port: handle.port,
+            user: Some(USER.into()),
+            password: Some(PASSWORD.into()),
+            allow_insecure: false,
+        };
+        Fixture {
+            root,
+            _guard: guard,
+            server: Server::new(tuning),
+            login,
+            handle,
+        }
+    }
+
+    impl Fixture {
+        fn run<T>(&self, op: impl FnMut(&mut Session) -> RemoteResult<T>) -> RemoteResult<T> {
+            self.server.run(&self.login, &never, true, op)
+        }
+
+        fn list(&self, path: &str) -> RemoteResult<Vec<Entry>> {
+            self.run(|s| s.list(path, &never))
+        }
+
+        fn names(&self, path: &str) -> Vec<String> {
+            let mut names: Vec<String> = self
+                .list(path)
+                .unwrap()
+                .iter()
+                .map(|e| e.name.to_string())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    fn options(format: ListFormat) -> FtpOptions {
+        FtpOptions {
+            format,
+            ..FtpOptions::default()
+        }
+    }
+
+    const FORMATS: [ListFormat; 3] = [ListFormat::Mlsd, ListFormat::Unix, ListFormat::Dos];
+
+    #[test]
+    fn passive_replies_give_a_port_and_nothing_else() {
+        assert_eq!(
+            parse_pasv("Entering Passive Mode (192,168,1,5,19,137)."),
+            Some(19 * 256 + 137)
+        );
+        assert_eq!(parse_pasv("Entering Passive Mode 10,0,0,1,4,1"), Some(1025));
+        for bad in [
+            "(1,2,3,4,0,0)",
+            "(1,2,3,4,300,5)",
+            "(1,2,3,4,5)",
+            "no numbers",
+            "",
+        ] {
+            assert_eq!(parse_pasv(bad), None, "{bad:?}");
+        }
+        assert_eq!(
+            parse_epsv("Entering Extended Passive Mode (|||6446|)"),
+            Some(6446)
+        );
+        assert_eq!(parse_epsv("(!!!2121!)"), Some(2121));
+        for bad in [
+            "(|1|1.2.3.4|6446|)",
+            "(|||0|)",
+            "(|||99999|)",
+            "(a||6446|)",
+            "(|||6446)",
+            "6446",
+        ] {
+            assert_eq!(parse_epsv(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn reply_lines_have_a_code_and_say_if_more_follow() {
+        assert_eq!(status_of(b"220 hello"), Some((220, false)));
+        assert_eq!(status_of(b"220"), Some((220, false)));
+        assert_eq!(status_of(b"211-Features:"), Some((211, true)));
+        let bad: [&[u8]; 6] = [b"22", b"abc", b"220hello", b"099 low", b"600 high", b""];
+        for line in bad {
+            assert_eq!(status_of(line), None, "{line:?}");
+        }
+    }
+
+    /// What a server says can't end a command and begin another, or point out of the folder.
+    #[test]
+    fn nothing_that_is_not_a_name_is_put_in_a_command() {
+        assert_eq!(
+            command_line("RETR", b"/a b.txt").unwrap(),
+            b"RETR /a b.txt\r\n"
+        );
+        assert_eq!(command_line("NOOP", b"").unwrap(), b"NOOP\r\n");
+        assert_eq!(command_line("CWD", b"/\xff").unwrap(), b"CWD /\xff\xff\r\n");
+        let bad: [&[u8]; 4] = [b"/a\r\nDELE /b", b"/a\nx", b"/a\rx", b"/a\0"];
+        for arg in bad {
+            assert!(command_line("RETR", arg).is_err(), "{arg:?}");
+        }
+        assert_eq!(encode_path("/a/b c", false).unwrap(), b"/a/b c");
+        for bad in [
+            "/a/../b",
+            "/..",
+            "..",
+            "a/b",
+            "-rf",
+            "/a\r\nDELE /b",
+            "/a\0",
+            "",
+        ] {
+            assert!(encode_path(bad, false).is_err(), "{bad:?}");
+        }
+        // 报告 in GBK, only where the server's names are.
+        assert_eq!(
+            encode_path("/报告", true).unwrap(),
+            [b'/', 0xb1, 0xa8, 0xb8, 0xe6]
+        );
+        assert_eq!(encode_path("/报告", false).unwrap(), "/报告".as_bytes());
+        assert_eq!(encode_path("/abc", true).unwrap(), b"/abc");
+    }
+
+    #[test]
+    fn names_are_utf8_when_valid_and_gbk_when_not() {
+        assert_eq!(decode_name("報告".as_bytes()), ("報告".to_owned(), false));
+        assert_eq!(
+            decode_name(&[0xb1, 0xa8, 0xb8, 0xe6]),
+            ("报告".to_owned(), true)
+        );
+        assert_eq!(decode_name(b"plain"), ("plain".to_owned(), false));
+        // Not GBK either: kept as readable as it can be, not taken for GBK.
+        let (text, gbk) = decode_name(&[0x80, 0xff, 0xfe]);
+        assert!(!gbk && !text.is_empty());
+    }
+
+    #[test]
+    fn refusals_are_told_by_their_words_then_by_the_command() {
+        let reply = |code, text: &str| Reply {
+            code,
+            lines: vec![text.to_owned()],
+        };
+        let of = |code, text: &str, unknown| failure(&reply(code, text), unknown);
+        assert!(matches!(
+            of(550, "No such file or directory.", Unknown::Server),
+            RemoteError::NotFound
+        ));
+        assert!(matches!(
+            of(550, "/x does not exist", Unknown::Server),
+            RemoteError::NotFound
+        ));
+        assert!(matches!(
+            of(550, "File exists", Unknown::NotFound),
+            RemoteError::Exists
+        ));
+        assert!(matches!(
+            of(550, "Permission denied.", Unknown::NotFound),
+            RemoteError::Denied
+        ));
+        assert!(matches!(
+            of(550, "Delete operation failed.", Unknown::NotFound),
+            RemoteError::NotFound
+        ));
+        match of(550, "Create directory operation failed.", Unknown::Server) {
+            RemoteError::Server(text) => assert_eq!(text, "550 Create directory operation failed."),
+            other => panic!("{other:?}"),
+        }
+        for code in [421, 426, 530] {
+            assert!(matches!(
+                of(code, "bye", Unknown::Server),
+                RemoteError::Lost
+            ));
+        }
+        // What the server says is shown cleaned and cut.
+        let long = format!("\x1b[31mred\u{7} {}", "x".repeat(500));
+        match of(552, &long, Unknown::Server) {
+            RemoteError::Server(text) => {
+                assert!(text.chars().all(|c| !c.is_control()), "{text:?}");
+                assert!(text.chars().count() <= 170, "{}", text.len());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_password_is_not_sent_unencrypted_unless_allowed() {
+        let login = |host: &str, user: Option<&str>, password: Option<&str>, allow: bool| Login {
+            shown: host.to_owned(),
+            host: host.to_owned(),
+            port: 21,
+            user: user.map(str::to_owned),
+            password: password.map(str::to_owned),
+            allow_insecure: allow,
+        };
+        assert!(matches!(
+            login("10.0.0.5", Some("u"), Some("pw"), false).check(),
+            Err(RemoteError::Insecure)
+        ));
+        assert!(
+            login("10.0.0.5", Some("u"), Some("pw"), true)
+                .check()
+                .is_ok()
+        );
+        assert!(
+            login("127.0.0.1", Some("u"), Some("pw"), false)
+                .check()
+                .is_ok()
+        );
+        assert!(
+            login("localhost", Some("u"), Some("pw"), false)
+                .check()
+                .is_ok()
+        );
+        // Allowed, but no password yet: asked for.
+        assert!(matches!(
+            login("10.0.0.5", Some("u"), None, true).check(),
+            Err(RemoteError::NeedsLogin)
+        ));
+        // Anonymous has no password to hide, but the contents are as open: the same asking.
+        assert!(matches!(
+            login("10.0.0.5", None, None, false).check(),
+            Err(RemoteError::Insecure)
+        ));
+        assert!(login("10.0.0.5", None, None, true).check().is_ok());
+        assert!(login("127.0.0.1", None, None, false).check().is_ok());
+        // Nothing is even tried: no server is there, and it still says so at once.
+        let server = Server::new(quick());
+        let started = Instant::now();
+        let result = server.run(
+            &login("10.0.0.5", Some("u"), Some("pw"), false),
+            &never,
+            true,
+            |s| s.list("/", &never),
+        );
+        assert!(matches!(result, Err(RemoteError::Insecure)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn lists_in_every_layout_with_spaces_unicode_and_times() {
+        for format in FORMATS {
+            let fx = fixture(options(format), quick());
+            std::fs::create_dir(fx.root.join("docs")).unwrap();
+            std::fs::write(fx.root.join("a b.txt"), b"12345").unwrap();
+            std::fs::write(fx.root.join("報告.txt"), b"123").unwrap();
+            let mut entries = fx.list("/").unwrap();
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            let got: Vec<(String, EntryKind, u64)> = entries
+                .iter()
+                .map(|e| (e.name.to_string(), e.kind, e.size))
+                .collect();
+            assert_eq!(
+                got,
+                [
+                    ("a b.txt".to_owned(), EntryKind::File, 5),
+                    ("docs".to_owned(), EntryKind::Dir, 0),
+                    ("報告.txt".to_owned(), EntryKind::File, 3),
+                ],
+                "{format:?}"
+            );
+            assert!(entries.iter().all(|e| e.modified.is_some()), "{format:?}");
+            assert!(fx.list("/missing").is_err(), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_to_a_folder_is_told_from_one_to_a_file() {
+        for format in [ListFormat::Mlsd, ListFormat::Unix] {
+            let fx = fixture(
+                FtpOptions {
+                    link: true,
+                    ..options(format)
+                },
+                quick(),
+            );
+            std::fs::create_dir(fx.root.join("docs")).unwrap();
+            let entries = fx.list("/").unwrap();
+            let link = entries.iter().find(|e| &*e.name == "shortcut").unwrap();
+            assert_eq!(link.kind, EntryKind::Link { is_dir: true }, "{format:?}");
+        }
+    }
+
+    /// LIST gives times by the server's clock (here eight hours ahead of UTC: 15:45), MDTM in UTC
+    /// (07:45). The moment shown is the same either way, for folders too, and MDTM is asked once.
+    #[test]
+    fn listed_times_are_the_servers_clock() {
+        let options = FtpOptions {
+            mdtm: Some("20240115074530"),
+            ..options(ListFormat::Dos)
+        };
+        let fx = fixture(options, quick());
+        std::fs::create_dir(fx.root.join("docs")).unwrap();
+        std::fs::write(fx.root.join("docs").join("b.txt"), b"1").unwrap();
+        std::fs::write(fx.root.join("a.txt"), b"12345").unwrap();
+        let moment = listing::parse_fact_time("20240115074500").unwrap();
+        let (root, docs) = fx
+            .run(|s| Ok((s.list("/", &never)?, s.list("/docs", &never)?)))
+            .unwrap();
+        for entry in root.iter().chain(&docs) {
+            assert_eq!(entry.modified, Some(moment), "{}", entry.name);
+        }
+        let commands = fx.handle.commands();
+        let asked = commands.iter().filter(|c| c.starts_with("MDTM"));
+        assert_eq!(asked.count(), 1, "{commands:?}");
+    }
+
+    #[test]
+    fn stats_with_and_without_mlst_and_size() {
+        let cases = [
+            options(ListFormat::Mlsd),
+            options(ListFormat::Unix),
+            FtpOptions {
+                no_size: true,
+                ..options(ListFormat::Dos)
+            },
+        ];
+        for case in cases {
+            let fx = fixture(case, quick());
+            std::fs::create_dir(fx.root.join("docs")).unwrap();
+            std::fs::write(fx.root.join("a b.txt"), b"12345").unwrap();
+            let file = fx.run(|s| s.stat("/a b.txt", &never)).unwrap();
+            assert_eq!(
+                (&*file.name, file.kind, file.size),
+                ("a b.txt", EntryKind::File, 5)
+            );
+            let dir = fx.run(|s| s.stat("/docs", &never)).unwrap();
+            assert_eq!(dir.kind, EntryKind::Dir);
+            let root = fx.run(|s| s.stat("/", &never)).unwrap();
+            assert_eq!(root.kind, EntryKind::Dir);
+            assert!(matches!(
+                fx.run(|s| s.stat("/missing", &never)),
+                Err(RemoteError::NotFound)
+            ));
+        }
+    }
+
+    /// Names in GBK are read as that and written back as that: the server only knows its bytes.
+    #[test]
+    fn gbk_names_are_read_and_written_back_in_gbk() {
+        let fx = fixture(
+            FtpOptions {
+                gbk: true,
+                ..options(ListFormat::Unix)
+            },
+            quick(),
+        );
+        std::fs::write(fx.root.join("报告.txt"), b"hello").unwrap();
+        assert_eq!(fx.names("/"), ["报告.txt"]);
+        assert_eq!(fx.run(|s| s.stat("/报告.txt", &never)).unwrap().size, 5);
+        let mut out = Vec::new();
+        fx.run(|s| {
+            out.clear();
+            s.download("/报告.txt", &mut out, &never, &mut |_| {})
+        })
+        .unwrap();
+        assert_eq!(out, b"hello");
+        fx.run(|s| s.rename("/报告.txt", "/新建.txt", &never))
+            .unwrap();
+        assert!(fx.root.join("新建.txt").is_file());
+        fx.run(|s| s.mkdir("/文件夹", &never)).unwrap();
+        assert!(fx.root.join("文件夹").is_dir());
+        assert_eq!(fx.names("/"), ["文件夹", "新建.txt"]);
+    }
+
+    #[test]
+    fn utf8_servers_are_asked_for_utf8_and_get_it() {
+        let fx = fixture(options(ListFormat::Unix), quick());
+        std::fs::write(fx.root.join("報告.txt"), b"x").unwrap();
+        assert_eq!(fx.names("/"), ["報告.txt"]);
+        assert!(fx.handle.commands().iter().any(|c| c == "OPTS UTF8 ON"));
+    }
+
+    #[test]
+    fn downloads_uploads_and_the_head_of_a_file() {
+        let fx = fixture(options(ListFormat::Mlsd), quick());
+        let big: Vec<u8> = (0..300_000u32)
+            .map(|n| u8::try_from(n % 251).unwrap())
+            .collect();
+        std::fs::write(fx.root.join("big.bin"), &big).unwrap();
+        let mut got = Vec::new();
+        let mut counted = 0;
+        fx.run(|s| {
+            got.clear();
+            counted = 0;
+            s.download("/big.bin", &mut got, &never, &mut |n| counted += n)
+        })
+        .unwrap();
+        assert_eq!(got, big);
+        assert_eq!(counted, 300_000);
+        assert_eq!(
+            fx.run(|s| s.read_head("/big.bin", 10, &never)).unwrap(),
+            &big[..10]
+        );
+        assert!(matches!(
+            fx.run(|s| s.read_head("/missing", 10, &never)),
+            Err(RemoteError::NotFound)
+        ));
+        // The head left the connection in step: the same one lists next.
+        assert_eq!(fx.names("/"), ["big.bin"]);
+        let users = fx
+            .handle
+            .commands()
+            .iter()
+            .filter(|c| c.starts_with("USER"))
+            .count();
+        assert_eq!(users, 1, "one connection did all of it");
+        let mut data: &[u8] = &big;
+        fx.run(|s| s.store("/copy.bin", &mut data, &never, &mut |_| {}))
+            .unwrap();
+        assert_eq!(std::fs::read(fx.root.join("copy.bin")).unwrap(), big);
+    }
+
+    #[test]
+    fn a_name_that_is_taken_is_not_replaced() {
+        for format in [ListFormat::Mlsd, ListFormat::Unix] {
+            let fx = fixture(options(format), quick());
+            std::fs::write(fx.root.join("a.txt"), b"a").unwrap();
+            std::fs::write(fx.root.join("b.txt"), b"b").unwrap();
+            std::fs::create_dir(fx.root.join("docs")).unwrap();
+            // The test server renames over a name, as most do: the client asks first.
+            assert!(matches!(
+                fx.run(|s| s.rename("/a.txt", "/b.txt", &never)),
+                Err(RemoteError::Exists)
+            ));
+            assert!(matches!(
+                fx.run(|s| s.rename("/a.txt", "/docs", &never)),
+                Err(RemoteError::Exists)
+            ));
+            assert_eq!(std::fs::read(fx.root.join("b.txt")).unwrap(), b"b");
+            fx.run(|s| s.rename("/a.txt", "/c.txt", &never)).unwrap();
+            assert_eq!(fx.names("/"), ["b.txt", "c.txt", "docs"]);
+            assert!(matches!(
+                fx.run(|s| s.rename("/gone.txt", "/d.txt", &never)),
+                Err(RemoteError::NotFound)
+            ));
+            // The server words a taken folder name as any refusal.
+            assert!(matches!(
+                fx.run(|s| s.mkdir("/docs", &never)),
+                Err(RemoteError::Exists)
+            ));
+            fx.run(|s| s.mkdir("/new", &never)).unwrap();
+            fx.run(|s| s.remove_dir("/new", &never)).unwrap();
+            fx.run(|s| s.remove_file("/c.txt", &never)).unwrap();
+            assert!(matches!(
+                fx.run(|s| s.remove_file("/c.txt", &never)),
+                Err(RemoteError::NotFound)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_finished_upload_replaces_the_file_it_goes_over() {
+        for no_overwrite in [false, true] {
+            let fx = fixture(
+                FtpOptions {
+                    no_overwrite,
+                    ..options(ListFormat::Mlsd)
+                },
+                quick(),
+            );
+            std::fs::write(fx.root.join("a.txt"), b"old").unwrap();
+            std::fs::write(fx.root.join("part"), b"new contents").unwrap();
+            // A server that won't rename over a name has the old file removed first.
+            fx.run(|s| s.replace("/part", "/a.txt", &never)).unwrap();
+            assert_eq!(
+                std::fs::read(fx.root.join("a.txt")).unwrap(),
+                b"new contents",
+                "{no_overwrite}"
+            );
+            assert!(!fx.root.join("part").exists());
+        }
+        let temp = temp_path("/dir/a.txt");
+        assert!(
+            temp.starts_with("/dir/.arke-") && temp.strip_suffix(".part").is_some(),
+            "{temp}"
+        );
+        assert_ne!(temp, temp_path("/dir/a.txt"));
+        assert!(temp_path("/a.txt").starts_with("/.arke-"));
+    }
+
+    #[test]
+    fn a_wrong_password_or_no_account_says_so() {
+        let fx = fixture(options(ListFormat::Mlsd), quick());
+        let wrong = Login {
+            password: Some("nope".into()),
+            ..clone_login(&fx.login)
+        };
+        let server = Server::new(quick());
+        assert!(matches!(
+            server.run(&wrong, &never, true, |s| s.list("/", &never)),
+            Err(RemoteError::LoginFailed)
+        ));
+        let anonymous = Login {
+            user: None,
+            password: None,
+            ..clone_login(&fx.login)
+        };
+        assert!(matches!(
+            server.run(&anonymous, &never, true, |s| s.list("/", &never)),
+            Err(RemoteError::NeedsLogin)
+        ));
+        let open = fixture(
+            FtpOptions {
+                anonymous: true,
+                ..options(ListFormat::Mlsd)
+            },
+            quick(),
+        );
+        std::fs::write(open.root.join("x"), b"1").unwrap();
+        let guest = Login {
+            user: None,
+            password: None,
+            ..clone_login(&open.login)
+        };
+        assert_eq!(
+            server
+                .run(&guest, &never, true, |s| s.list("/", &never))
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    fn clone_login(login: &Login) -> Login {
+        Login {
+            shown: login.shown.clone(),
+            host: login.host.clone(),
+            port: login.port,
+            user: login.user.clone(),
+            password: login.password.clone(),
+            allow_insecure: login.allow_insecure,
+        }
+    }
+
+    #[test]
+    fn a_dropped_control_connection_is_replaced() {
+        let fx = fixture(options(ListFormat::Mlsd), quick());
+        std::fs::write(fx.root.join("a.txt"), b"a").unwrap();
+        assert_eq!(fx.names("/"), ["a.txt"]);
+        fx.handle.drop_connections();
+        // An operation that can be run again is, on a new connection.
+        assert_eq!(fx.names("/"), ["a.txt"]);
+        fx.handle.drop_connections();
+        // One that can't (it may have moved data) says so, and the next one works.
+        let lost = fx
+            .server
+            .run(&fx.login, &never, false, |s| s.list("/", &never));
+        assert!(matches!(lost, Err(RemoteError::Lost)));
+        assert_eq!(fx.names("/"), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_connection_idle_for_long_is_asked_before_it_is_used() {
+        let fx = fixture(options(ListFormat::Mlsd), quick());
+        assert!(fx.names("/").is_empty());
+        let mut idle = fx.server.idle.lock().pop().unwrap();
+        idle.last_used = Instant::now()
+            .checked_sub(REUSE_AFTER + Duration::from_secs(1))
+            .unwrap();
+        fx.server.idle.lock().push(idle);
+        assert!(fx.names("/").is_empty());
+        assert!(fx.handle.commands().iter().any(|c| c == "NOOP"));
+        // Dropped meanwhile: the NOOP finds out, and a new connection is made without a failure.
+        fx.handle.drop_connections();
+        let mut idle = fx.server.idle.lock().pop().unwrap();
+        idle.last_used = Instant::now()
+            .checked_sub(REUSE_AFTER + Duration::from_secs(1))
+            .unwrap();
+        fx.server.idle.lock().push(idle);
+        let listed = fx
+            .server
+            .run(&fx.login, &never, false, |s| s.list("/", &never));
+        assert!(listed.is_ok());
+    }
+
+    #[test]
+    fn a_data_connection_that_stalls_times_out() {
+        let fx = fixture(
+            FtpOptions {
+                stall_data: true,
+                ..options(ListFormat::Unix)
+            },
+            Tuning {
+                data: Duration::from_millis(400),
+                reply: Duration::from_secs(1),
+                ..quick()
+            },
+        );
+        std::fs::write(fx.root.join("a.txt"), b"a").unwrap();
+        let started = Instant::now();
+        assert!(matches!(fx.list("/"), Err(RemoteError::Timeout)));
+        let mut out = Vec::new();
+        let download = fx.run(|s| s.download("/a.txt", &mut out, &never, &mut |_| {}));
+        assert!(
+            matches!(download, Err(RemoteError::Timeout)),
+            "{download:?}"
+        );
+        let mut data: &[u8] = b"x";
+        let upload = fx.run(|s| s.store("/new.txt", &mut data, &never, &mut |_| {}));
+        assert!(matches!(upload, Err(RemoteError::Timeout)), "{upload:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // The connection that stalled is not used again.
+        assert!(fx.server.idle.lock().is_empty());
+    }
+
+    #[test]
+    fn cancel_stops_a_transfer_at_once() {
+        let fx = fixture(
+            FtpOptions {
+                slow: true,
+                ..options(ListFormat::Mlsd)
+            },
+            quick(),
+        );
+        // 100 blocks of 4 KiB, 20 ms apart: two seconds if left alone.
+        std::fs::write(fx.root.join("big.bin"), vec![7u8; 400_000]).unwrap();
+        let stop = AtomicBool::new(false);
+        let cancel = || stop.load(Ordering::SeqCst);
+        let started = Instant::now();
+        let mut out = Vec::new();
+        let result = fx.server.run(&fx.login, &cancel, false, |s| {
+            s.download("/big.bin", &mut out, &cancel, &mut |_| {
+                stop.store(true, Ordering::SeqCst);
+            })
+        });
+        assert!(matches!(result, Err(RemoteError::Cancelled)), "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(!out.is_empty() && out.len() < 400_000);
+        assert!(
+            fx.server.idle.lock().is_empty(),
+            "a cut off connection is not kept"
+        );
+        // Cancelled before it began: nothing is even connected.
+        let result = fx
+            .server
+            .run(&fx.login, &|| true, false, |s| s.list("/", &never));
+        assert!(matches!(result, Err(RemoteError::Cancelled)));
+    }
+
+    /// A source that gives a few blocks and then says stop.
+    struct Blocks<'a>(&'a AtomicBool, u8);
+
+    impl Read for Blocks<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.1 += 1;
+            if self.1 > 2 {
+                self.0.store(true, Ordering::SeqCst);
+            }
+            buf[..4].fill(b'z');
+            Ok(4)
+        }
+    }
+
+    #[test]
+    fn an_upload_that_is_cancelled_ends_its_connection() {
+        let fx = fixture(options(ListFormat::Mlsd), quick());
+        let stop = AtomicBool::new(false);
+        let cancel = || stop.load(Ordering::SeqCst);
+        let mut reader = Blocks(&stop, 0);
+        let result = fx.server.run(&fx.login, &cancel, false, |s| {
+            s.store("/part", &mut reader, &cancel, &mut |_| {})
+        });
+        assert!(matches!(result, Err(RemoteError::Cancelled)), "{result:?}");
+        assert!(fx.server.idle.lock().is_empty());
+    }
+
+    #[test]
+    fn names_that_are_paths_are_not_in_a_listing() {
+        for format in [ListFormat::Mlsd, ListFormat::Unix, ListFormat::Dos] {
+            let fx = fixture(
+                FtpOptions {
+                    hostile: Some(Hostile::EvilNames),
+                    ..options(format)
+                },
+                quick(),
+            );
+            assert_eq!(fx.names("/"), ["ok.txt"], "{format:?}");
+        }
+    }
+
+    #[test]
+    fn a_passive_reply_cannot_send_the_client_elsewhere() {
+        // PASV names another host: the data goes to the server's own.
+        let fx = fixture(
+            FtpOptions {
+                no_epsv: true,
+                hostile: Some(Hostile::PasvElsewhere),
+                ..options(ListFormat::Unix)
+            },
+            quick(),
+        );
+        std::fs::write(fx.root.join("a.txt"), b"a").unwrap();
+        assert_eq!(fx.names("/"), ["a.txt"]);
+        assert!(fx.handle.commands().iter().any(|c| c == "PASV"));
+        // A port that is not one.
+        for no_epsv in [false, true] {
+            let fx = fixture(
+                FtpOptions {
+                    no_epsv,
+                    hostile: Some(Hostile::BadPasv),
+                    ..options(ListFormat::Unix)
+                },
+                quick(),
+            );
+            assert!(
+                matches!(fx.list("/"), Err(RemoteError::Server(_))),
+                "{no_epsv}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_that_talks_without_end_is_refused() {
+        for hostile in [Hostile::HugeReply, Hostile::EndlessReply] {
+            let fx = fixture(
+                FtpOptions {
+                    hostile: Some(hostile),
+                    ..options(ListFormat::Unix)
+                },
+                quick(),
+            );
+            let started = Instant::now();
+            assert!(
+                matches!(fx.list("/"), Err(RemoteError::Server(_))),
+                "{hostile:?}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(3), "{hostile:?}");
+        }
+        let fx = fixture(
+            FtpOptions {
+                hostile: Some(Hostile::HugeListing),
+                ..options(ListFormat::Mlsd)
+            },
+            Tuning {
+                max_listing: 100_000,
+                ..quick()
+            },
+        );
+        assert!(matches!(fx.list("/"), Err(RemoteError::Server(_))));
+    }
+
+    #[test]
+    fn a_server_that_is_not_there_is_unreachable() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let login = Login {
+            shown: format!("127.0.0.1:{port}"),
+            host: "127.0.0.1".into(),
+            port,
+            user: Some("u".into()),
+            password: Some("p".into()),
+            allow_insecure: false,
+        };
+        let result = Server::new(quick()).run(&login, &never, true, |s| s.list("/", &never));
+        assert!(matches!(result, Err(RemoteError::Unreachable(_))));
+    }
+}

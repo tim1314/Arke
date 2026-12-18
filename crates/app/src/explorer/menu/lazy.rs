@@ -20,6 +20,7 @@ use std::sync::Arc;
 use gpui::Context;
 use rust_i18n::t;
 
+use super::parts::sync_pins;
 use super::windows_menu::{
     classic_labels, find_pinned, is_duplicate_submenu, pin_key, repeats_rows, shell_rows_mut,
 };
@@ -112,13 +113,14 @@ impl ContextMenu {
 
     /// Pinned commands not in the menu yet (`pinned` in pin order).
     fn missing_pins(&self, pinned: &[String]) -> Vec<String> {
-        let Some(children) = self.shell_children() else {
+        if self.shell_slot.is_none() {
             return Vec::new();
-        };
+        }
         pinned
             .iter()
             .filter(|key| {
-                find_pinned(children, key).is_none()
+                !self.hides_name(key)
+                    && self.find_read(key).is_none()
                     && !self
                         .parts
                         .iter()
@@ -326,14 +328,23 @@ impl Explorer {
         self.ask_fill(serial, session, index);
     }
 
+    /// The whole Windows menu was read while submenus of it were open already, drawn as they were
+    /// the last time: one filled only when opened is filled now, as if it had just been.
+    pub(super) fn fill_open_submenus(&mut self) {
+        let open = (self.context_menu.open.as_ref()).map_or_else(Vec::new, |m| m.open.clone());
+        for (level, ix) in open.into_iter().enumerate() {
+            self.fill_lazy_submenu(level, ix);
+        }
+    }
+
     /// The menu or one of its parts was read, or a submenu filled: fill the submenus pinned
     /// commands are still hidden in, without waiting for them to be opened.
     pub(super) fn fill_lazy_for_pins(&mut self, cx: &mut Context<Self>) {
         // A pinned submenu opened while it was drawn ahead of its source, now in: filled as if
         // it had just been opened (#88).
         let open_pin = self.context_menu.open.as_ref().and_then(|m| {
-            let (ix, slot) = (*m.open.first()?, m.shell_slot?);
-            (ix < slot && ix + m.pinned_rows >= slot).then_some(ix)
+            let ix = *m.open.first()?;
+            m.is_pinned_row(ix).then_some(ix)
         });
         if let Some(ix) = open_pin {
             self.fill_lazy_submenu(0, ix);
@@ -463,7 +474,11 @@ impl Explorer {
                 && menu.left_filling.contains(&filled.index)
                 && !menu.open.starts_with(&open_path)
             {
-                if menu.expanded {
+                // Greyed instead where the rows below it aren't to move (`recall.rs`).
+                let stays = path.len() == 1 && menu.drop_item(path[0]);
+                if stays {
+                    cx.notify();
+                } else if menu.expanded {
                     // The rows in the menu follow it (`refresh_inline`).
                     if let Some(source) = menu.shell_children_mut() {
                         remove_at(source, &path);
@@ -493,12 +508,8 @@ impl Explorer {
             };
             put_filled(entries, &path, filled.result);
         }
-        let pinned = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .menu_pinned
-            .clone();
-        menu.sync_pinned(&pinned);
+        sync_pins(menu, cx);
+        self.run_pending_pin(cx);
         self.fill_lazy_for_pins(cx);
         cx.notify();
     }

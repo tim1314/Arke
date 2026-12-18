@@ -86,6 +86,13 @@ impl Cached {
 #[derive(Default)]
 pub(crate) struct TotalsCache(RefCell<Option<Cached>>);
 
+impl TotalsCache {
+    /// Forgets the totals (`fresh.rs`); the next draw adds them up again.
+    pub(super) fn forget(&self) {
+        self.0.borrow_mut().take();
+    }
+}
+
 impl Explorer {
     /// Totals of the selection in the list on screen, so items in expanded tree folders count
     /// too. `None` with nothing selected, more than [`SIZE_SUM_MAX`] selected, or no list.

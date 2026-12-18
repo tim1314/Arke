@@ -121,7 +121,7 @@ impl Explorer {
             "toggle-sync",
             Icon::Link,
             self.pane.synced,
-            format!("{} (Ctrl+Shift+S)", t!("compare.sync_tip")),
+            crate::commands::with_key(t!("compare.sync_tip"), "toggle_sync_browsing", cx),
             cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleSync)),
         )
         .into_any_element()
@@ -133,7 +133,7 @@ impl Explorer {
             "toggle-compare",
             Icon::Compare,
             self.pane.comparing,
-            format!("{} (Ctrl+Shift+D)", t!("compare.compare_tip")),
+            crate::commands::with_key(t!("compare.compare_tip"), "compare_folders", cx),
             cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleCompare)),
         )
         .into_any_element()

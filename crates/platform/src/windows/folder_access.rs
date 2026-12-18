@@ -26,16 +26,18 @@
 //! - Owned by TrustedInstaller (`C:\Program Files\WindowsApps`, much of `C:\Windows`): Windows'
 //!   servicing keeps them, and administrators may not change their permissions; File Explorer's
 //!   Continue ends in "You have been denied permission" there.
-//! - Inside the Windows folder, or a place Windows keeps for itself at a drive's root
-//!   (`System Volume Information`, `$Recycle.Bin`, `WindowsApps`, also under `Program Files`):
-//!   known by path for when the owner can't be read. The Windows folder is Arke's choice: the
-//!   article says never to change the permissions of the operating system's folders (its example
-//!   is `C:\Windows\ServiceProfiles`), though File Explorer would offer Continue there.
+//! - A place Windows keeps for itself at a drive's root (`System Volume Information`,
+//!   `$Recycle.Bin`, `WindowsApps`, also under `Program Files`): known by path for when the owner
+//!   can't be read.
+//!
+//! The rest of the Windows folder isn't among them (#1718): what refuses the user there, such as
+//! `C:\Windows\Prefetch`, `Temp` or `System32\config`, belongs to the system or the administrators,
+//! who may change its permissions, and File Explorer offers Continue there too.
 //!
 //! The checks only run once a folder failed to list (the error path), on a background thread.
 
 use std::ffi::{OsStr, c_void};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 use arke_core::wide;
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
@@ -57,7 +59,7 @@ use windows::core::{PCWSTR, PWSTR};
 
 /// `NT SERVICE\TrustedInstaller`, the account Windows' servicing (Windows Modules Installer)
 /// owns its files as.
-const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1850242599-2329063814";
+const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
 /// How a local folder that couldn't be listed stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,8 +82,6 @@ pub enum Why {
     HiddenSystem,
     /// TrustedInstaller owns it.
     TrustedInstaller,
-    /// It is inside the Windows folder.
-    WindowsFolder,
     /// A place Windows keeps for itself at a drive's root (`System Volume Information`,
     /// `$Recycle.Bin`, `WindowsApps`).
     SystemPlace,
@@ -128,11 +128,10 @@ pub fn check(path: &Path) -> Access {
 /// anything.
 pub fn protection(path: &Path) -> Option<Why> {
     let long = arke_core::path::verbatim(path);
-    let windows = std::env::var_os("SystemRoot").map_or_else(PathBuf::new, PathBuf::from);
     Facts {
         hidden_system: hidden_and_system(&long),
         trusted_installer: owned_by_trusted_installer(&long),
-        place: system_place(path, &windows),
+        place: system_place(path),
     }
     .why()
 }
@@ -187,15 +186,12 @@ fn owned_by_trusted_installer(path: &Path) -> bool {
         && super::elevation::sid_text(owner).is_some_and(|sid| sid == TRUSTED_INSTALLER)
 }
 
-/// Whether `path` is inside the Windows folder `windows`, or at a place Windows keeps for itself
-/// at a drive's root: `System Volume Information`, `$Recycle.Bin`, `WindowsApps` (also under
-/// `Program Files` and `Program Files (x86)`). Names only; letter case aside.
-fn system_place(path: &Path, windows: &Path) -> Option<Why> {
+/// Whether `path` is at a place Windows keeps for itself at a drive's root: `System Volume
+/// Information`, `$Recycle.Bin`, `WindowsApps` (also under `Program Files` and `Program Files
+/// (x86)`). Names only; letter case aside.
+fn system_place(path: &Path) -> Option<Why> {
     fn is(name: &OsStr, text: &str) -> bool {
         name.eq_ignore_ascii_case(text)
-    }
-    if !windows.as_os_str().is_empty() && arke_core::path::is_within(path, windows) {
-        return Some(Why::WindowsFolder);
     }
     let names: Vec<&OsStr> = path
         .components()
@@ -325,7 +321,21 @@ fn win32_code(err: &windows::core::Error) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use windows::Win32::Security::{ACL_REVISION, InitializeAcl};
+
+    /// On this Windows: its component store is TrustedInstaller's, the folder for temporary files
+    /// isn't.
+    #[test]
+    fn trusted_installer_is_known_as_the_owner() {
+        let windows = std::env::var_os("SystemRoot")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        assert_eq!(
+            protection(&windows.join("WinSxS")),
+            Some(Why::TrustedInstaller)
+        );
+        assert!(!owned_by_trusted_installer(&std::env::temp_dir()));
+    }
 
     /// Hidden and System decide first, then the owner, then the place.
     #[test]
@@ -335,7 +345,7 @@ mod tests {
         let hidden = Facts {
             hidden_system: true,
             trusted_installer: true,
-            place: Some(Why::WindowsFolder),
+            place: Some(Why::SystemPlace),
         };
         assert_eq!(hidden.why(), Some(Why::HiddenSystem));
         let servicing = Facts {
@@ -353,11 +363,7 @@ mod tests {
 
     #[test]
     fn the_places_windows_keeps_are_known_by_path() {
-        let windows = Path::new(r"C:\Windows");
-        let place = |path: &str| system_place(Path::new(path), windows);
-        for path in [r"C:\Windows\ServiceProfiles", r"c:\windows\system32\config"] {
-            assert_eq!(place(path), Some(Why::WindowsFolder), "{path}");
-        }
+        let place = |path: &str| system_place(Path::new(path));
         for path in [
             r"C:\System Volume Information",
             r"D:\System Volume Information\x",
@@ -373,14 +379,15 @@ mod tests {
         for path in [
             r"C:\Users\other",
             r"C:\Program Files\App",
-            r"C:\Windowsy",
+            // File Explorer offers Continue in the Windows folder too (#1718).
+            r"C:\Windows\Prefetch",
+            r"c:\windows\system32\config",
             r"C:\Data\WindowsApps",
             r"C:\Data\System Volume Information",
             r"D:\Projects",
         ] {
             assert_eq!(place(path), None, "{path}");
         }
-        assert_eq!(system_place(Path::new(r"C:\x"), Path::new("")), None);
     }
 
     #[test]

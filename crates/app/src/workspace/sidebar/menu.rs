@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use arke_core::filetype::FileKind;
+use arke_core::archive_path::{in_archive, is_archive_root};
+use arke_remote::mtp::Access as DeviceAccess;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, KeyDownEvent, MouseDownEvent,
     MouseMoveEvent, Pixels, Point, SharedString, Window, canvas, div, prelude::*, px, svg,
@@ -13,12 +15,12 @@ use rust_i18n::t;
 
 use super::submenu::{HoverWait, RowBounds, opens_submenu};
 use super::tree::place_default_name;
-use super::{SidebarAction, SidebarRow, row};
+use super::{SidebarAction, SidebarRow, folder_or_root, root_icon, row};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{
     Cues, MenuCommand, MenuConfirm, MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight,
-    MenuUp, access_key_text, access_text, assign_access, glyph_for, kind_icon, submenu_chevron,
+    MenuUp, access_key_text, access_text, assign_access, fixed_by_path, glyph_for, submenu_chevron,
 };
 use crate::settings::{FAVORITES_MAX, Settings, SettingsStore};
 use crate::shell::{Access, Place, PlaceKind};
@@ -67,6 +69,7 @@ pub(super) const fn list_command(action: &SidebarAction) -> Option<MenuCommand> 
         A::Properties(..) => C::Properties,
         A::MoreOptions(_) => C::MoreOptions,
         A::OpenFile(_) => C::Open,
+        A::OpenAsFolder(_) => C::OpenAsFolder,
         A::RevealFile(_) => C::OpenFileLocation,
         _ => return None,
     })
@@ -97,7 +100,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::TogglePinTab(_) => Icon::Pin,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
-        A::HidePlace(_) => Icon::EyeOff,
+        A::HidePlace(_) | A::HideHomePart(_) => Icon::EyeOff,
         A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
         A::ShelfToHere { is_move: false } => Icon::Copy,
         A::ShelfReveal(_) | A::HistoryJump { .. } | A::TimelineStep { .. } => Icon::Folder,
@@ -125,7 +128,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::WindowMaximize => Icon::WinMax,
         A::WindowRestore => Icon::WinRestore,
         A::WindowClose => Icon::WinClose,
-        A::OpenSettings => Icon::Settings,
+        A::OpenSettings | A::HomeSettings => Icon::Settings,
         A::SetSidebarPeek(_) => Icon::Sidebar,
         A::ToggleFollow(true) | A::FavoritesAsList(true) => Icon::Check,
         A::Layout(action) => return action.glyph(),
@@ -148,6 +151,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::Properties(..)
         | A::MoreOptions(_)
         | A::OpenFile(_)
+        | A::OpenAsFolder(_)
         | A::RevealFile(_)
         | A::ToggleFollow(false)
         | A::FavoritesAsList(false)
@@ -213,8 +217,9 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::MoreOptions(_) => "more",
         A::HidePlace(_) => "hide_place",
         // The icon buttons have the list's own letters (`explorer/menu/side.rs`), and Paste has
-        // none, as in the menu of a folder in the list.
-        A::CutItem(_)
+        // none, as in the menu of a folder in the list. Nor has "Open as a folder".
+        A::OpenAsFolder(_)
+        | A::CutItem(_)
         | A::RenameFolder(_)
         | A::DeleteFolder { .. }
         | A::PasteInto(_)
@@ -236,6 +241,8 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::MoreWorkspaces
         | A::OpenCommandPalette
         | A::TabsToSide
+        | A::HideHomePart(_)
+        | A::HomeSettings
         | A::Layout(_) => return None,
     })
 }
@@ -267,6 +274,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::OpenInSplit(_)
         | A::OpenRecycleInNewTab
         | A::OpenFile(_)
+        | A::OpenAsFolder(_)
         | A::RevealFile(_)
         | A::ShelfReveal(_) => 0,
         A::TogglePin(_)
@@ -275,7 +283,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::MoveToTiles(_)
         | A::RenamePlace(_)
         | A::RenameFavorite(_)
-        | A::HidePlace(_) => 1,
+        | A::HidePlace(_)
+        | A::HideHomePart(_) => 1,
         // The Recycle Bin row's own commands, a group of their own between opening and the
         // favorites' rows; a recent file's own row, after its properties (in another menu).
         A::EmptyRecycleBin | A::RestoreAllRecycled | A::RemoveRecent(_) => 13,
@@ -307,7 +316,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::ReopenClosedTab => 5,
         A::Unsplit(_) | A::CloseSide(_) => 6,
         A::WindowMinimize | A::WindowMaximize | A::WindowRestore | A::WindowClose => 7,
-        A::OpenSettings => 8,
+        A::OpenSettings | A::HomeSettings => 8,
         A::ShelfToHere { .. } => 9,
         A::ShelfClear | A::ShelfRemove(_) => 10,
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
@@ -343,11 +352,16 @@ fn is_system_drive(path: &Path) -> bool {
 }
 
 /// Whether files can go into `path`, for Paste in its menu: any folder, drive or share, also one
-/// that can't be deleted ([`is_plain_folder`]). Not a server, which only lists its shares, a phone,
-/// which Arke only reads, a disc (`is_optical` says of a drive's root, without asking the disk) or
-/// a drive's Recycle Bin.
+/// that can't be deleted ([`is_plain_folder`]). Not a server, which only lists its shares, a
+/// phone's top, which holds only its storages (what a device takes in a storage, it says: see
+/// `can_paste_into`), a disc (`is_optical` says of a drive's root, without asking the disk), a
+/// drive's Recycle Bin or a folder in an archive that can't be changed.
 fn takes_files(path: &Path, places: &[Place], is_optical: impl Fn(&Path) -> bool) -> bool {
-    let phone = arke_core::remote::RemoteUrl::from_path(path).is_some_and(|u| u.scheme.is_mtp());
+    if in_archive(path) {
+        return fixed_by_path(path).is_none();
+    }
+    let phone = arke_core::remote::RemoteUrl::from_path(path)
+        .is_some_and(|u| u.scheme.is_mtp() && u.is_root());
     let disc = || {
         places.iter().any(|p| {
             matches!(p.kind, PlaceKind::Drive { remote: false, .. })
@@ -365,20 +379,32 @@ fn in_recycle_bin(path: &Path) -> bool {
 
 /// Whether the folder `path` of the sidebar's tree can be cut, renamed and deleted from its menu.
 /// Not a drive, a server or a share of one, a place the sidebar or Windows keeps (the user's own
-/// folders such as Documents, a cloud folder, a saved location), anything on a phone, which Arke
-/// only reads, nor what is in a drive's Recycle Bin, which has its page.
-fn is_plain_folder(path: &Path, places: &[Place], settings: &Settings) -> bool {
+/// folders such as Documents, a cloud folder, a saved location), a phone's storage, or a folder
+/// on a phone that said it doesn't let its folders be renamed or deleted (`device`, what it
+/// allows there; #737), an archive or what is in one that can't be changed, nor what is in a
+/// drive's Recycle Bin, which has its page.
+fn is_plain_folder(
+    path: &Path,
+    places: &[Place],
+    settings: &Settings,
+    device: Option<DeviceAccess>,
+) -> bool {
     use arke_core::path::key;
     // A drive's root and a share have no parent.
     if path.parent().is_none() || arke_core::net::bare_server(path).is_some() {
         return false;
     }
+    let changes = |url: &arke_core::remote::RemoteUrl| {
+        let in_storage = arke_remote::mtp::segments(&url.path).len() > 1;
+        in_storage && device.is_none_or(|device| device.rename && device.delete)
+    };
     if arke_core::remote::RemoteUrl::from_path(path)
-        .is_some_and(|url| url.is_root() || url.scheme.is_mtp())
+        .is_some_and(|url| url.is_root() || (url.scheme.is_mtp() && !changes(&url)))
     {
         return false;
     }
-    if in_recycle_bin(path) {
+    let fixed = || is_archive_root(path) || fixed_by_path(path).is_some();
+    if (in_archive(path) && fixed()) || in_recycle_bin(path) {
         return false;
     }
     let mine = key(path);
@@ -398,8 +424,14 @@ pub(in crate::workspace) fn file_menu(
     settings: &Settings,
 ) -> Vec<SidebarRow> {
     let path = path.to_path_buf();
-    let mut items = vec![
-        row(t!("menu.open"), SidebarAction::OpenFile(path.clone())),
+    let mut items = vec![row(t!("menu.open"), SidebarAction::OpenFile(path.clone()))];
+    if let Some(folder) = crate::explorer::enter::as_folder(&path) {
+        items.push(row(
+            t!("menu.open_as_folder"),
+            SidebarAction::OpenAsFolder(folder),
+        ));
+    }
+    items.extend([
         row(
             t!("menu.open_file_location"),
             SidebarAction::RevealFile(path.clone()),
@@ -412,7 +444,7 @@ pub(in crate::workspace) fn file_menu(
             },
             SidebarAction::TogglePinFile(path.clone()),
         ),
-    ];
+    ]);
     if favorite {
         items.push(row(
             t!("menu.rename"),
@@ -480,7 +512,7 @@ fn menu_detail(action: &SidebarAction) -> Option<SharedString> {
         SidebarAction::HistoryJump { loc, .. } | SidebarAction::TimelineStep { loc, .. } => loc
             .as_folder()
             .and_then(arke_core::path::parent)
-            .map(|p| p.display().to_string().into()),
+            .map(|p| arke_core::path::shown_text(&p).into()),
         // How many tabs a saved workspace opens, as its row in the Workspaces panel says.
         SidebarAction::OpenWorkspace { tabs, .. } => {
             Some(tn!("workspaces.tabs", *tabs).into_owned().into())
@@ -525,8 +557,10 @@ impl Workspace {
         };
         let top = depth == 0;
         // A folder of the tree is there itself; a favorite is only a link to its folder.
-        let own =
-            matches!(at, MenuFor::Tree { .. }) && !top && is_plain_folder(path, places, settings);
+        let device = crate::remote_shell::device_allows(&view.services.remotes, path);
+        let own = matches!(at, MenuFor::Tree { .. })
+            && !top
+            && is_plain_folder(path, places, settings, device);
         let mut items = vec![row(
             t!("sidebar.open_in_new_tab"),
             SidebarAction::OpenInNewTab(place.clone()),
@@ -659,9 +693,10 @@ impl Workspace {
             }
         }
 
-        // What the file list's menu has for a folder. An SFTP or WebDAV location is no folder
-        // Windows can open; a bare `\\server` only lists its shares (no Terminal or Properties).
-        let remote = arke_core::remote::is_remote(path);
+        // What the file list's menu has for a folder. An SFTP or WebDAV location or one in an
+        // archive is no folder Windows can open; a bare `\\server` only lists its shares (no
+        // Terminal or Properties).
+        let remote = arke_core::site::off_disk(path);
         let server = arke_core::net::bare_server(path).is_some();
         if !remote && !server {
             items.push(row(
@@ -695,7 +730,8 @@ impl Workspace {
             t!("menu.copy_path"),
             SidebarAction::CopyPath(place.clone()),
         ));
-        if !remote && !server {
+        // An archive says itself what is in it.
+        if (!remote && !server) || in_archive(path) {
             items.push(row(
                 t!("menu.properties"),
                 SidebarAction::Properties(place.clone(), true),
@@ -1213,6 +1249,7 @@ impl Workspace {
         let menu = self.menu.as_ref()?;
         let owner = menu.popup.owner();
         let open = self.open_sub_menu_row(cx);
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let mut rows: Vec<AnyElement> = Vec::with_capacity(menu.items.len() * 2);
         for (ix, (label, action)) in menu.items.iter().enumerate() {
             if line_before(&menu.items, ix) {
@@ -1229,10 +1266,13 @@ impl Workspace {
                 );
             }
             let action = action.clone();
-            let folder = matches!(
-                action,
-                SidebarAction::HistoryJump { .. } | SidebarAction::TimelineStep { .. }
-            );
+            let history = match &action {
+                SidebarAction::HistoryJump { loc, .. }
+                | SidebarAction::TimelineStep { loc, .. } => {
+                    Some(loc.as_folder().and_then(|path| root_icon(path, &places)))
+                }
+                _ => None,
+            };
             // Where a history folder is, so two folders of the same name tell apart.
             let detail = menu_detail(&action);
             let shortcut = self.menu_shortcut(&action, cx);
@@ -1240,17 +1280,20 @@ impl Workspace {
             // "Expand to open folder" in the menu of the sidebar's empty space has its check, and
             // "Show all as list" in the Favorites heading's.
             let checked = menu_checked(&action);
-            // A history folder is drawn as a folder; the other rows get their command's icon.
-            let glyph = if folder { None } else { menu_glyph(&action) };
+            // A history folder is drawn as a folder, or as the drive or server it is; the other
+            // rows get their command's icon.
+            let glyph = if history.is_some() {
+                None
+            } else {
+                menu_glyph(&action)
+            };
             let mark = div()
                 .size(theme::icon())
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(folder, |d| {
-                    d.child(kind_icon(FileKind::Folder, theme::icon()))
-                })
+                .children(history.map(folder_or_root))
                 .children(glyph.map(|glyph| {
                     svg()
                         .path(glyph.path())
@@ -1297,8 +1340,8 @@ impl Workspace {
                     .child(mark)
                     .child(
                         div()
-                            .when(folder, gpui::Styled::flex_none)
-                            .when(!folder, |d| d.flex_1().min_w_0().truncate())
+                            .when(history.is_some(), gpui::Styled::flex_none)
+                            .when(history.is_none(), |d| d.flex_1().min_w_0().truncate())
                             .child(access_text(label.clone(), access, menu.cues)),
                     )
                     .when_some(detail, |d, detail| {
@@ -1645,7 +1688,7 @@ mod tests {
             }],
             ..Settings::default()
         };
-        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings);
+        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings, None);
         for path in [
             r"C:\",
             r"E:\",
@@ -1660,8 +1703,10 @@ mod tests {
             r"C:\$RECYCLE.BIN\S-1-5-21",
             "sftp://me@box/",
             "sftp://me@box/srv",
+            "mtp://phone",
             "mtp://phone/Storage",
-            "mtp://phone/Storage/DCIM",
+            "archive://D:/old/pack.zip!",
+            "archive://D:/old/pack.7z!/photos",
         ] {
             assert!(!can(path), "{path}");
         }
@@ -1672,13 +1717,25 @@ mod tests {
             r"\\nas\docs\team\old",
             r"\\wsl.localhost\Ubuntu\srv",
             "sftp://me@box/srv/old",
+            "mtp://phone/Storage/DCIM",
+            "archive://D:/old/pack.zip!/photos",
         ] {
             assert!(can(path), "{path}");
         }
+        // A folder on a phone, as far as the phone lets its folders be renamed and deleted.
+        let dcim = Path::new("mtp://phone/Storage/DCIM");
+        let device = |access| is_plain_folder(dcim, &places, &settings, Some(access));
+        assert!(device(DeviceAccess::ALL));
+        assert!(!device(DeviceAccess::default()));
+        let deletes_only = DeviceAccess {
+            delete: true,
+            ..DeviceAccess::default()
+        };
+        assert!(!device(deletes_only));
     }
 
-    /// Paste needs only a place files can go into: the ones above too, but no server, phone, disc
-    /// or Recycle Bin.
+    /// Paste needs only a place files can go into: the ones above too, but no server, phone's top,
+    /// disc or Recycle Bin. A phone's folder takes what the phone says (`can_paste_into`).
     #[test]
     #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn files_are_pasted_into_anything_but_what_takes_none() {
@@ -1699,6 +1756,9 @@ mod tests {
             r"\\nas\docs",
             r"\\nas\docs\old",
             "sftp://me@box/srv",
+            "mtp://phone/Storage/DCIM",
+            "archive://D:/old/pack.zip!",
+            "archive://D:/old/pack.zip!/photos",
         ] {
             assert!(takes(path), "{path}");
         }
@@ -1708,7 +1768,7 @@ mod tests {
             r"\\nas",
             r"C:\$Recycle.Bin",
             "mtp://phone",
-            "mtp://phone/Storage/DCIM",
+            "archive://D:/old/pack.7z!/photos",
         ] {
             assert!(!takes(path), "{path}");
         }

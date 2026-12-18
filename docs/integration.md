@@ -59,7 +59,7 @@ echo {"v":1,"cmd":"state"} | arke.exe --api -
 - `open` and `run` act on the Arke window used last.
 - A relative `path` is taken from the folder the command runs in.
 - `arke.exe "D:\Folder"` keeps working as before (in single window mode it opens a tab in the
-  window used last).
+  window used last). Given an archive, it opens it as a folder.
 - `arke.exe --search "text"` opens a new window that searches the whole computer for `text`
   (the same as Ctrl+K and typing it). It starts Arke when none is running.
 
@@ -104,7 +104,9 @@ ignored.
 
 - `path` is a full path: a folder, a drive (`D:\`), a share (`\\server\share`) or a server
   location Arke can open (`sftp://...`).
-- A file's path opens its folder with the file selected.
+- A file's path opens its folder with the file selected, an archive's too. With a separator behind
+  it (`C:\docs\pack.zip\`), or as a path through it (`C:\docs\pack.zip\photos`), the archive opens
+  as a folder.
 - `select` holds names of items in that folder (`"report.docx"`); a full path counts as its name.
 - With no window open (only the notification area icon), a window opens on `path`.
 
@@ -163,8 +165,9 @@ ignored.
 | `kind` | Other fields | Meaning |
 | --- | --- | --- |
 | `folder` | `path` | A folder, drive or network share (`\\server\share`) |
-| `remote` | `url` | An SFTP or WebDAV location |
+| `remote` | `url` | An SFTP, WebDAV or FTP location |
 | `search` | `query`, and `path` (what is searched; absent when searching the whole PC) | Search results |
+| `archive` | `path` (the archive file), `inside` (the folder in it, `photos/2024`; empty at its top) | A folder in an archive. Its items have no path another program could open, so `selection` is empty |
 | `home` | none | Home |
 | `recycle_bin` | none | The Recycle Bin |
 | `other` | none | Settings, What's new and other pages |

@@ -76,7 +76,7 @@ fn start_tab_drag(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 /// Starts dragging list row `row` of `view`.
-fn start_row_drag(cx: &mut VisualTestContext, view: &Entity<Explorer>, row: usize) {
+pub(super) fn start_row_drag(cx: &mut VisualTestContext, view: &Entity<Explorer>, row: usize) {
     let (bounds, height) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
     let at = point(
         bounds.left() + px(60.),
@@ -85,12 +85,16 @@ fn start_row_drag(cx: &mut VisualTestContext, view: &Entity<Explorer>, row: usiz
     start_drag_at(cx, at);
 }
 
-fn move_to(cx: &mut VisualTestContext, at: Point<gpui::Pixels>) {
+pub(super) fn move_to(cx: &mut VisualTestContext, at: Point<gpui::Pixels>) {
     cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
     cx.run_until_parked();
 }
 
-fn release_at(cx: &mut VisualTestContext, at: Point<gpui::Pixels>, modifiers: Modifiers) {
+pub(super) fn release_at(
+    cx: &mut VisualTestContext,
+    at: Point<gpui::Pixels>,
+    modifiers: Modifiers,
+) {
     cx.simulate_mouse_move(at, Some(MouseButton::Left), modifiers);
     cx.run_until_parked();
     cx.simulate_mouse_up(at, MouseButton::Left, modifiers);

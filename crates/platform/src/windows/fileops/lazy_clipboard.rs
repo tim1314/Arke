@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::{
     EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber, RegisterClipboardFormatW,
@@ -202,6 +203,92 @@ fn format_id(format: Format) -> u32 {
 /// same shape as [`super::drag::drag_data_object`] gives a drag. `None` as soon as `go_on` says no,
 /// or if a path can't be parsed.
 fn ids_for_paths(paths: &[PathBuf], go_on: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+    if let Some(folder) = super::drag::common_parent(paths) {
+        match ids_in_folder(folder, paths, go_on) {
+            Some(bytes) => return Some(bytes),
+            None if !go_on() => return None,
+            // A name the folder can't parse: each whole path, as before.
+            None => {}
+        }
+    }
+    ids_by_whole_paths(paths, go_on)
+}
+
+/// [`ids_for_paths`] for items that share `folder`: the folder parsed once, then each item by its
+/// name in it. Parsing each whole path asks about every folder on the way again, for every item
+/// (20,000 files in one folder took 35 s so on a PC with real-time antivirus). The same IDs: the
+/// folder's, and each item's one-level ID in it. `None` if told to stop or a name can't be parsed.
+fn ids_in_folder(
+    folder: &std::path::Path,
+    paths: &[PathBuf],
+    go_on: &dyn Fn() -> bool,
+) -> Option<Vec<u8>> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::{
+        ILGetSize, IShellFolder, SHGetDesktopFolder, SHParseDisplayName,
+    };
+    use windows::core::HSTRING;
+    /// An ID list the shell allocated, freed on drop.
+    struct Id(*mut ITEMIDLIST);
+    impl Drop for Id {
+        fn drop(&mut self) {
+            // SAFETY: allocated with CoTaskMemAlloc by the shell (SHParseDisplayName,
+            // ParseDisplayName); freed once.
+            unsafe { CoTaskMemFree(Some(self.0.cast_const().cast())) };
+        }
+    }
+    impl Id {
+        fn bytes(&self) -> Vec<u8> {
+            // SAFETY: a valid, zero-terminated list, alive while its bytes are copied.
+            let size = unsafe { ILGetSize(Some(self.0.cast_const())) } as usize;
+            // SAFETY: ILGetSize gave the list's length with the terminator.
+            unsafe { std::slice::from_raw_parts(self.0.cast::<u8>(), size) }.to_vec()
+        }
+    }
+    let mut id = std::ptr::null_mut();
+    // SAFETY: the name is NUL-terminated; id is an out variable, owned right after on success.
+    unsafe {
+        SHParseDisplayName(
+            &HSTRING::from(folder.as_os_str()),
+            None,
+            &raw mut id,
+            0,
+            None,
+        )
+    }
+    .ok()?;
+    let folder_id = Id(id);
+    // SAFETY: no arguments; COM is up on the owner thread.
+    let desktop = unsafe { SHGetDesktopFolder() }.ok()?;
+    // SAFETY: the desktop folder binds any absolute ID list; folder_id lives through the call.
+    let shell_folder: IShellFolder =
+        unsafe { desktop.BindToObject(folder_id.0.cast_const(), None) }.ok()?;
+    let mut items = Vec::with_capacity(paths.len());
+    for path in paths {
+        if !go_on() {
+            return None;
+        }
+        let mut child = std::ptr::null_mut();
+        // SAFETY: the name is NUL-terminated; child is a valid out pointer, owned right after.
+        unsafe {
+            shell_folder.ParseDisplayName(
+                HWND::default(),
+                None,
+                &HSTRING::from(path.file_name()?),
+                None,
+                &raw mut child,
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()?;
+        items.push(Id(child).bytes());
+    }
+    Some(cida_bytes(&folder_id.bytes(), &items))
+}
+
+/// [`ids_for_paths`] by parsing each whole path.
+fn ids_by_whole_paths(paths: &[PathBuf], go_on: &dyn Fn() -> bool) -> Option<Vec<u8>> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
@@ -306,6 +393,23 @@ impl Owner {
 
 static OWNER: OnceLock<Option<Owner>> = OnceLock::new();
 
+/// The files the owner window put on the clipboard, until another program replaces them.
+static GIVEN: Mutex<Option<ClipboardFiles>> = Mutex::new(None);
+
+/// The files Arke put on the clipboard, while its owner window still owns it: what Arke's own paste
+/// takes without opening the clipboard. A program that asks for a promised format holds the
+/// clipboard open until it is rendered (the ID list of 20,000 files took 35 s on a PC with
+/// real-time antivirus), and a paste that tried to open it meanwhile failed as busy. `None` once
+/// another program put something there: emptying the clipboard made it the owner.
+pub(super) fn own_files() -> Option<ClipboardFiles> {
+    let owner = OWNER.get()?.as_ref()?;
+    // SAFETY: only asks which window owns the clipboard; it isn't opened.
+    if unsafe { GetClipboardOwner() }.ok()? != owner.window() {
+        return None;
+    }
+    GIVEN.lock().clone()
+}
+
 fn owner() -> Option<&'static Owner> {
     OWNER
         .get_or_init(|| {
@@ -407,6 +511,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_DESTROYCLIPBOARD => {
             STATE.with(|s| *s.borrow_mut() = None);
+            *GIVEN.lock() = None;
             LRESULT(0)
         }
         WM_APP => {
@@ -512,6 +617,12 @@ fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, Platf
         return Err(PlatformError::ClipboardEmpty);
     }
     let ahead = paths.iter().any(|p| crate::windows::is_network_path(p));
+    // Known again only once they are on the clipboard.
+    *GIVEN.lock() = None;
+    let given = ClipboardFiles {
+        paths: paths.clone(),
+        cut,
+    };
     let payload = Payload::new(paths, cut, ahead, Rc::new(ids_for_paths));
     let immediate = payload.immediate();
     let shared = Rc::new(RefCell::new(payload));
@@ -533,6 +644,7 @@ fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, Platf
         STATE.with(|s| *s.borrow_mut() = None);
     }
     result?;
+    *GIVEN.lock() = Some(given);
     // SAFETY: only reads the sequence number.
     Ok(unsafe { GetClipboardSequenceNumber() })
 }
@@ -845,5 +957,88 @@ mod tests {
         assert!((word(12) as usize) < bytes.len());
         assert_eq!(ids_for_paths(&[], &|| true), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The paths the items of a CIDA stand for: the folder's ID joined with each item's.
+    fn paths_in(cida: &[u8]) -> Vec<PathBuf> {
+        use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+        use windows::Win32::UI::Shell::{GPFIDL_DEFAULT, ILCombine, ILFree, SHGetPathFromIDListEx};
+        let word = |at: usize| u32::from_le_bytes(cida[at..at + 4].try_into().unwrap()) as usize;
+        // ITEMIDLIST is byte-aligned: a list can start anywhere in the bytes.
+        let id = |ix: usize| cida[word(4 + 4 * ix)..].as_ptr().cast::<ITEMIDLIST>();
+        (1..=word(0))
+            .map(|ix| {
+                // SAFETY: both are whole, zero-terminated lists inside `cida`; the result is a new
+                // list, freed below.
+                let full = unsafe { ILCombine(Some(id(0)), Some(id(ix))) };
+                let mut buf = vec![0u16; 32_768];
+                // SAFETY: full is a valid absolute list; buf is writable for its whole length.
+                let got = unsafe { SHGetPathFromIDListEx(full, &mut buf, GPFIDL_DEFAULT) };
+                // SAFETY: allocated by ILCombine above, freed once.
+                unsafe { ILFree(Some(full.cast_const())) };
+                assert!(got.as_bool(), "item {ix} has a path");
+                let len = buf.iter().position(|&c| c == 0).unwrap();
+                PathBuf::from(String::from_utf16_lossy(&buf[..len]))
+            })
+            .collect()
+    }
+
+    /// Items of one folder get their IDs by name in it: the folder and the items they stand for
+    /// are those of each whole path parsed (the bytes may differ: the shell may reach the folder
+    /// another way, through the user's folder say).
+    #[test]
+    fn ids_by_name_in_the_folder_are_those_of_the_whole_paths() {
+        let tmp = crate::windows::long_tempdir("arke-lazy-ids-");
+        let names = ["a.txt", "b 報告.txt", "sub"];
+        let paths: Vec<PathBuf> = names.iter().map(|n| tmp.path().join(n)).collect();
+        std::fs::write(&paths[0], "a").unwrap();
+        std::fs::write(&paths[1], "b").unwrap();
+        std::fs::create_dir(&paths[2]).unwrap();
+        let _com = Com::init().unwrap();
+        let by_name = ids_in_folder(tmp.path(), &paths, &|| true).unwrap();
+        let whole = ids_by_whole_paths(&paths, &|| true).unwrap();
+        assert_eq!(paths_in(&by_name), paths);
+        assert_eq!(paths_in(&whole), paths);
+        assert_eq!(
+            ids_in_folder(tmp.path(), &paths, &|| false),
+            None,
+            "stops when told to"
+        );
+        let missing = vec![tmp.path().join("not there.txt")];
+        assert_eq!(ids_in_folder(tmp.path(), &missing, &|| true), None);
+    }
+
+    /// Arke's own paste reads the files it put on the clipboard without opening it: a program
+    /// asking for the promised ID list holds the clipboard open until it is rendered, and with
+    /// 20,000 files a paste meanwhile failed as busy (12-18). Once something else is put there,
+    /// the clipboard is read again.
+    #[test]
+    #[ignore = "uses the system clipboard: run by hand"]
+    fn own_files_are_read_while_another_program_holds_the_clipboard() {
+        let files = ClipboardFiles {
+            paths: paths(),
+            cut: true,
+        };
+        let seq = set(&files).unwrap();
+        let (opened_tx, opened) = flume::bounded(1);
+        let (done, done_rx) = flume::bounded::<()>(1);
+        let holder = std::thread::spawn(move || {
+            let held = OpenedClipboard::open(None).unwrap();
+            opened_tx.send(()).unwrap();
+            let _ = done_rx.recv_timeout(Duration::from_secs(10));
+            drop(held);
+        });
+        opened.recv().unwrap();
+        let started = std::time::Instant::now();
+        let (read, read_seq) = super::super::clipboard_files().unwrap().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "it didn't wait for the clipboard"
+        );
+        assert_eq!((read, read_seq), (files, seq));
+        done.send(()).unwrap();
+        holder.join().unwrap();
+        super::super::set_clipboard_text("other").unwrap();
+        assert_eq!(own_files(), None);
     }
 }

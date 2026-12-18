@@ -525,6 +525,11 @@ impl Shell for SystemShell {
         default_entry(path).is_some_and(|e| e.id == arke_platform::linux::DESKTOP_ID)
     }
 
+    /// No app for the type, or one that opens folders too: a file manager.
+    fn opens_as_folder(&self, path: &Path) -> bool {
+        default_entry(path).is_none_or(|e| e.mime_types.iter().any(|t| t == mime::DIRECTORY))
+    }
+
     fn open_many(
         &self,
         paths: &[PathBuf],

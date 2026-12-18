@@ -57,7 +57,7 @@ Opening and navigating:
 | Keys | Action |
 | --- | --- |
 | Enter | Open the item (a folder opens in the same tab) |
-| Ctrl+Enter | Open the folder in a new tab (several selected: each in its own, up to 8) |
+| Ctrl+Enter | Open the folder, or the archive Arke opens as one, in a new tab (several selected: each in its own, up to 8) |
 | Shift+Enter | Open file location (from search results, go to the folder that holds the item) |
 | Alt+Enter | Properties |
 | Backspace or Alt+Up | Go up to the parent folder |
@@ -96,6 +96,9 @@ keyboard starts on the confirm button:
 | Y | Confirm |
 | N · Esc | Cancel |
 
+The question about items that don't fit the Recycle Bin starts on Cancel instead, and Y does nothing
+there.
+
 When a copy or move meets names that are already taken, Arke lists them in one dialog. The
 keyboard starts on Continue:
 
@@ -126,6 +129,9 @@ Ctrl+mouse wheel changes the pictures' size.
 In the List view, Up and Down move to the previous and next item (on into the next column), Left
 and Right to the item beside in the column before or after, and Page Up and Page Down a screen of
 columns. The mouse wheel scrolls the columns sideways.
+
+In the columns view, Left goes up and Right into the selected folder, and any key that moves the
+selection brings the current column back into view. Shift+mouse wheel scrolls to the levels above.
 
 Columns view, "Expand folders in the list", "Collapse all groups" and "Expand all groups" have no
 key by default; use the command palette or assign a key in Settings.
@@ -159,7 +165,9 @@ keyboard starts on its first button, which a screen reader announces.
 | Home, End | First or last button |
 | Space or Enter | Press the button |
 | Tab, Shift+Tab | In an open Sort or View options panel: the next or previous choice, round the ends |
-| Esc | Close the Sort or View options panel if it is open, otherwise go back to the file list |
+| Up, Down | In the Sort panel: the next or previous row (Ascending and Descending are one row) |
+| Left, Right | In the Sort panel: between Ascending and Descending; Right (or Enter) opens "Group by" or "Folders" on its current choice, Left goes back |
+| Esc | Close the Sort panel's "Group by" or "Folders", then the Sort or View options panel, otherwise go back to the file list |
 
 ## Layout editor
 
@@ -304,9 +312,11 @@ Open a folder in a split from Go to folder with Shift+Enter.
 | Ctrl+, | Open Settings |
 | Ctrl+F | Find a setting (the search box at the top) |
 | Up, Down, Enter | In an open dropdown or the settings found: move and choose |
-| Delete | Context menu: remove the pinned command or "Open with" program the keyboard is on |
-| Shift+Alt+Up, Down · Shift+Alt+Home, End | Context menu: move the pinned command the keyboard is on one place · to the first or last place |
-| Esc | Clear the search box, or close Settings |
+| Delete | Context menu: remove the "Open with" program the keyboard is on |
+| Shift+Alt+Up, Down · Shift+Alt+Home, End | Customize menu order: move the row the keyboard is on one place · to the first or last place |
+| Delete | Customize menu order: put the row the keyboard is on into Hidden items (in Hidden items: back into the menu) |
+| Ctrl+Z | Customize menu order: take the last change back |
+| Esc | Clear the search box, back from Customize menu order to Context menu, or close Settings |
 
 Sections that expand and dropdowns open with Enter, or with the screen reader's default action.
 
@@ -316,7 +326,8 @@ Sections that expand and dropdowns open with Enter, or with the screen reader's 
 | --- | --- |
 | Ctrl+F | Filter the Recycle Bin by name or original location; on Home, search this PC |
 | Down, Enter | From the page's search box, into the list (Recycle Bin) |
-| Up, Down, Page Up, Page Down, Home, End | Move through the items (Recycle Bin) |
+| Up, Down, Page Up, Page Down, Home, End | Move through the items (Recycle Bin); Left and Right too in its Icons view |
+| Ctrl+Shift+6 · Ctrl+Shift+1 to 4 · Ctrl+wheel | Details · the icon sizes · a size smaller or larger (Recycle Bin, as in a folder) |
 | Shift+Alt+Left, Right · Shift+Alt+Up, Down · Shift+Alt+Home, End | Move the favorite card the keyboard is on one place · a row up or down, where Up or Down goes · to the first or last place (Home) |
 | Ctrl+A | Select all the items shown (Recycle Bin) |
 | Enter | Confirm the highlighted choice |

@@ -337,7 +337,8 @@ impl TextInput {
     /// Wraps the text onto as many rows as it takes, each centered, the box growing down to at
     /// most `max_lines` rows and scrolling inside past that, as File Explorer's rename box under
     /// an icon (#982). `None`: one line, scrolled sideways (the default). Up and Down move between
-    /// the rows. Not for a password field.
+    /// the rows, and Home and End go to the row's start and end (with Shift they select). Not for
+    /// a password field.
     pub fn set_wrap(&mut self, max_lines: Option<usize>, cx: &mut Context<Self>) {
         let max_lines = max_lines.map(|lines| lines.max(1));
         if self.wrap_lines == max_lines {
@@ -540,11 +541,39 @@ impl TextInput {
     }
 
     fn select_home(&mut self, _: &SelectHome, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(0, window, cx);
+        self.go_to_edge(false, true, window, cx);
     }
 
     fn select_end(&mut self, _: &SelectEnd, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.content.len(), window, cx);
+        self.go_to_edge(true, true, window, cx);
+    }
+
+    /// Home or End (`end`), moving the caret or with Shift (`select`) the selection: to the start
+    /// or the end of the text, in a box that wraps of the row the caret is on, as in an edit box of
+    /// several lines.
+    fn go_to_edge(&mut self, end: bool, select: bool, window: &Window, cx: &mut Context<Self>) {
+        let row_edge = self.last_wrap.as_ref().map(|wrapped| {
+            let cursor = self.display_offset(self.cursor_offset());
+            let row = wrapped.caret_row(cursor, self.pinned_row());
+            let edge = if end {
+                wrapped.end_of(row)
+            } else {
+                wrapped.rows.get(row).map_or(0, |r| r.start)
+            };
+            (edge, row)
+        });
+        let offset = match row_edge {
+            Some((edge, _)) => self.content.floor_char_boundary(self.content_offset(edge)),
+            None if end => self.content.len(),
+            None => 0,
+        };
+        if select {
+            self.select_to(offset, window, cx);
+        } else {
+            self.move_to(offset, window, cx);
+        }
+        // Where one row ends the next starts: the caret stays on the row it was sent to.
+        self.caret_row = row_edge.map(|(_, row)| (offset, row));
     }
 
     /// Ctrl+Backspace: erases back to the start of the word (a selection is erased instead).
@@ -587,11 +616,11 @@ impl TextInput {
     }
 
     fn home(&mut self, _: &Home, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, window, cx);
+        self.go_to_edge(false, false, window, cx);
     }
 
     fn end(&mut self, _: &End, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), window, cx);
+        self.go_to_edge(true, false, window, cx);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
@@ -660,7 +689,7 @@ impl TextInput {
 
     fn menu_up(&mut self, _: &MenuUp, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.is_none() {
-            if !self.move_by_row(false, window, cx) {
+            if !self.move_by_row(false, false, window, cx) {
                 cx.propagate();
             }
             return;
@@ -670,7 +699,7 @@ impl TextInput {
 
     fn menu_down(&mut self, _: &MenuDown, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.is_none() {
-            if !self.move_by_row(true, window, cx) {
+            if !self.move_by_row(true, false, window, cx) {
                 cx.propagate();
             }
             return;
@@ -686,23 +715,35 @@ impl TextInput {
         self.select_to_end(true, window, cx);
     }
 
-    /// Shift+Up or Shift+Down in a box of one line: the selection to the start or the end of the
-    /// text, as in a Windows edit box. The open edit menu takes the keys as Up and Down; a box
-    /// that wraps keeps its rows, so the key goes on to what is around it as before.
+    /// Shift+Up or Shift+Down: in a box of one line the selection to the start or the end of the
+    /// text, as in a Windows edit box; in a box that wraps the selection to the row above or
+    /// below, and past the first or last row to the start or the end. The open edit menu takes the
+    /// keys as Up and Down.
     fn select_to_end(&mut self, end: bool, window: &Window, cx: &mut Context<Self>) {
         if self.menu.is_some() {
             self.move_in_menu(end, cx);
         } else if self.wrap_lines.is_some() {
-            cx.propagate();
+            // False only before the first frame has drawn the rows: the key goes on as before.
+            if !self.move_by_row(end, true, window, cx) {
+                cx.propagate();
+            }
         } else {
             self.select_to(if end { self.content.len() } else { 0 }, window, cx);
         }
     }
 
     /// Up or Down in a box that wraps: the caret to the row above or below, under where it is,
-    /// as in a Windows edit box of several lines. False where there is no such row (or the box
-    /// doesn't wrap), so the key goes on to what is around the box, as in a one-line box.
-    fn move_by_row(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) -> bool {
+    /// as in a Windows edit box of several lines; with `extend` (Shift) the selection reaches
+    /// there instead, and past the first or last row the start or the end of the text. False where
+    /// there is no such row (or the box doesn't wrap), so the key goes on to what is around the
+    /// box, as in a one-line box.
+    fn move_by_row(
+        &mut self,
+        down: bool,
+        extend: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(wrapped) = self.last_wrap.as_ref() else {
             return false;
         };
@@ -710,22 +751,26 @@ impl TextInput {
         let pinned = self.pinned_row();
         let row = wrapped.caret_row(cursor, pinned);
         let target = if down {
-            row + 1
+            Some(row + 1)
         } else {
-            match row.checked_sub(1) {
-                Some(target) => target,
-                None => return false,
-            }
+            row.checked_sub(1)
         };
-        if target >= wrapped.rows.len() {
-            return false;
-        }
+        let Some(target) = target.filter(|&target| target < wrapped.rows.len()) else {
+            if extend {
+                self.select_to(if down { self.content.len() } else { 0 }, window, cx);
+            }
+            return extend;
+        };
         let x = wrapped.caret_at(cursor, self.caret_side(), pinned).x;
         let (offset, side) = wrapped.offset_in_row(target, x);
         let offset = self
             .content
             .floor_char_boundary(self.content_offset(offset));
-        self.move_to(offset, window, cx);
+        if extend {
+            self.select_to(offset, window, cx);
+        } else {
+            self.move_to(offset, window, cx);
+        }
         self.set_clicked_side(offset, side);
         self.caret_row = Some((offset, target));
         true
@@ -3370,14 +3415,14 @@ mod wrap_tests {
         // Rows of 12, 12 and 6 letters, each centered.
         cx.update(|window, cx| {
             input.update(cx, |input, cx| {
-                assert!(input.move_by_row(true, window, cx));
+                assert!(input.move_by_row(true, false, window, cx));
                 assert_eq!(input.cursor_offset(), 12, "the second row's start");
-                assert!(input.move_by_row(true, window, cx));
+                assert!(input.move_by_row(true, false, window, cx));
                 assert_eq!(input.cursor_offset(), 24, "the third row's start");
                 // No row below the last: the key goes on, as in a one-line box.
-                assert!(!input.move_by_row(true, window, cx));
+                assert!(!input.move_by_row(true, false, window, cx));
                 // Up from the start of the short last row: under it, 3 letters into the second.
-                assert!(input.move_by_row(false, window, cx));
+                assert!(input.move_by_row(false, false, window, cx));
                 assert_eq!(input.cursor_offset(), 15);
             });
         });
@@ -3410,6 +3455,64 @@ mod wrap_tests {
                 input.on_mouse_down(&press, window, cx);
                 input.is_selecting = false;
                 assert_eq!(input.cursor_offset(), 27, "{:?}", input.selection());
+            });
+        });
+    }
+
+    /// Shift+Up and Shift+Down select by row, and past the first or last row to the start or the
+    /// end of the text (#1593).
+    #[gpui::test]
+    fn shift_up_and_down_select_by_row(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = narrow(cx, 6);
+        input.update(cx, |input, cx| {
+            input.set_text("a".repeat(30), cx);
+            input.select_range(5..5, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                // Rows of 12, 12 and 6 letters: the same letter of the next row, then of the last
+                // (3 letters in from its left edge), then the end.
+                assert!(input.move_by_row(true, true, window, cx));
+                assert_eq!(input.selection(), 5..17);
+                assert!(input.move_by_row(true, true, window, cx));
+                assert_eq!(input.selection(), 5..26);
+                assert!(input.move_by_row(true, true, window, cx));
+                assert_eq!(input.selection(), 5..30, "no row below: to the end");
+                assert!(input.move_by_row(false, true, window, cx));
+                assert_eq!(input.selection(), 5..21);
+                // The selection turns round the letter it started at.
+                input.select_range(5..5, cx);
+                assert!(input.move_by_row(false, true, window, cx));
+                assert_eq!(input.selection(), 0..5, "no row above: to the start");
+            });
+        });
+    }
+
+    /// Home and End go to the start and the end of the row the caret is on, and stay on it where
+    /// the row ends at the start of the next.
+    #[gpui::test]
+    fn home_and_end_go_to_the_row(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = narrow(cx, 6);
+        input.update(cx, |input, cx| {
+            input.set_text("a".repeat(30), cx);
+            input.select_range(15..15, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.go_to_edge(false, false, window, cx);
+                assert_eq!(input.cursor_offset(), 12, "the second row's start");
+                input.select_range(15..15, cx);
+                input.go_to_edge(true, false, window, cx);
+                assert_eq!(input.cursor_offset(), 24, "the second row's end");
+                assert_eq!(input.pinned_row(), Some(1), "drawn at the end of that row");
+                input.select_range(15..15, cx);
+                input.go_to_edge(false, true, window, cx);
+                assert_eq!(input.selection(), 12..15);
+                input.select_range(15..15, cx);
+                input.go_to_edge(true, true, window, cx);
+                assert_eq!(input.selection(), 15..24);
             });
         });
     }

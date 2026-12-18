@@ -229,8 +229,10 @@ impl Workspace {
             ExplorerEvent::NetLogin(path) => {
                 // The pane that asked (`locate` found it at tab_ix, pane_ix) reopens the path.
                 let view = Some(source.clone());
-                // Log in to the share root (\\server\share), not a folder below it.
-                let share = arke_core::net::share_root(path).unwrap_or_else(|| path.clone());
+                // Log in to the share root (\\server\share), not a folder below it; for an
+                // archive, to the share its file is on.
+                let file = arke_core::archive_path::holding_file(path);
+                let share = arke_core::net::share_root(&file).unwrap_or(file);
                 self.open_net_dialog(
                     NetDialogKind::Login { share },
                     view.map(|v| (v, path.clone())),
@@ -241,6 +243,12 @@ impl Workspace {
             // Record once per real navigation. Doing this in observe would make two panes trigger each other via settings.
             ExplorerEvent::PageShown { .. } | ExplorerEvent::PageHidden { .. } => {
                 self.on_history_page(source, event, window, cx);
+            }
+            // In a pane not looked at, the folder under the page shows, as when a page closes.
+            ExplorerEvent::PageBack(page) => {
+                if self.active_view().entity_id() == source.entity_id() && !self.page_shown() {
+                    self.show_history_page(source, *page, window, cx);
+                }
             }
             ExplorerEvent::OpenHome => self.open_home(false, window, cx),
             ExplorerEvent::UpToHome(drive) => self.open_home_from_drive(drive, window, cx),

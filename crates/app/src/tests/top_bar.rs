@@ -558,7 +558,7 @@ fn a_narrow_search_box_shows_the_short_placeholder(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(800.), px(650.)));
     settle(cx);
     let narrow = placeholder(cx);
-    assert_eq!(narrow, t!("filter.placeholder").into_owned());
+    assert_eq!(narrow, format!("{} (Ctrl+F)", t!("filter.placeholder")));
     assert!(!narrow.contains("reports"));
     cx.simulate_resize(size(px(1600.), px(650.)));
     settle(cx);
@@ -1446,6 +1446,38 @@ fn tooltips_clear_the_pointer(cx: &mut TestAppContext) {
     }
 }
 
+/// A pointer that jumps off a button and out of the window takes the button's tooltip with it, and
+/// none comes up for a button it had left before its tooltip was due. Nothing in the window was
+/// moved over on the way out, so only the window's "the pointer is gone" tells.
+#[gpui::test]
+fn a_tooltip_goes_when_the_pointer_leaves_the_window(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_deep(cx, 1200.);
+    let button = bounds(cx, "sidebar-toggle").center();
+    let leave = |cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui::MouseExitEvent {
+            position: button,
+            ..Default::default()
+        });
+        settle(cx);
+    };
+    hover_for_tooltip(cx, button);
+    assert!(cx.debug_bounds("tooltip-card").is_some(), "over the button");
+    leave(cx);
+    assert!(cx.debug_bounds("tooltip-card").is_none(), "gone with it");
+
+    cx.simulate_mouse_move(button, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(100));
+    leave(cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1500));
+    settle(cx);
+    assert!(cx.debug_bounds("tooltip-card").is_none(), "left too soon");
+
+    hover_for_tooltip(cx, button);
+    assert!(cx.debug_bounds("tooltip-card").is_some(), "back over it");
+}
+
 /// The search box's placeholder always starts with the same verb, whatever the scope (#388): the
 /// folder shown, the subfolders of it, the whole PC. The shortcut hint stays on the folder one.
 #[gpui::test]
@@ -1471,7 +1503,7 @@ fn the_search_placeholder_follows_the_scope(cx: &mut TestAppContext) {
     let in_zh = |cx: &mut VisualTestContext, scope: Scope, locale: &str| {
         view.update(cx, |v, cx| {
             v.set_scope(scope, cx);
-            v.filter_placeholder(locale, false)
+            v.filter_placeholder(locale, false, cx)
         })
     };
     assert_eq!(in_zh(cx, Scope::Here, "zh-TW"), "搜尋「reports」（Ctrl+F）");

@@ -131,8 +131,90 @@ impl NetProbe for WinNetProbe {
     }
 
     fn shares(&self, server: &str) -> std::io::Result<Vec<Share>> {
-        server_shares(server)
+        server_shares(server).or_else(|err| {
+            if has_no_share_list(&err)
+                && let Some(shares) = shares_from_shell(server)
+            {
+                log::info!("{server}: {} shares from the shell", shares.len());
+                return Ok(shares);
+            }
+            Err(err)
+        })
     }
+}
+
+/// Whether [`server_shares`] failed because no Windows server is behind the name to ask for its
+/// shares. `\\tsclient`, the drives redirected over Remote Desktop, is a network provider of its
+/// own: there is nothing to connect the question to, and it fails as an invalid network address
+/// (#1804).
+fn has_no_share_list(err: &std::io::Error) -> bool {
+    const ERROR_NOT_SUPPORTED: i32 = 50;
+    const RPC_S_INVALID_NET_ADDR: i32 = 1707;
+    matches!(
+        err.raw_os_error(),
+        Some(ERROR_NOT_SUPPORTED | RPC_S_INVALID_NET_ADDR)
+    )
+}
+
+/// The shared folders of `server` as File Explorer lists them, which asks the network provider
+/// the name belongs to. `None` when the shell can't list it. Touches the network; call from a
+/// background thread.
+fn shares_from_shell(server: &str) -> Option<Vec<Share>> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    use windows::Win32::UI::Shell::{
+        BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName,
+        SIGDN_DESKTOPABSOLUTEPARSING,
+    };
+    use windows::core::HSTRING;
+
+    let _com = super::fileops::Com::init().ok()?;
+    let name = HSTRING::from(format!(r"\\{server}"));
+    // Every call below runs on this thread, where COM is initialized, on interfaces freshly
+    // obtained here.
+    // SAFETY: as above; the name is NUL-terminated and outlives the call.
+    let place: IShellItem = unsafe { SHCreateItemFromParsingName(&name, None) }.ok()?;
+    // SAFETY: as above.
+    let items = unsafe { place.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) }.ok()?;
+    let mut shares = Vec::new();
+    loop {
+        let mut slot = [None];
+        // Ignored: at the end nothing is returned, whatever the answer.
+        // SAFETY: as above; slot has room for the one item asked for.
+        let _ = unsafe { items.Next(&mut slot, None) };
+        let [Some(item)] = slot else {
+            return Some(shares);
+        };
+        // Printers are listed among the shares too.
+        // SAFETY: as above.
+        let folder = unsafe { item.GetAttributes(SFGAO_FOLDER) }
+            .is_ok_and(|attributes| attributes.0 & SFGAO_FOLDER.0 != 0);
+        if !folder {
+            continue;
+        }
+        // SAFETY: as above.
+        let Ok(text) = (unsafe { item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING) }) else {
+            continue;
+        };
+        // SAFETY: a NUL-terminated string the call allocated.
+        let path = unsafe { text.to_string() }.unwrap_or_default();
+        // SAFETY: allocated with CoTaskMemAlloc for this caller; copied above and not used after
+        // this.
+        unsafe { CoTaskMemFree(Some(text.0.cast_const().cast())) };
+        if let Some(name) = share_name(&path) {
+            shares.push(Share {
+                name: name.to_owned(),
+                kind: arke_core::net::STYPE_DISKTREE,
+            });
+        }
+    }
+}
+
+/// `share` of `\\server\share`; `None` for anything else.
+fn share_name(path: &str) -> Option<&str> {
+    let (server, share) = path.strip_prefix(r"\\")?.split_once('\\')?;
+    let share = share.trim_end_matches('\\');
+    (!server.is_empty() && !share.is_empty() && !share.contains('\\')).then_some(share)
 }
 
 /// The shares `server` offers (`NetShareEnum`, level 1: name and type). Runs as the current user,
@@ -679,6 +761,27 @@ mod tests {
         assert_eq!(probe.unc(Path::new(r"\\?\C:\Windows")), None);
         assert_eq!(probe.unc(Path::new(r"C:\Windows")), None);
         assert_eq!(probe.unc(Path::new("relative")), None);
+    }
+
+    /// #1804: the shell is asked only where no server is there to give its shares. One that is
+    /// down or wants a sign-in is told as before.
+    #[test]
+    fn only_a_place_without_a_server_is_listed_by_the_shell() {
+        let asks = |code: i32| has_no_share_list(&std::io::Error::from_raw_os_error(code));
+        assert!(asks(1707), "Remote Desktop's redirected drives");
+        assert!(asks(50));
+        for code in [5, 53, 67, 1219, 1326, 1702, 1722] {
+            assert!(!asks(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_share_is_named_by_its_path() {
+        assert_eq!(share_name(r"\\tsclient\C"), Some("C"));
+        assert_eq!(share_name(r"\\tsclient\My files\"), Some("My files"));
+        assert_eq!(share_name(r"\\tsclient"), None);
+        assert_eq!(share_name(r"\\tsclient\C\sub"), None);
+        assert_eq!(share_name("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), None);
     }
 
     #[test]

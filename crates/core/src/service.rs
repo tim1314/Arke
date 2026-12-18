@@ -22,7 +22,10 @@
 //! background costs no thread of its own and nothing while its folder doesn't change, and its
 //! list stays current.
 
+mod ahead;
 mod watch_hub;
+
+pub use ahead::ListAhead;
 
 use parking_lot::Mutex;
 use rust_i18n::t;
@@ -32,8 +35,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::archive_path::ArchivePath;
 use crate::entry::Entry;
-use crate::fs::{Change, Fs};
+use crate::fs::{Change, ChangeEvent, DirIter, Fs, Listed, Outdated};
 use crate::model::Delta;
 use crate::net::{FailKind, NetProbe};
 use crate::sort::SortSpec;
@@ -55,7 +59,7 @@ fn watch_pool() -> &'static crate::pool::Pool {
 }
 
 /// Options for [`DirService::navigate`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListOptions {
     /// Order of the entries in each snapshot.
     pub sort: SortSpec,
@@ -108,6 +112,14 @@ pub enum IoEvent {
         /// The file.
         path: PathBuf,
     },
+    /// The path leads through an archive file, as places in archives are shown and typed
+    /// (`C:\docs\pack.zip\photos`). The UI goes to the place it means.
+    InArchive {
+        /// Request this answers.
+        generation: Gen,
+        /// The place, as Arke writes it ([`crate::archive_path`]).
+        place: PathBuf,
+    },
     /// The folder is a Windows folder shortcut (`desktop.ini` + `target.lnk`). The UI resolves
     /// `target.lnk` and navigates to (or shells) its target instead.
     FolderShortcut {
@@ -155,6 +167,8 @@ pub struct DirService {
     recheck: Arc<Mutex<Option<flume::Sender<()>>>>,
     /// The current folder's watch, to stop when it is left.
     watch_stop: Arc<Mutex<Option<watch_hub::WatchId>>>,
+    /// The listing this service came with, if it began as a [`ListAhead`].
+    ahead: Mutex<ahead::Ahead>,
     /// How often watch and recheck threads woke up (tests check they don't poll).
     #[cfg(test)]
     wakeups: Arc<std::sync::atomic::AtomicUsize>,
@@ -216,6 +230,12 @@ const OUTCOME_FAILED: u8 = 2;
 const PROBE_GRACE: Duration = Duration::from_millis(1500);
 /// Streaming snapshot interval: slow (network) directories send what they have so far this often.
 pub const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
+/// Whether a snapshot is due is asked after each of this many first items, which a slow server may
+/// hand out a few at a time, and then only after every [`CLOCK_EVERY`]th: in a big folder,
+/// reading the clock for every item adds up.
+const CLOCK_ALWAYS: usize = 512;
+/// See [`CLOCK_ALWAYS`].
+const CLOCK_EVERY: usize = 16;
 /// Debounce for coalescing watch events.
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(120);
 /// Maximum delay while events keep arriving.
@@ -234,6 +254,7 @@ impl DirService {
             cache: Arc::default(),
             recheck: Arc::default(),
             watch_stop: Arc::default(),
+            ahead: Mutex::default(),
             #[cfg(test)]
             wakeups: Arc::default(),
         }
@@ -260,7 +281,13 @@ impl DirService {
     }
 
     /// Starts listing `path`. Returns the new generation immediately and does no I/O itself.
+    ///
+    /// The first request of a service that began as a [`ListAhead`] goes on with that listing if
+    /// it is the one asked for; [`Self::take_ahead`] then has what it found so far.
     pub fn navigate(&self, path: PathBuf, opts: ListOptions) -> Gen {
+        if self.ahead.lock().claim(&path, &opts) {
+            return self.current_gen();
+        }
         let generation = self.current.fetch_add(1, Ordering::AcqRel) + 1;
         self.stop_threads();
         let job = Job {
@@ -295,6 +322,19 @@ impl DirService {
             }
         }));
         generation
+    }
+
+    /// What the [`ListAhead`] this service began as has found for the request that went on with it,
+    /// in order; from now on its events go to the sink. Nothing for any other request. Call it
+    /// once after the first [`Self::navigate`], and handle these before anything from the sink.
+    pub fn take_ahead(&self) -> Vec<IoEvent> {
+        let claimed = self.ahead.lock().take_claimed();
+        claimed.map_or_default(|relay| relay.pass_on(Arc::clone(&self.sink)))
+    }
+
+    /// Whether [`Self::take_ahead`] would give the folder's full listing now.
+    pub fn listed_ahead(&self) -> bool {
+        self.ahead.lock().has_listing()
     }
 
     /// Invalidates all current background work (e.g. when closing the window).
@@ -398,8 +438,30 @@ impl Job {
         !self.is_stale() && self.fs.stat(path).is_ok_and(|e| !e.is_dir_like())
     }
 
-    /// Reports that the path is a file (unless the probe already failed it).
-    fn found_file(&self, path: PathBuf) {
+    /// What `path`, which couldn't be listed, is instead: a file (a path typed or pasted in full),
+    /// which the UI opens, or a place in an archive. An archive file written with a separator at
+    /// its end is the second.
+    fn instead_of_folder(&self, path: &Path) -> Option<IoEvent> {
+        let generation = self.generation;
+        let place = || {
+            let place = self.in_archive(path)?;
+            Some(IoEvent::InArchive { generation, place })
+        };
+        if crate::path::ends_with_separator(path)
+            && let Some(place) = place()
+        {
+            return Some(place);
+        }
+        if self.is_file(path) {
+            let path = path.to_path_buf();
+            return Some(IoEvent::IsFile { generation, path });
+        }
+        place()
+    }
+
+    /// Reports what the path is instead of a folder to list here, a file or a place in an archive
+    /// (unless the probe already failed it).
+    fn found(&self, what: IoEvent) {
         if self
             .outcome
             .compare_exchange(
@@ -410,11 +472,17 @@ impl Job {
             )
             .is_ok()
         {
-            self.send(IoEvent::IsFile {
-                generation: self.generation,
-                path,
-            });
+            self.send(what);
         }
+    }
+
+    /// The place `path` means when it leads through an archive file. Asks the disk only about
+    /// names an archive could have.
+    fn in_archive(&self, path: &Path) -> Option<PathBuf> {
+        if self.is_stale() || crate::site::off_disk(path) {
+            return None;
+        }
+        ArchivePath::find(&*self.fs, path).map(|place| place.to_path())
     }
 
     /// Network folder: sends the last contents first while probing the server, failing fast if
@@ -484,21 +552,26 @@ impl Job {
     /// Starts listing `path`: its entries, or for `\\server` its shares (there is no folder to
     /// list; the bool says so). On failure reports it (or that `path` is a file) and returns
     /// `None`.
-    fn open_listing(&self, path: &Path, network: bool) -> Option<(crate::fs::DirIter, bool)> {
+    fn open_listing(&self, path: &Path, network: bool) -> Option<(Listed, bool)> {
         let server = self.probe.as_ref().zip(crate::net::share_server(path));
-        let listed = match server {
-            Some((probe, server)) => probe.shares(server).map(|shares| -> crate::fs::DirIter {
-                Box::new(crate::net::share_entries(&shares).into_iter().map(Ok))
-            }),
-            None => self.fs.read_dir(path),
+        let listed = if let Some((probe, server)) = server {
+            probe.shares(server).map(|shares| {
+                let shares = crate::net::share_entries(&shares);
+                let entries: DirIter = Box::new(shares.into_iter().map(Ok));
+                Listed::from(entries)
+            })
+        } else {
+            let job = self.clone();
+            self.fs
+                .read_dir_until(path, Box::new(move || job.is_stale()))
         };
         match listed {
-            Ok(iter) => Some((iter, server.is_some())),
+            Ok(listed) => Some((listed, server.is_some())),
             Err(err) => {
                 let (error, kind) = crate::net::describe(&err, network);
-                // A file (a path typed or pasted in full): the UI opens it instead.
-                if kind == FailKind::Other && server.is_none() && self.is_file(path) {
-                    self.found_file(path.to_path_buf());
+                let here = kind == FailKind::Other && server.is_none();
+                if let Some(what) = here.then(|| self.instead_of_folder(path)).flatten() {
+                    self.found(what);
                 } else {
                     self.fail(path.to_path_buf(), error, kind);
                 }
@@ -550,7 +623,7 @@ impl Job {
             self.fail(path, error, kind);
             return;
         }
-        let Some((iter, shares)) = self.open_listing(&path, network) else {
+        let Some((listed, shares)) = self.open_listing(&path, network) else {
             return;
         };
         if self.is_stale() {
@@ -575,7 +648,10 @@ impl Job {
         if opts.watch {
             let job = self.clone();
             let dir = path.clone();
-            watch_pool().execute(Box::new(move || job.watch_dir(&dir, opts.show_hidden)));
+            let outdated = listed.outdated;
+            watch_pool().execute(Box::new(move || {
+                job.watch_dir(&dir, opts.show_hidden, outdated)
+            }));
         }
 
         let mut markers = 0u8;
@@ -585,7 +661,7 @@ impl Job {
         let mut keyed = 0usize;
         let mut hidden_count = 0usize;
         let mut last_snapshot = start;
-        for (i, item) in iter.enumerate() {
+        for (i, item) in listed.entries.enumerate() {
             if i % 512 == 0 && self.is_stale() {
                 return;
             }
@@ -595,11 +671,13 @@ impl Job {
                 hidden_count += 1;
                 continue;
             }
+            make_room(&mut entries);
             entries.push(entry);
 
             // Cached contents already shown: skip partial snapshots (the list would shrink and grow
             // again) and wait for the full listing.
-            if !showed_cache && last_snapshot.elapsed() >= SNAPSHOT_INTERVAL {
+            let look = entries.len() <= CLOCK_ALWAYS || entries.len().is_multiple_of(CLOCK_EVERY);
+            if look && !showed_cache && last_snapshot.elapsed() >= SNAPSHOT_INTERVAL {
                 last_snapshot = Instant::now();
                 crate::collate::prepare(&entries[keyed..]);
                 keyed = entries.len();
@@ -625,6 +703,9 @@ impl Job {
         // A folder shortcut (#744) is opened at its target, not listed.
         if !shares && opts.follow_shortcut && self.answered_as_folder_shortcut(markers, &path) {
             return;
+        }
+        if entries.len() >= BIG_LIST {
+            entries.shrink_to(entries.len() + ROOM_LEFT);
         }
         let enumerate = start.elapsed();
         let sort_start = Instant::now();
@@ -669,7 +750,11 @@ impl Job {
 
     /// Watches `dir` through the hub (see `watch_hub`). Opening the OS watch can block on a
     /// network path, so this runs on a thread of its own, which ends once the watch is open.
-    fn watch_dir(self, dir: &Path, show_hidden: bool) {
+    ///
+    /// A folder in an archive is listed from the state its file was in before this: if that is
+    /// `outdated` once the watch is open, nothing told of the change, and the folder is listed
+    /// again as if the watch had.
+    fn watch_dir(self, dir: &Path, show_hidden: bool, outdated: Option<Outdated>) {
         let Some(hub) = watch_hub::hub() else {
             return;
         };
@@ -696,6 +781,9 @@ impl Job {
         match opened {
             Ok(guard) => {
                 let _ = hub.send(watch_hub::Msg::Armed(id, guard));
+                if outdated.is_some_and(|outdated| outdated()) {
+                    let _ = hub.send(watch_hub::Msg::Event(id, ChangeEvent::Rescan));
+                }
             }
             Err(err) => {
                 log::warn!("cannot watch {}: {err}", dir.display());
@@ -863,6 +951,24 @@ impl Job {
             // Gone, or now hidden: remove from the list.
             _ => delta.removed.push(name.into()),
         }
+    }
+}
+
+/// From this many entries on, how much room a list has matters: it grows as [`make_room`] says and
+/// gives back what it didn't need.
+const BIG_LIST: usize = 2048;
+/// Room a big list keeps beyond its entries, so that files made later go in without copying it.
+const ROOM_LEFT: usize = 1024;
+
+/// Makes room in `entries` for one more. A big list gets four times the room it has instead of
+/// twice, so it is copied half as often on the way. Room not used yet costs little: the system
+/// gives the memory once it is written to.
+fn make_room(entries: &mut Vec<Entry>) {
+    /// Entries (16 MB of them) a list is given more room for at once; beyond, it doubles.
+    const MOST: usize = 128 * 1024;
+    let len = entries.len();
+    if len >= BIG_LIST && len == entries.capacity() {
+        entries.reserve_exact((len * 3).min(MOST).max(len));
     }
 }
 
@@ -1263,10 +1369,55 @@ mod tests {
         assert_eq!(fs.read_dir_calls(), calls);
     }
 
-    /// Slow directories send partial snapshots instead of making the user wait for the full read.
+    /// The list of a big folder has room for some new files, not for thousands that never come; the
+    /// list stays in memory as long as the folder is open.
+    #[test]
+    fn a_big_list_keeps_little_spare_room() {
+        const ITEMS: usize = 10_000;
+        let fs = FakeFs::new();
+        let dir = PathBuf::from(r"C:\big");
+        fs.insert_many(&dir, ITEMS);
+        let (svc, events) = service(fs);
+        svc.navigate(dir, opts(false));
+        let complete = |e: &IoEvent| matches!(e, IoEvent::Listing { complete: true, .. });
+        assert!(wait_for(&events, Duration::from_secs(5), complete));
+        let room = events.lock().iter().find_map(|e| match e {
+            IoEvent::Listing {
+                complete: true,
+                entries,
+                ..
+            } => Some((entries.len(), entries.capacity())),
+            _ => None,
+        });
+        let (len, capacity) = room.unwrap();
+        assert_eq!(len, ITEMS);
+        assert!(capacity <= len + ROOM_LEFT, "room for {capacity}");
+        assert!(capacity > len, "room for new files");
+    }
+
+    /// A big list grows in bigger steps, up to one of 128 K entries; a small one is left to `Vec`,
+    /// and a huge one doubles.
+    #[test]
+    fn a_growing_list_gets_room_in_bigger_steps() {
+        let entry = Entry::new("a", EntryKind::File, 0, None, 0);
+        for (len, room) in [
+            (1000, 1000),
+            (2048, 8192),
+            (100_000, 231_072),
+            (200_000, 400_000),
+        ] {
+            let mut entries = vec![entry.clone(); len];
+            make_room(&mut entries);
+            assert_eq!(entries.capacity(), room, "{len}");
+        }
+    }
+
+    /// Slow directories send partial snapshots instead of making the user wait for the full read,
+    /// also when they only become slow after many items.
     #[test]
     fn slow_directory_streams_partial_snapshots() {
-        struct SlowIterFs(Arc<FakeFs>);
+        /// Takes 5 ms for each item from this one on.
+        struct SlowIterFs(Arc<FakeFs>, usize);
         impl Fs for SlowIterFs {
             fn read(&self, _: &Path, _: u64) -> std::io::Result<Vec<u8>> {
                 Err(std::io::ErrorKind::Unsupported.into())
@@ -1276,9 +1427,12 @@ mod tests {
             }
 
             fn read_dir(&self, path: &Path) -> std::io::Result<crate::fs::DirIter> {
-                let inner = self.0.read_dir(path)?;
-                Ok(Box::new(inner.inspect(|_| {
-                    std::thread::sleep(Duration::from_millis(5));
+                let (inner, slow_from) = (self.0.read_dir(path)?, self.1);
+                Ok(Box::new(inner.enumerate().map(move |(i, item)| {
+                    if i >= slow_from {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    item
                 })))
             }
             fn stat(&self, path: &Path) -> std::io::Result<Entry> {
@@ -1292,19 +1446,22 @@ mod tests {
                 self.0.watch(path, cb)
             }
         }
-        let fake = FakeFs::new();
-        let dir = PathBuf::from(r"\\slow\share");
-        fake.insert_many(&dir, 100); // ~500ms
-        let (svc, events) = service(Arc::new(SlowIterFs(fake)));
-        svc.navigate(dir, opts(false));
-        assert!(wait_for(&events, Duration::from_secs(3), |e| matches!(
-            e,
-            IoEvent::Listing { complete: false, entries, .. } if !entries.is_empty()
-        )));
-        assert!(wait_for(&events, Duration::from_secs(3), |e| matches!(
-            e,
-            IoEvent::Listing { complete: true, entries, .. } if entries.len() == 100
-        )));
+        // The slow part takes ~500ms each time.
+        for (count, slow_from) in [(100, 0), (700, 600)] {
+            let fake = FakeFs::new();
+            let dir = PathBuf::from(r"\\slow\share");
+            fake.insert_many(&dir, count);
+            let (svc, events) = service(Arc::new(SlowIterFs(fake, slow_from)));
+            svc.navigate(dir, opts(false));
+            assert!(wait_for(&events, Duration::from_secs(3), |e| matches!(
+                e,
+                IoEvent::Listing { complete: false, entries, .. } if entries.len() > slow_from
+            )));
+            assert!(wait_for(&events, Duration::from_secs(3), |e| matches!(
+                e,
+                IoEvent::Listing { complete: true, entries, .. } if entries.len() == count
+            )));
+        }
     }
 
     #[test]
@@ -1471,6 +1628,39 @@ mod tests {
             e,
             IoEvent::ListFailed { generation: g, .. } if *g == generation
         )));
+    }
+
+    /// A path through an archive file is answered with the place in the archive it means; one
+    /// through any other file, or a folder that is missing, still fails.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn paths_through_an_archive_are_reported_as_places_in_it() {
+        use crate::entry::EntryKind;
+        let file = |name| Entry::new(name, EntryKind::File, 10, None, 0);
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\docs", vec![file("pack.zip"), file("a.txt")]);
+        let (svc, events) = service(fs);
+        // With a separator at its end the archive is asked for as a folder, too.
+        for (asked, inner) in [
+            (r"photos\x", "/photos/x"),
+            (r"photos\", "/photos"),
+            ("", ""),
+        ] {
+            let asked = format!(r"C:\docs\pack.zip\{asked}");
+            let generation = svc.navigate(PathBuf::from(asked), opts(false));
+            let place = PathBuf::from(format!("archive://C:/docs/pack.zip!{inner}"));
+            assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
+                e,
+                IoEvent::InArchive { generation: g, place: p } if *g == generation && *p == place
+            )));
+        }
+        for missing in [r"C:\docs\a.txt\photos", r"C:\docs\other.zip\photos"] {
+            let generation = svc.navigate(PathBuf::from(missing), opts(false));
+            assert!(wait_for(&events, Duration::from_secs(2), |e| matches!(
+                e,
+                IoEvent::ListFailed { generation: g, .. } if *g == generation
+            )));
+        }
     }
 
     /// `\\server` lists the server's disk shares as folders; `$` shares count as hidden.

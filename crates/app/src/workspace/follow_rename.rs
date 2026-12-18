@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use arke_core::archive_path::ArchivePath;
 use gpui::{App, Context};
 
 use super::Workspace;
@@ -22,8 +23,14 @@ impl Renames {
         )
     }
 
-    /// Where `path` is now: `Some` when it, or a folder above it, was renamed.
+    /// Where `path` is now: `Some` when it, or a folder above it, was renamed. A place in an
+    /// archive goes along with the archive file.
     pub(crate) fn rebased(&self, path: &Path) -> Option<PathBuf> {
+        if let Some(place) = ArchivePath::from_path(path)
+            && let Some(file) = self.rebased(place.file())
+        {
+            return place.with_file(&file).map(|place| place.to_path());
+        }
         let (ancestor, to) = path
             .ancestors()
             .find_map(|a| Some((a, self.0.get(&arke_core::path::key(a))?)))?;
@@ -34,7 +41,7 @@ impl Renames {
         Some(if rest.as_os_str().is_empty() {
             to.clone()
         } else {
-            arke_core::remote::canonical(to.join(rest))
+            arke_core::site::canonical(to.join(rest))
         })
     }
 
@@ -138,5 +145,30 @@ mod tests {
         assert_eq!(clear.rebased(&at("a")), None);
         assert_eq!(clear.rebased(&at("b")), None);
         assert_eq!(clear.rebased(&at("d")), Some(at("e")));
+    }
+
+    /// A pane or a favorite in an archive stays in it when the archive file, or a folder that is
+    /// in, gets another name.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn what_is_in_a_renamed_archive_goes_along() {
+        let place = Path::new("archive://C:/docs/pack.zip!/photos");
+        for (from, to, now) in [
+            (
+                r"C:\docs\pack.zip",
+                r"C:\docs\new.zip",
+                "archive://C:/docs/new.zip!/photos",
+            ),
+            (
+                r"C:\docs",
+                r"C:\papers",
+                "archive://C:/papers/pack.zip!/photos",
+            ),
+        ] {
+            let renames = Renames::new([(Path::new(from), Path::new(to))]);
+            assert_eq!(renames.rebased(place), Some(PathBuf::from(now)), "{from}");
+        }
+        let other = Renames::new([(Path::new(r"C:\docs\a.zip"), Path::new(r"C:\docs\b.zip"))]);
+        assert_eq!(other.rebased(place), None);
     }
 }

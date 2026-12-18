@@ -21,6 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use arke_core::archive_path::in_archive;
+use arke_core::site::{Site, off_disk, site_of};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 
@@ -119,6 +121,9 @@ pub(crate) enum Request {
         /// Most hits to return, 1 to [`MAX_SEARCH_LIMIT`]
         limit: usize,
     },
+    /// Tests only, and only with `ARKE_TEST_COMMANDS` set: every window draws again from nothing
+    /// (`fresh_redraw.rs`). Not in `docs/integration.md`.
+    FreshRedraw,
 }
 
 /// How many hits a `search` returns when it doesn't say.
@@ -223,6 +228,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Request, ApiError> {
             Some(_) => Err(bad("\"id\" is not a string")),
         },
         "search" => parse_search(object),
+        "fresh_redraw" if crate::fresh_redraw::enabled() => Ok(Request::FreshRedraw),
         other => Err(ApiError::new(
             ErrorCode::UnknownCommand,
             format!("unknown cmd \"{other}\""),
@@ -325,6 +331,7 @@ pub(crate) fn encode_request(request: &Request) -> String {
             "limit": limit,
             "scope": "computer",
         }),
+        Request::FreshRedraw => json!({ "v": VERSION, "cmd": "fresh_redraw" }),
     };
     value.to_string()
 }
@@ -337,7 +344,7 @@ pub(crate) fn absolute(request: Request) -> Request {
             path,
             new_tab,
             select,
-        } if !path.is_absolute() && !arke_core::remote::is_remote(&path) => Request::Open {
+        } if !path.is_absolute() && !off_disk(&path) => Request::Open {
             path: std::path::absolute(&path).unwrap_or(path),
             new_tab,
             select,
@@ -393,6 +400,11 @@ fn location_json(location: &Location) -> Value {
             }
             search
         }
+        Location::Archive { file, inside } => json!({
+            "kind": "archive",
+            "path": file.to_string_lossy(),
+            "inside": inside,
+        }),
         Location::Home => json!({ "kind": "home" }),
         Location::RecycleBin => json!({ "kind": "recycle_bin" }),
         Location::Other => json!({ "kind": "other" }),
@@ -462,13 +474,17 @@ pub(crate) enum Action {
         target: Target,
         id: &'static str,
     },
+    /// [`Request::FreshRedraw`]
+    FreshRedraw,
 }
 
 /// What a path is, as far as could be told in time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Probe {
     Folder,
     File,
+    /// A path through an archive file, or one with a separator behind it: this place in it
+    Archive(PathBuf),
     Missing,
     /// Not told in time, not readable, or a remote location: opening it tells
     Unknown,
@@ -537,6 +553,7 @@ fn respond(
     match request {
         Request::State { selection } => Ok((state_json(&env.snapshot(), selection), None)),
         Request::Commands => Ok((commands_json(), None)),
+        Request::FreshRedraw => Ok((ok_json(), Some(Action::FreshRedraw))),
         Request::Search { query, limit } => {
             // A `WM_COPYDATA` is answered in the window procedure, on the UI thread, which a
             // query must never hold: only the pipe (`arke.exe --api`) searches.
@@ -553,7 +570,7 @@ fn respond(
             new_tab,
             mut select,
         } => {
-            if !path.is_absolute() && !arke_core::remote::is_remote(&path) {
+            if !path.is_absolute() && !off_disk(&path) {
                 return Err(bad("\"path\" is not a full path"));
             }
             let path = match env.probe(&path) {
@@ -577,6 +594,7 @@ fn respond(
                         None => path,
                     }
                 }
+                Probe::Archive(place) => place,
                 Probe::Folder | Probe::Unknown => path,
             };
             Ok((
@@ -690,7 +708,7 @@ pub(crate) fn serve(request: &[u8], target: Target, queue: &flume::Sender<Action
 /// What `path` is. Checked on a helper thread so a share that stopped answering can't hold the
 /// caller (the window procedure) longer than [`PROBE_TIMEOUT`].
 pub(crate) fn probe(path: &Path) -> Probe {
-    if arke_core::remote::is_remote(path) {
+    if off_disk(path) {
         return Probe::Unknown;
     }
     let (tx, rx) = flume::bounded(1);
@@ -698,11 +716,19 @@ pub(crate) fn probe(path: &Path) -> Probe {
     let spawned = std::thread::Builder::new()
         .name("api-probe".into())
         .spawn(move || {
+            // `C:\docs\pack.zip\`: the archive as a folder, where `C:\docs\pack.zip` is the file.
+            let as_folder = arke_core::path::ends_with_separator(&owned);
+            let place = || crate::explorer::enter::place_through(&owned).map(Probe::Archive);
             let found = match std::fs::metadata(&owned) {
                 Ok(meta) if meta.is_dir() => Probe::Folder,
-                Ok(_) => Probe::File,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Probe::Missing,
-                Err(_) => Probe::Unknown,
+                Ok(_) => as_folder.then(place).flatten().unwrap_or(Probe::File),
+                Err(err) => place().unwrap_or_else(|| {
+                    if err.kind() == std::io::ErrorKind::NotFound {
+                        Probe::Missing
+                    } else {
+                        Probe::Unknown
+                    }
+                }),
             };
             let _ = tx.send(found);
         });
@@ -724,6 +750,13 @@ pub(crate) enum Location {
         /// What is searched; `None` for the whole PC
         path: Option<PathBuf>,
         query: String,
+    },
+    /// A folder in an archive: it has no path another program could open
+    Archive {
+        /// The archive file
+        file: PathBuf,
+        /// Where in it, `/` between the names; empty at its top
+        inside: String,
     },
     Home,
     RecycleBin,
@@ -923,15 +956,33 @@ fn location_of(pane: &PaneInput<'_>) -> Location {
     }
     let explorer = pane.explorer;
     if searching(explorer) {
+        let path = search_root(explorer);
+        if path.is_some_and(in_archive) {
+            return Location::Other;
+        }
         return Location::Search {
-            path: search_root(explorer).map(Path::to_path_buf),
+            path: path.map(Path::to_path_buf),
             query: explorer.query.clone(),
         };
     }
-    match explorer.display_path() {
-        Some(path) if arke_core::remote::is_remote(path) => Location::Remote(remote_text(path)),
-        Some(path) => Location::Folder(path.to_path_buf()),
-        None => Location::Other,
+    let Some(path) = explorer.display_path() else {
+        return Location::Other;
+    };
+    match site_of(path) {
+        Site::Disk => Location::Folder(path.to_path_buf()),
+        Site::Server(url) => Location::Remote(url.to_string()),
+        Site::Archive(place) => {
+            // Through every archive, for one in another: as the path bar shows it.
+            let shown = place.shown();
+            let inside = shown.strip_prefix(place.file()).unwrap_or(&shown);
+            Location::Archive {
+                file: place.file().to_path_buf(),
+                inside: inside
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/"),
+            }
+        }
+        Site::Unknown => Location::Other,
     }
 }
 
@@ -948,19 +999,11 @@ fn search_root(explorer: &Explorer) -> Option<&Path> {
     }
 }
 
-/// A server location as its URL.
-fn remote_text(path: &Path) -> String {
-    arke_core::remote::RemoteUrl::from_path(path).map_or_else(
-        || path.to_string_lossy().into_owned(),
-        |url| url.to_string(),
-    )
-}
-
+/// A path as replies give it: a server location as its URL.
 fn path_text(path: &Path) -> String {
-    if arke_core::remote::is_remote(path) {
-        remote_text(path)
-    } else {
-        path.to_string_lossy().into_owned()
+    match site_of(path) {
+        Site::Server(url) => url.to_string(),
+        Site::Disk | Site::Archive(_) | Site::Unknown => path.to_string_lossy().into_owned(),
     }
 }
 
@@ -991,13 +1034,16 @@ fn search_key(explorer: &Explorer) -> Option<SearchKey> {
 }
 
 /// The selection as full paths: the items selected in list order, or in a search the results
-/// selected (as the menus take them).
+/// selected (as the menus take them). None in an archive, whose items have no path to give.
 fn selection_of(pane: &PaneInput<'_>) -> Vec<String> {
     if pane.page.is_some() {
         return Vec::new();
     }
     let explorer = pane.explorer;
     if searching(explorer) {
+        if search_root(explorer).is_some_and(in_archive) {
+            return Vec::new();
+        }
         return explorer
             .selected_hits()
             .iter()
@@ -1008,6 +1054,9 @@ fn selection_of(pane: &PaneInput<'_>) -> Vec<String> {
     let Some(model) = explorer.model.as_ref().filter(|_| !selection.is_empty()) else {
         return Vec::new();
     };
+    if in_archive(&model.path) {
+        return Vec::new();
+    }
     let mut names: Vec<&Arc<str>> = model
         .entries
         .iter()
@@ -1167,7 +1216,7 @@ mod tests {
         }
 
         fn probe(&self, _: &Path) -> Probe {
-            self.probe
+            self.probe.clone()
         }
 
         fn search(&self, _: &str, _: usize) -> Result<Vec<Hit>, ApiError> {
@@ -1314,6 +1363,10 @@ mod tests {
         assert_eq!(code(r#"{"v":2,"cmd":"state"}"#), "unsupported_version");
         assert_eq!(code(r#"{"v":0}"#), "unsupported_version");
         assert_eq!(code(r#"{"v":1,"cmd":"explode"}"#), "unknown_command");
+        // The test command is there only in a process started for tests.
+        if !crate::fresh_redraw::enabled() {
+            assert_eq!(code(r#"{"v":1,"cmd":"fresh_redraw"}"#), "unknown_command");
+        }
         assert_eq!(
             code(r#"{"v":1,"cmd":"run","id":"no_such_thing"}"#),
             "unknown_command"
@@ -1356,6 +1409,17 @@ mod tests {
                 select: vec!["report.docx".into()],
             })
         );
+        // A path through an archive: the place in it.
+        let place = PathBuf::from("archive://C:/work/a.zip!/in");
+        let (_, action) = reply(
+            r#"{"v":1,"cmd":"open","path":"C:\\work\\a.zip\\in"}"#,
+            Probe::Archive(place.clone()),
+        );
+        let opened = match action {
+            Some(Action::Open { path, .. }) => Some(path),
+            _ => None,
+        };
+        assert_eq!(opened, Some(place));
         // A share that doesn't answer in time is opened as it is.
         let (value, action) = reply(
             r#"{"v":1,"cmd":"open","path":"\\\\nas\\x"}"#,
@@ -1489,6 +1553,14 @@ mod tests {
             json!({ "kind": "recycle_bin" })
         );
         assert_eq!(location_json(&Location::Other), json!({ "kind": "other" }));
+        let archive = Location::Archive {
+            file: PathBuf::from("pack.zip"),
+            inside: String::from("photos/2024"),
+        };
+        assert_eq!(
+            location_json(&archive),
+            json!({ "kind": "archive", "path": "pack.zip", "inside": "photos/2024" })
+        );
     }
 
     #[test]
@@ -1698,5 +1770,21 @@ mod tests {
         assert_eq!(probe(&here), Probe::Folder);
         assert_eq!(probe(&here.join("arke-api-no-such-thing")), Probe::Missing);
         assert_eq!(probe(Path::new("sftp://host/x")), Probe::Unknown);
+    }
+
+    /// An archive's own path stays a file's, whose folder opens with it selected: the answer
+    /// version 1 promised. With a separator behind it, or a path into it, it is a folder.
+    #[test]
+    fn a_path_through_an_archive_probes_as_the_place_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.zip");
+        std::fs::write(&file, b"PK").unwrap();
+        assert_eq!(probe(&file), Probe::File);
+        let place = |inner| {
+            let place = arke_core::archive_path::ArchivePath::new(&file, inner);
+            Probe::Archive(place.unwrap().to_path())
+        };
+        assert_eq!(probe(&file.join("in").join("b")), place("in/b"));
+        assert_eq!(probe(&file.join("")), place(""));
     }
 }

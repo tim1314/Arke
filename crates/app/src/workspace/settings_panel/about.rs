@@ -160,7 +160,11 @@ fn about_header() -> AnyElement {
         .gap(theme::s_16())
         .child(crate::brand::about_mark())
         .child(
+            // As wide as the window leaves: the license line goes onto more lines past that.
             div()
+                .debug_selector(|| "about-text".to_owned())
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
@@ -218,7 +222,12 @@ fn about_legal() -> AnyElement {
         .gap_x(theme::s_12())
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
-        .child(t!("settings.about_legal").into_owned())
+        .child(
+            div()
+                .debug_selector(|| "about-legal".to_owned())
+                .max_w_full()
+                .child(t!("settings.about_legal").into_owned()),
+        )
         .child(
             crate::components::Link::new("about-source", t!("settings.source_code").into_owned())
                 .key_stop()

@@ -2,12 +2,14 @@
 //! subfolders listed on a background thread, and the tree following the current folder
 //! (#241).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use arke_core::archive_path::{holding_file, in_archive};
 use arke_core::filetype::FileKind;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels,
@@ -255,7 +257,7 @@ impl Tree {
             Some(if rest.as_os_str().is_empty() {
                 to.to_path_buf()
             } else {
-                arke_core::remote::canonical(to.join(rest))
+                arke_core::site::canonical(to.join(rest))
             })
         };
         for paths in [&mut self.open, &mut self.fav_open, &mut self.leaf] {
@@ -389,8 +391,8 @@ impl Sidebar {
     /// this one doesn't need. `mapped` says mapped drives are listed under This PC (Network is
     /// hidden); `off` that following is off, or This PC is collapsed or hidden. Returns the
     /// folders on the way still to be listed, in order, or `None` when nothing changed: following
-    /// is off, `here` was followed already with as many places, or it is a favorite shown as it
-    /// is (#424).
+    /// is off, or `here` was followed already with as many places. A favorite that is the current
+    /// folder is followed too (#1486); it is the one marked, not its row under This PC.
     pub(super) fn follow(
         &mut self,
         here: PathBuf,
@@ -402,11 +404,6 @@ impl Sidebar {
         let key = (here.clone(), this_pc_count(places, mapped));
         // Turned off (#299), the tree is the user's alone.
         if off || self.followed.as_ref() == Some(&key) {
-            return None;
-        }
-        // A favorite that is the current folder is selected as it is: nothing opens for it
-        // (#424). The folder isn't marked as followed, so unpinning it follows it.
-        if self.fav_here.get() {
             return None;
         }
         self.followed = Some(key);
@@ -434,8 +431,9 @@ impl Sidebar {
                 to_list.push(dir.clone());
             }
         }
-        // The sidebar scrolls to the folder's row under This PC, in a favorite or not (#424):
-        // following never opens a favorite's own row, so this is where the folder is.
+        // The sidebar scrolls to the folder's row under This PC (#424): following never opens a
+        // favorite's own row, so this is where the folder is. A favorite that is the folder has
+        // no row marked there, so nothing scrolls and the favorite stays in view (#1486).
         self.reveal.set(to_list.is_empty());
         Some(to_list)
     }
@@ -558,7 +556,7 @@ impl Sidebar {
                         path,
                     ),
                     TreeIcon::Place(icon) => {
-                        crate::assets::tinted(icon, theme::icon(), theme::text_muted())
+                        crate::assets::place_visual(path, icon, theme::icon(), theme::text_muted())
                     }
                     TreeIcon::Folder => kind_icon(FileKind::Folder, theme::icon()),
                     TreeIcon::Custom(image) => gpui::img(image)
@@ -883,6 +881,8 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) {
         self.here_row.set(None);
+        let marked = current.map(marked_in_tree);
+        let current = marked.as_deref();
         for place in places.iter().filter(|p| in_this_pc(p.kind, mapped)) {
             // Taken off the sidebar on its own (#670).
             if place_hidden(&place.path, cx) {
@@ -1064,6 +1064,20 @@ fn parse_tree_key(key: &str) -> Option<(bool, usize, PathBuf)> {
     Some((favorite, depth.parse().ok()?, PathBuf::from(path)))
 }
 
+/// The folder the tree marks while the pane shows `here`: for a place in an archive the one the
+/// archive is in. The tree has no rows for archives, as File Explorer's has: whether one has a
+/// chevron is only known once its whole index was read, so each folder expanded would read every
+/// archive in it, and a folder of downloads would show more archives than folders.
+fn marked_in_tree(here: &Path) -> Cow<'_, Path> {
+    if !in_archive(here) {
+        return Cow::Borrowed(here);
+    }
+    holding_file(here).parent().map_or_else(
+        || Cow::Borrowed(here),
+        |folder| Cow::Owned(folder.to_path_buf()),
+    )
+}
+
 /// Whether `dir` has at least one subfolder the file list would show. Stops at the first one.
 fn has_subfolder(fs: &dyn arke_core::Fs, dir: &Path, hiding: Hiding) -> bool {
     fs.read_dir(dir).is_ok_and(|iter| {
@@ -1104,7 +1118,7 @@ fn list_subfolders(
     let mut dirs: Vec<PathBuf> = entries
         .into_iter()
         .filter(|e| e.is_dir_like() && !hiding.conceals(e))
-        .map(|e| arke_core::remote::canonical(dir.join(&*e.name)))
+        .map(|e| arke_core::site::canonical(dir.join(&*e.name)))
         .take(TREE_MAX_CHILDREN)
         .collect();
     // Same case-insensitive natural order as the file list.
@@ -1364,7 +1378,7 @@ impl Workspace {
             .collect();
         let new: Vec<PathBuf> = new
             .iter()
-            .map(|n| arke_core::remote::canonical(dir.join(&**n)))
+            .map(|n| arke_core::site::canonical(dir.join(&**n)))
             .collect();
         self.tree_folders_changed(&gone, &new, cx);
     }
@@ -1454,6 +1468,7 @@ impl Workspace {
             // A page covers the folder: the tree stays as it is.
             return;
         };
+        let here = marked_in_tree(&here).into_owned();
         let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let mapped = settings.is_hidden(SidebarSection::Network);
@@ -1599,8 +1614,7 @@ impl Sidebar {
         places: &[Place],
         cx: &mut Context<Self>,
     ) {
-        // A favorite that is the current folder is selected as it is, nothing is to follow (#424).
-        let Some(here) = current.filter(|_| !self.fav_here.get()) else {
+        let Some(here) = current else {
             return;
         };
         let mapped = SettingsStore::global(cx)
@@ -1615,8 +1629,6 @@ impl Sidebar {
         if followed || self.follow_pending.replace(true) {
             return;
         }
-        #[cfg(test)]
-        self.follows_scheduled.set(self.follows_scheduled.get() + 1);
         let workspace = self.workspace.clone();
         cx.defer(move |cx| {
             let _ = workspace.update(cx, |this, cx| {
@@ -1705,6 +1717,16 @@ fn row_look() -> crate::motion::Look {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In an archive the tree stays on the folder the archive is in.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn the_tree_marks_the_folder_an_archive_is_in() {
+        let marked = |here: &str| marked_in_tree(Path::new(here)).into_owned();
+        assert_eq!(marked(r"C:\t\docs"), Path::new(r"C:\t\docs"));
+        assert_eq!(marked("archive://C:/t/pack.zip!"), Path::new(r"C:\t"));
+        assert_eq!(marked("archive://C:/t/pack.zip!/a/b"), Path::new(r"C:\t"));
+    }
 
     fn place(path: &str, kind: PlaceKind) -> Place {
         Place {

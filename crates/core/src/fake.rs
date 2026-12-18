@@ -27,6 +27,12 @@ struct State {
     contents: HashMap<PathBuf, Vec<u8>>,
     links: HashMap<PathBuf, PathBuf>,
     watchers: Vec<(PathBuf, bool, Weak<WatchCallback>)>,
+    /// How often each directory was listed ([`FakeFs::listings_of`]).
+    listings: HashMap<PathBuf, usize>,
+    /// Every path asked for with [`Fs::stat`], in order ([`FakeFs::statted`]).
+    statted: Vec<PathBuf>,
+    /// Every file read ([`Fs::read`], [`Fs::read_head`]), in order ([`FakeFs::read_paths`]).
+    read_paths: Vec<PathBuf>,
     /// Whether names match whatever their case ([`Fs::folds_case`]); yes if unset, as the fake
     /// finds items whatever their case, the way Windows does.
     folds_case: Option<bool>,
@@ -38,6 +44,18 @@ pub struct FakeFs {
     state: Mutex<State>,
     released: Condvar,
     read_dir_calls: AtomicUsize,
+    /// File reads under way now, and the most there were at once ([`FakeFs::most_reads_at_once`]).
+    reading: AtomicUsize,
+    most_reading: AtomicUsize,
+}
+
+/// A file read under way, counted until it is dropped.
+struct Reading<'a>(&'a AtomicUsize);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl FakeFs {
@@ -185,6 +203,36 @@ impl FakeFs {
         self.read_dir_calls.load(Ordering::SeqCst)
     }
 
+    /// Number of `read_dir` calls on `path` so far, including ones still blocked.
+    pub fn listings_of(&self, path: &Path) -> usize {
+        self.state.lock().listings.get(path).copied().unwrap_or(0)
+    }
+
+    /// The files read so far ([`Fs::read`] and [`Fs::read_head`]), in order, each when it started
+    /// (a read that hangs is in it).
+    pub fn read_paths(&self) -> Vec<PathBuf> {
+        self.state.lock().read_paths.clone()
+    }
+
+    /// The most file reads that were under way at once, a hung one included.
+    pub fn most_reads_at_once(&self) -> usize {
+        self.most_reading.load(Ordering::SeqCst)
+    }
+
+    /// Counts a file read of `path` as started, until the result is dropped.
+    fn start_read(&self, path: &Path) -> Reading<'_> {
+        self.state.lock().read_paths.push(path.to_path_buf());
+        let now = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_reading.fetch_max(now, Ordering::SeqCst);
+        Reading(&self.reading)
+    }
+
+    /// The paths asked for with [`Fs::stat`] so far, in order: what a test says was never touched
+    /// (a file on a server that is asleep).
+    pub fn statted(&self) -> Vec<PathBuf> {
+        self.state.lock().statted.clone()
+    }
+
     /// Sends a change event to watchers of `dir`.
     pub fn emit_changed(&self, dir: &Path, names: &[&str]) {
         let paths: Vec<PathBuf> = names.iter().map(|n| dir.join(n)).collect();
@@ -258,6 +306,7 @@ impl Fs for FakeFs {
 
     fn read(&self, path: &Path, max_len: u64) -> io::Result<Vec<u8>> {
         Self::guard("read", path);
+        let _reading = self.start_read(path);
         self.block_on(path);
         let bytes = self
             .state
@@ -274,6 +323,7 @@ impl Fs for FakeFs {
 
     fn read_head(&self, path: &Path, len: u64) -> io::Result<Vec<u8>> {
         Self::guard("read_head", path);
+        let _reading = self.start_read(path);
         self.block_on(path);
         let mut bytes = self
             .state
@@ -289,6 +339,12 @@ impl Fs for FakeFs {
     fn read_dir(&self, path: &Path) -> io::Result<DirIter> {
         Self::guard("read_dir", path);
         self.read_dir_calls.fetch_add(1, Ordering::SeqCst);
+        *self
+            .state
+            .lock()
+            .listings
+            .entry(path.to_path_buf())
+            .or_default() += 1;
         self.block_on(path);
         self.check_failing(path)?;
         let listed = self.state.lock().dirs.get(path).cloned();
@@ -310,9 +366,10 @@ impl Fs for FakeFs {
             return Err(io::ErrorKind::NotFound.into());
         };
         let name = name.to_string_lossy();
+        let mut state = self.state.lock();
+        state.statted.push(path.to_path_buf());
         // As on NTFS: found in any case, under the name asked for.
-        self.state
-            .lock()
+        state
             .dirs
             .get(dir)
             .and_then(|list| {

@@ -174,6 +174,9 @@ pub enum FailKind {
     Offline,
     /// Needs sign-in: offer "Sign in..." (Windows credential dialog).
     NeedsLogin,
+    /// The user was asked for something it takes (an archive's password) and said no: nothing to
+    /// report where there is something else to show.
+    Declined,
 }
 
 /// An error that already knows how to present itself: remote locations (SFTP, WebDAV) wrap their

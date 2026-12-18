@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use arke_core::archive::{
     self, ExtractOptions, ExtractProgress, ExtractSummary, archive_kind, folder_name_for,
 };
+use arke_core::archive_path::{ArchivePath, in_archive};
 use gpui::Context;
 use parking_lot::Mutex;
 use rust_i18n::t;
 
 use crate::explorer::extract_undo::{self, ExtractUndo};
+use crate::explorer::packed::folder_on_disk;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, spawn_thread};
 use crate::shell::OpProgress;
 
@@ -129,10 +131,35 @@ fn outcome(
     })
 }
 
+/// `folder` with a number after it when something in `parent` is called so already. Reads the
+/// disk: background threads only.
+fn free_folder(parent: &Path, folder: &str) -> String {
+    let taken = crate::remote_shell::local_names(parent);
+    arke_core::path::unique_name(folder, |name| taken.contains(name))
+}
+
 impl Explorer {
+    /// The archive the pane is in, to extract it whole. `None` outside of one, in a search, and in
+    /// an archive in another, which is no file to extract.
+    pub(in crate::explorer) fn archive_to_extract(&self) -> Option<PathBuf> {
+        if self.search.mode {
+            return None;
+        }
+        let place = ArchivePath::from_path(self.current_path()?)?;
+        (!place.is_nested()).then(|| place.file().to_path_buf())
+    }
+
+    /// "Extract" in an archive: all of it into a new folder beside the archive.
+    pub(in crate::explorer) fn extract_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(archive) = self.archive_to_extract() {
+            self.extract_archive(archive, false, None, cx);
+        }
+    }
+
     /// Extracts `archive_path` into a new folder next to it, or `here`; `password` for a
     /// protected zip or 7z (#346), asked for after a first try without one. Waits for this tab's
-    /// extraction or compression running now, if any (#407).
+    /// extraction or compression running now, if any (#407). In the archive itself, the new folder
+    /// goes beside the archive, in a folder that isn't the one listed.
     pub(crate) fn extract_archive(
         &mut self,
         archive_path: PathBuf,
@@ -140,13 +167,21 @@ impl Explorer {
         password: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // Read from the disk by its path: not one in another archive yet.
+        if in_archive(&archive_path) {
+            self.error = Some(arke_core::archive_fs::not_available());
+            cx.notify();
+            return;
+        }
         let name = archive_path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
         let (Some(kind), Some(model)) = (archive_kind(&name), self.model.as_ref()) else {
             return;
         };
-        let parent = model.path.clone();
+        let inside = in_archive(&model.path);
+        let beside = archive_path.parent().filter(|_| inside);
+        let parent = beside.unwrap_or(&model.path).to_path_buf();
         // Extracting into a new folder picks a unique name, among the items listed and the folders
         // the jobs before it will make. On a collision existing files still aren't overwritten.
         let (dest, folder) = if here {
@@ -174,6 +209,14 @@ impl Explorer {
             move |shell, progress, ops| {
                 let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
                 let local_time = |t: std::time::SystemTime| shell.local_parts(t);
+                // What is beside the archive wasn't listed: the name is picked now.
+                let (dest, folder) = match folder {
+                    Some(folder) if inside => {
+                        let folder = free_folder(&parent, &folder);
+                        (parent.join(&folder), Some(folder))
+                    }
+                    folder => (dest, folder),
+                };
                 let made = folder
                     .as_ref()
                     .and_then(|_| extract_undo::new_folder(&dest));
@@ -217,13 +260,15 @@ impl Explorer {
 
     /// Zips into the same folder, named after the first item, or after the folder for several
     /// items (made unique). Runs in the background with cancellable progress in the banner, after
-    /// this tab's extraction or compression running now, if any (#407).
+    /// this tab's extraction or compression running now, if any (#407). Items in an archive are
+    /// unpacked first, and their zip goes into the folder the archive is in.
     pub(super) fn start_compress(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
         let (Some((first, _)), Some(model)) = (targets.first(), self.model.as_ref()) else {
             return;
         };
         let stem = zip_stem_for_targets(Some(&model.path), targets);
-        let parent = model.path.clone();
+        let parent = folder_on_disk(&model.path);
+        let listed = parent == model.path;
         let taken = self.taken_names(&parent);
         let name = arke_core::path::unique_file_name(&stem, "zip", |n| taken.contains(n));
         let dest = parent.join(&name);
@@ -234,7 +279,7 @@ impl Explorer {
         );
         let (job, ops) =
             crate::op_center::OpCenter::begin(cx, "op.compress", Some((first_name, sources.len())));
-        let claim = Some((parent, name.to_lowercase()));
+        let claim = Some((parent.clone(), name.to_lowercase()));
         self.queue_archive_job(
             ExtractJob {
                 name: name.clone(),
@@ -248,15 +293,39 @@ impl Explorer {
             "compress",
             move |shell, progress, ops| {
                 let local_time = |t: std::time::SystemTime| shell.local_parts(t);
-                let result = archive::compress(
-                    &sources,
-                    &dest,
-                    &archive::CompressOptions {
-                        cancel: &ops.cancel,
-                        progress,
-                        local_time: &local_time,
-                    },
-                );
+                let (name, dest) = if listed {
+                    (name, dest)
+                } else {
+                    // The names in a folder that isn't on screen are only known now.
+                    let there = crate::remote_shell::local_names(&parent);
+                    let name = arke_core::path::unique_file_name(&stem, "zip", |n| {
+                        taken.contains(n) || there.contains(n)
+                    });
+                    let dest = parent.join(&name);
+                    (name, dest)
+                };
+                let copies = shell.staged_copies(&sources, ops);
+                let result = match &copies {
+                    Ok(copies) => archive::compress(
+                        &copies.paths,
+                        &dest,
+                        &archive::CompressOptions {
+                            cancel: &ops.cancel,
+                            progress,
+                            local_time: &local_time,
+                        },
+                    ),
+                    Err(error) if error.is_cancelled() => Ok(archive::CompressSummary {
+                        cancelled: true,
+                        ..archive::CompressSummary::default()
+                    }),
+                    Err(error) => Err(archive::ArchiveError::ReadSource {
+                        path: parent,
+                        source: std::io::Error::other(error.to_string()),
+                    }),
+                };
+                // What was unpacked for it goes.
+                drop(copies);
                 AppEvent::CompressDone {
                     job,
                     result,
@@ -393,9 +462,12 @@ impl Explorer {
                     name = name.as_str()
                 )
                 .into_owned();
-                // A clean run is in the operation center only (#266); skipped files are worth a toast.
+                // A clean run is in the operation center only (#266); skipped files are worth a
+                // toast, and in an archive, where the zip doesn't show, it is said that it is done.
                 if s.skipped > 0 {
                     msg.push_str(&t!("compress.skipped", count = s.skipped));
+                }
+                if s.skipped > 0 || self.current_path().is_some_and(in_archive) {
                     self.notice.text = Some(msg);
                 }
                 // Ctrl+Z moves the new archive to the recycle bin.
@@ -507,11 +579,13 @@ impl Explorer {
                         usize::try_from(s.skipped_unsafe).unwrap_or(usize::MAX)
                     ));
                 }
-                // A clean, complete run is in the operation center only (#266).
-                if s.cancelled || s.skipped_existing > 0 || s.skipped_unsafe > 0 {
+                // A clean, complete run is in the operation center only (#266). In the archive,
+                // where the new folder doesn't show, it is said.
+                let inside = self.current_path().is_some_and(in_archive);
+                if s.cancelled || s.skipped_existing > 0 || s.skipped_unsafe > 0 || inside {
                     self.notice.text = Some(msg);
                 }
-                if let Some(folder) = folder {
+                if let Some(folder) = folder.filter(|_| !inside) {
                     // Selected as soon as the new folder shows up in the list.
                     self.selection.select_name(Arc::from(folder.as_str()));
                     self.scroll_to_cursor = Some(gpui::ScrollStrategy::Nearest);
@@ -543,25 +617,42 @@ impl Explorer {
     }
 }
 
-fn zip_stem_for(path: &std::path::Path, is_dir: bool) -> String {
-    let stem = if is_dir {
+/// An item's name without its extension; a folder's name is whole.
+fn stem_of(path: &std::path::Path, is_dir: bool) -> Option<&std::ffi::OsStr> {
+    if is_dir {
         path.file_name()
     } else {
         path.file_stem().or_else(|| path.file_name())
+    }
+}
+
+fn zip_stem_for(path: &std::path::Path, is_dir: bool) -> String {
+    stem_of(path, is_dir).map_or_else(|| "archive".into(), |s| s.to_string_lossy().into_owned())
+}
+
+/// Whether all of `targets` have one name but for their extensions (`trip.jpg` and `trip.raw`).
+fn share_a_stem(targets: &[(PathBuf, bool)]) -> bool {
+    let mut stems = targets.iter().map(|(path, is_dir)| stem_of(path, *is_dir));
+    let Some(Some(first)) = stems.next() else {
+        return false;
     };
-    stem.map_or_else(|| "archive".into(), |s| s.to_string_lossy().into_owned())
+    stems.all(|stem| stem.is_some_and(|stem| stem.eq_ignore_ascii_case(first)))
 }
 
 /// The archive name for several items that all sit directly in `dir`: the folder's name, as
-/// WinRAR, 7-Zip and Bandizip do (#409). `None` for one item, for items from other folders (a
-/// nested tree view), and for a folder without a name (a drive or share root); the first item's
-/// name is used then.
+/// WinRAR, 7-Zip and Bandizip do (#409). `None` for one item, for items of one name with
+/// different extensions, for items from other folders (a nested tree view), and for a folder
+/// without a name (a drive or share root); the first item's name is used then.
 fn zip_stem_for_selection(dir: &std::path::Path, targets: &[(PathBuf, bool)]) -> Option<String> {
-    if targets.len() < 2 || targets.iter().any(|(p, _)| p.parent() != Some(dir)) {
+    if share_a_stem(targets) || targets.iter().any(|(p, _)| p.parent() != Some(dir)) {
         return None;
     }
-    let name = dir.file_name()?.to_string_lossy();
-    (!name.trim().is_empty()).then(|| name.into_owned())
+    let name = match ArchivePath::from_path(dir) {
+        // The top of an archive: named as the folder it would be extracted to.
+        Some(place) if place.is_root() => folder_name_for(&place.name()),
+        _ => dir.file_name()?.to_string_lossy().into_owned(),
+    };
+    (!name.trim().is_empty()).then_some(name)
 }
 
 /// The archive name (without `.zip`) for `targets` compressed in `dir`: what the menu label says
@@ -576,7 +667,7 @@ pub(super) fn zip_stem_for_targets(
 
 #[cfg(test)]
 mod compress_name_tests {
-    use super::zip_stem_for_selection;
+    use super::{zip_stem_for_selection, zip_stem_for_targets};
     use std::path::{Path, PathBuf};
 
     fn items(paths: &[&str]) -> Vec<(PathBuf, bool)> {
@@ -590,6 +681,27 @@ mod compress_name_tests {
         assert_eq!(
             zip_stem_for_selection(&dir, &targets).as_deref(),
             Some("Report")
+        );
+    }
+
+    /// One document saved in several formats is named after it, a folder of that name with them
+    /// too; a folder's dot is no extension.
+    #[test]
+    fn items_of_one_name_keep_it() {
+        let dir = Path::new("Work").join("Report");
+        let of = |items: &[(&str, bool)]| {
+            let targets: Vec<(PathBuf, bool)> = items
+                .iter()
+                .map(|(name, is_dir)| (dir.join(name), *is_dir))
+                .collect();
+            zip_stem_for_targets(Some(&dir), &targets)
+        };
+        assert_eq!(of(&[("trip.docx", false), ("Trip.pdf", false)]), "trip");
+        assert_eq!(of(&[("trip", true), ("trip.pdf", false)]), "trip");
+        assert_eq!(of(&[("v1.2", true), ("v1.txt", false)]), "Report");
+        assert_eq!(
+            of(&[("trip.docx", false), ("trip.pdf", false), ("b.txt", false)]),
+            "Report"
         );
     }
 

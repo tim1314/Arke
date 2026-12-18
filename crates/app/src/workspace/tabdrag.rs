@@ -60,6 +60,9 @@ pub(super) struct TabDrag {
     /// The tabs (id, pinned) as they were when a tab drag started: the drag reorders them live,
     /// and Esc puts them back. Dropped when the drag ends.
     pub(super) tabs_origin: Option<Vec<(u64, bool)>>,
+    /// The tab the last single click on a tab landed on (`Workspace::tab_clicked`): a double
+    /// click closes a tab only when both of its clicks are on it (#471).
+    pub(super) clicked: Option<u64>,
 }
 
 /// Drag state of the favorites (the tiles and the list), the sidebar's own

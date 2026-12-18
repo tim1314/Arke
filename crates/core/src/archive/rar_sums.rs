@@ -73,6 +73,43 @@ pub(super) fn read<P: AsRef<Path>>(volumes: &[P]) -> Option<Sums> {
     (!more).then_some(sums)
 }
 
+/// Whether the RAR at `path` (the first volume of a set) is solid: each file is decoded on from the
+/// ones before it, so passing over one costs as much as reading it.
+pub(super) fn is_solid(path: &Path) -> bool {
+    /// More than the main header takes, which comes first.
+    const HEAD: u64 = 64;
+    let mut head = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(HEAD).read_to_end(&mut head));
+    read.is_ok() && solid(&head).unwrap_or(false)
+}
+
+/// What the main header at the start of a RAR says; `None` when there is none.
+fn solid(head: &[u8]) -> Option<bool> {
+    const MAIN5: u64 = 1;
+    const SOLID5: u64 = 0x04;
+    const MAIN4: u8 = 0x73;
+    const SOLID4: u16 = 0x0008;
+
+    if let Some(header) = head.strip_prefix(&RAR5) {
+        let mut fields = Fields(header);
+        let _crc = fields.u32()?;
+        let _size = fields.number()?;
+        let kind = fields.number()?;
+        let flags = fields.number()?;
+        // The sizes of what may follow the header's own fields.
+        for present in [1, 2] {
+            if flags & present != 0 {
+                fields.number()?;
+            }
+        }
+        return Some(kind == MAIN5 && fields.number()? & SOLID5 != 0);
+    }
+    let mut fields = Fields(head.strip_prefix(&RAR4)?);
+    let _crc = fields.u16()?;
+    let kind = fields.u8()?;
+    Some(kind == MAIN4 && fields.u16()? & SOLID4 != 0)
+}
+
 /// Adds one volume's to `sums`, and says whether another follows it.
 fn parse(mut reader: impl Read + Seek, len: u64, sums: &mut Sums) -> io::Result<Option<bool>> {
     let mut mark = [0; 8];
@@ -546,6 +583,20 @@ mod tests {
         fields.extend(attributes.to_le_bytes());
         fields.push(b'n');
         block4(0x74, 0x8000 | flags, &fields, data)
+    }
+
+    #[test]
+    fn the_main_header_says_whether_it_is_solid() {
+        for (flags, want) in [(0, false), (1, false), (4, true), (5, true)] {
+            let five = [RAR5.to_vec(), build::block(1, 0, &[flags], &[], &[])].concat();
+            assert_eq!(solid(&five), Some(want), "RAR5 {flags}");
+        }
+        for (flags, want) in [(0, false), (8, true), (9, true)] {
+            let four = [RAR4.to_vec(), block4(0x73, flags, &[0; 6], &[])].concat();
+            assert_eq!(solid(&four), Some(want), "RAR4 {flags}");
+        }
+        assert_eq!(solid(b"PK\x03\x04"), None);
+        assert_eq!(solid(&RAR5), None);
     }
 
     #[test]

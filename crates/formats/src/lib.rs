@@ -20,6 +20,7 @@ pub mod design;
 pub mod epub;
 pub mod exif;
 pub mod highlight;
+mod jxl;
 pub mod markdown;
 pub mod office;
 pub mod photo_header;

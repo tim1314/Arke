@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 arke-core.workspace = true
+arke-lang.workspace = true
 arke-remote.workspace = true
 flume.workspace = true
 image.workspace = true

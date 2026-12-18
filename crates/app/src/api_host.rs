@@ -52,6 +52,7 @@ fn api_window(cx: &App, target: api::Target) -> Option<gpui::WindowHandle<Worksp
 /// Does what an API request queued (`api.rs`).
 fn apply_api(cx: &mut App, services: &Services, action: api::Action) {
     match action {
+        api::Action::FreshRedraw => crate::fresh_redraw::run(cx),
         api::Action::Open {
             target,
             path,

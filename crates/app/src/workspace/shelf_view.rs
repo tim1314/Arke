@@ -27,6 +27,17 @@ use crate::settings::SidebarSection;
 use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
 
+/// The empty shelf's tooltip: what it is for, and the key that adds the selection to it when it
+/// has one (it can be changed or cleared in Settings).
+fn shelf_tip(cx: &gpui::App) -> String {
+    let gap = t!("fail.sentence_gap");
+    let tip = t!("shelf.tip");
+    match crate::commands::key_now("add_to_shelf", cx) {
+        Some(shortcut) => format!("{tip}{gap}{}", t!("shelf.tip_key", shortcut = shortcut)),
+        None => format!("{tip}{}", gap.trim_end()),
+    }
+}
+
 /// Icon kind for a shelf item, from what the shelf recorded (no disk access).
 fn item_kind(item: &ShelfItem) -> FileKind {
     if item.is_dir {
@@ -41,15 +52,12 @@ fn item_kind(item: &ShelfItem) -> FileKind {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    )
+    arke_core::path::shown_name(path)
 }
 
 /// The folder an item is in, by name (a drive root keeps its full name, `D:\`).
 fn folder_name(path: &Path) -> String {
-    path.parent().map_or_default(file_name)
+    arke_core::path::folder_of(path).map_or_default(|folder| file_name(&folder))
 }
 
 impl Workspace {
@@ -92,10 +100,9 @@ impl Workspace {
 
     /// Goes to an item's folder in the active tab and selects it.
     fn reveal_from_shelf(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        let Some((parent, name)) = arke_core::path::folder_and_name(&path) else {
             return;
         };
-        let (parent, name) = (parent.to_path_buf(), name.to_string_lossy().into_owned());
         self.active_view().update(cx, |e, cx| {
             e.navigate_selecting(parent, arke_core::NavKind::New, Some(name.into()), cx);
         });
@@ -297,7 +304,7 @@ impl Sidebar {
             })
             // Explains itself until it's in use.
             .when(held.is_empty(), |d| {
-                d.tooltip(crate::workspace::tooltip(t!("shelf.tip").into_owned()))
+                d.tooltip(crate::workspace::tooltip(shelf_tip(cx)))
             })
             .on_click(self.on_window(|this, _: &ClickEvent, _, cx| this.toggle_shelf(cx)))
             .on_mouse_down(
@@ -379,9 +386,10 @@ impl Sidebar {
         let folder = folder_name(&path);
         let missing = item.missing;
         let tip = if missing {
-            t!("shelf.missing", path = path.display()).into_owned()
+            let shown = arke_core::path::shown(&path);
+            t!("shelf.missing", path = shown.display()).into_owned()
         } else {
-            path.display().to_string()
+            arke_core::path::shown_text(&path)
         };
         let group: SharedString = format!("shelf-item-{ix}").into();
         let menu = vec![
@@ -595,8 +603,7 @@ fn item_indent() -> gpui::Pixels {
 
 /// The folder an item is in, as a path (a drive root keeps its full name, `D:\`).
 fn location(path: &Path) -> String {
-    path.parent()
-        .map_or_default(|parent| parent.display().to_string())
+    arke_core::path::folder_of(path).map_or_default(|parent| arke_core::path::shown_text(&parent))
 }
 
 #[cfg(test)]

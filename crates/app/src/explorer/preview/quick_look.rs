@@ -999,6 +999,17 @@ impl PreviewPane {
                     open(),
                 );
             }
+            PreviewBody::Locked => {
+                return look_empty(
+                    gpui::svg()
+                        .path(crate::assets::Icon::Lock.path())
+                        .size(theme::icon_hero() / 2.)
+                        .text_color(theme::text_subtle())
+                        .into_any_element(),
+                    Some(t!("preview.locked").into_owned().into()),
+                    Self::password_button("ql-password", true, cx),
+                );
+            }
             PreviewBody::Document(doc, images) => {
                 let text = super::office::document_at(
                     doc,

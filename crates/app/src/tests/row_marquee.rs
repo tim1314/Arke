@@ -209,7 +209,7 @@ fn a_selected_row_drags_from_its_blank_space(cx: &mut TestAppContext) {
     press_and_move(&view, cx, second);
     assert!(cx.update(|_, cx| cx.has_active_drag()), "the files drag");
     assert!(!view.update(cx, |v, _| v.marquee_started_for_test()));
-    let dragged = view.update(cx, |v, _| v.dragged(1, false).paths.len());
+    let dragged = view.update(cx, |v, _| v.dragged(1, None).paths.len());
     assert_eq!(dragged, 3, "all the selected files");
     release(&view, cx, second);
 
@@ -246,7 +246,7 @@ fn a_ctrl_drag_takes_the_whole_selection(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(to, Some(MouseButton::Left), ctrl);
         cx.run_until_parked();
         assert!(cx.update(|_, cx| cx.has_active_drag()), "the files drag");
-        assert_eq!(view.update(cx, |v, _| v.dragged(1, false).paths.len()), 3);
+        assert_eq!(view.update(cx, |v, _| v.dragged(1, None).paths.len()), 3);
         cx.simulate_keystrokes("escape");
         cx.simulate_mouse_up(to, MouseButton::Left, ctrl);
         cx.run_until_parked();

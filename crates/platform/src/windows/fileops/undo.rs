@@ -86,7 +86,7 @@ fn undo_with(
             let mut limits = fast_recycle::Limits::default();
             let fits = paths
                 .iter()
-                .all(|path| matches!(limits.take(path, None, 0), Fit::Bin(_)));
+                .all(|path| matches!(limits.take(path, None, &|| false), Fit::Bin(_)));
             WINDOWS_ASKS.set(!fits);
             let result = run(
                 &FileOp::Delete {

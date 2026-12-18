@@ -32,6 +32,7 @@ mod context_bar;
 pub(super) mod decor;
 mod flow;
 pub(super) mod list;
+mod name_text;
 mod photo_scrubber;
 mod photos;
 pub(super) mod toasts;
@@ -219,6 +220,8 @@ impl Explorer {
     /// needed (preview, parent, folder sizes).
     fn before_render(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.on_frame(window, cx);
+        // Before the columns are laid out: a zip has two of its own.
+        self.sync_archive_facts();
         self.follow_localized(cx);
         // Windows' type names arrive after the first sort: order by what the column shows.
         if self.sort.uses(SortColumn::Type)
@@ -260,6 +263,7 @@ impl Explorer {
         self.measured.header_x.set(None);
         self.poll_pending_create(cx);
         self.poll_pending_rename(window, cx);
+        self.poll_bin_ask(window, cx);
         self.poll_too_big_ask(window, cx);
         self.poll_redirect_ask(window, cx);
         self.poll_admin_ask(window, cx);
@@ -268,9 +272,9 @@ impl Explorer {
         self.schedule_notice_dismiss(cx);
         self.sync_preview(cx);
         self.sync_video(window, cx);
-        self.sync_parent_column();
+        self.sync_levels(window);
         self.sync_link_targets();
-        self.sync_dimensions(cx);
+        self.sync_reads(cx);
         self.sync_folder_sizes(cx);
         self.sync_status_total();
         self.sync_asked_sizes();
@@ -372,44 +376,64 @@ impl Render for Explorer {
 }
 
 impl Explorer {
+    /// `run` as a command of the pane that does nothing while a dialog of this pane is open (a
+    /// confirmation, the name conflicts, what to do with items the Recycle Bin can't hold): the
+    /// dialog owns the keyboard, and its veil must not let Ctrl+L, F5, Ctrl+V and the rest reach
+    /// the pane behind it. What belongs to the window (tabs, new window) isn't a command of the
+    /// pane and goes on working.
+    pub(super) fn unless_asking<A: gpui::Action>(
+        run: fn(&mut Self, &A, &mut Window, &mut Context<Self>),
+    ) -> impl Fn(&mut Self, &A, &mut Window, &mut Context<Self>) + 'static {
+        move |this, action, window, cx| {
+            if !this.confirm_dialog.is_open() {
+                run(this, action, window, cx);
+            }
+        }
+    }
+
     /// The pane's commands, reachable from anywhere in the pane and from its search box (which
     /// is drawn in the title row, outside the pane).
     pub(super) fn root_actions(
         el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        el.on_action(cx.listener(Self::go_back))
-            .on_action(cx.listener(Self::go_forward))
-            .on_action(cx.listener(Self::go_up))
-            .on_action(cx.listener(Self::refresh))
-            .on_action(cx.listener(Self::focus_path_bar))
-            .on_action(cx.listener(Self::focus_filter))
-            .on_action(cx.listener(Self::focus_search))
-            .on_action(cx.listener(Self::focus_computer_search))
-            .on_action(cx.listener(Self::toggle_search_mode))
-            .on_action(cx.listener(Self::copy_as_path))
-            .on_action(cx.listener(Self::add_to_shelf))
-            .on_action(cx.listener(Self::toggle_hidden))
-            .on_action(cx.listener(Self::toggle_extensions))
-            .on_action(cx.listener(Self::toggle_preview_details))
-            .on_action(cx.listener(Self::collapse_all_groups_action))
-            .on_action(cx.listener(Self::expand_all_groups_action))
-            .on_action(cx.listener(Self::fit_columns))
-            .on_action(cx.listener(Self::copy_files))
-            .on_action(cx.listener(Self::cut_files))
-            .on_action(cx.listener(Self::paste_files))
-            .on_action(cx.listener(Self::delete_files))
-            .on_action(cx.listener(Self::delete_permanently))
-            .on_action(cx.listener(Self::undo_file_op))
-            .on_action(cx.listener(Self::redo_file_op))
-            .on_action(cx.listener(Self::rename_file))
-            .on_action(cx.listener(Self::rename_next))
-            .on_action(cx.listener(Self::rename_prev))
-            .on_action(cx.listener(Self::new_folder))
+        // Every one goes through `unless_asking`: the keys of the pane do nothing while one of
+        // its dialogs is open over it.
+        el.on_action(cx.listener(Self::unless_asking(Self::go_back)))
+            .on_action(cx.listener(Self::unless_asking(Self::go_forward)))
+            .on_action(cx.listener(Self::unless_asking(Self::go_up)))
+            .on_action(cx.listener(Self::unless_asking(Self::refresh)))
+            .on_action(cx.listener(Self::unless_asking(Self::focus_path_bar)))
+            .on_action(cx.listener(Self::unless_asking(Self::focus_filter)))
+            .on_action(cx.listener(Self::unless_asking(Self::focus_search)))
+            .on_action(cx.listener(Self::unless_asking(Self::focus_computer_search)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_search_mode)))
+            .on_action(cx.listener(Self::unless_asking(Self::copy_as_path)))
+            .on_action(cx.listener(Self::unless_asking(Self::add_to_shelf)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_hidden)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_extensions)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_preview_details)))
+            .on_action(cx.listener(Self::unless_asking(Self::collapse_all_groups_action)))
+            .on_action(cx.listener(Self::unless_asking(Self::expand_all_groups_action)))
+            .on_action(cx.listener(Self::unless_asking(Self::fit_columns)))
+            .on_action(cx.listener(Self::unless_asking(Self::copy_files)))
+            .on_action(cx.listener(Self::unless_asking(Self::cut_files)))
+            .on_action(cx.listener(Self::unless_asking(Self::paste_files)))
+            .on_action(cx.listener(Self::unless_asking(Self::delete_files)))
+            .on_action(cx.listener(Self::unless_asking(Self::delete_permanently)))
+            .on_action(cx.listener(Self::unless_asking(Self::undo_file_op)))
+            .on_action(cx.listener(Self::unless_asking(Self::redo_file_op)))
+            .on_action(cx.listener(Self::unless_asking(Self::rename_file)))
+            .on_action(cx.listener(Self::unless_asking(Self::rename_next)))
+            .on_action(cx.listener(Self::unless_asking(Self::rename_prev)))
+            .on_action(cx.listener(Self::unless_asking(Self::new_folder)))
             .map(|d| Self::view_actions(d, cx))
-            .on_action(cx.listener(Self::copy_to_peer))
-            .on_action(cx.listener(Self::move_to_peer))
+            .on_action(cx.listener(Self::unless_asking(Self::copy_to_peer)))
+            .on_action(cx.listener(Self::unless_asking(Self::move_to_peer)))
             .on_action(cx.listener(|this, _: &FocusOtherPane, _, cx| {
+                if this.confirm_dialog.is_open() {
+                    return;
+                }
                 if this.pane.split {
                     cx.emit(ExplorerEvent::FocusOtherPane);
                 } else {

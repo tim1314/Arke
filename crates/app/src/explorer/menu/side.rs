@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::path::NameError;
+use arke_core::site::{Site, site_of};
 use gpui::{AnyElement, Bounds, Context, FocusHandle, Pixels, Point, SharedString, Window};
 
 use super::access::Cues;
@@ -153,7 +154,7 @@ impl Explorer {
             key: None,
             pin: None,
         }];
-        let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), Vec::new());
+        let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), Vec::new(), None);
         menu.open = vec![0];
         menu.popups.push(LevelPopup {
             path: Vec::new(),
@@ -216,7 +217,7 @@ impl Explorer {
         let targets = vec![(place.path, place.folder)];
         let entries = as_set(entries, place.extended, cx);
         let entries = self.without_empty_more_options(entries, &targets);
-        let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets);
+        let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
         // A menu's icons go by command, which a row of the window's own has none of.
         for entry in &mut menu.entries {
             if let MenuEntry::Item(item) = entry
@@ -239,10 +240,17 @@ impl Explorer {
     /// `can_paste_here` says for the folder shown.
     pub(crate) fn can_paste_into(&self, dest: &Path) -> bool {
         let shell = &self.services.shell;
-        if arke_core::remote::is_remote(dest) {
-            shell.clipboard_has_files()
-        } else {
-            shell.clipboard_can_paste()
+        match site_of(dest) {
+            Site::Disk => shell.clipboard_can_paste(),
+            // It can't be filled in with a picture or text; a device only where it takes files.
+            Site::Server(_) => {
+                let remotes = &self.services.remotes;
+                let takes = crate::remote_shell::device_allows(remotes, dest)
+                    .is_none_or(|allows| allows.create);
+                takes && shell.clipboard_has_files()
+            }
+            Site::Archive(_) => self.fixed_archive(dest).is_none() && shell.clipboard_can_paste(),
+            Site::Unknown => false,
         }
     }
 

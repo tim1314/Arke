@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use arke_core::archive_path::in_archive;
+use arke_core::path::{shown, shown_text};
+use arke_core::site::{Site, off_disk, site_of};
 use gpui::{Context, Window};
 use rust_i18n::t;
 
@@ -33,7 +36,18 @@ impl Explorer {
             // Its source is still being read: it runs as soon as it is in (`run_pending_pin`).
             if let Some(menu) = self.context_menu.open.as_mut() {
                 menu.pending = menu.coming.get(ix).cloned();
+                menu.forget_picked();
             }
+            cx.notify();
+            return;
+        }
+        if let C::Recalled(ix) = command {
+            // The same: it runs once it is read, or now if it was since it was drawn.
+            if let Some(menu) = self.context_menu.open.as_mut() {
+                menu.pick_waiting(ix);
+            }
+            self.run_picked(cx);
+            cx.notify();
             return;
         }
         let keep = match command {
@@ -99,6 +113,10 @@ impl Explorer {
                 }
             }
             C::Open => self.open_targets(&targets, cx),
+            C::OpenAsFolder => {
+                let archives: Vec<PathBuf> = targets.into_iter().map(|(path, _)| path).collect();
+                self.open_as_folder(&archives, cx);
+            }
             C::OpenInNewTab => {
                 if !Self::open_folders_in_tabs(&targets, cx)
                     && let Some((path, true)) = targets.first().cloned()
@@ -114,6 +132,7 @@ impl Explorer {
                     cx.emit(ExplorerEvent::OpenInSplit { path });
                 }
             }
+            C::ExtractAll => self.extract_all(cx),
             C::ExtractToFolder | C::ExtractHere => {
                 // Several selected: each in turn, in the order of the selection (#407).
                 for (path, dir) in &targets {
@@ -219,16 +238,22 @@ impl Explorer {
                     .into_iter()
                     .nth(ix)
                     .map(|a| a.exe);
-                if let (Some((path, _)), Some(app)) = (targets.first().cloned(), app) {
-                    crate::explorer::spawn_thread("open-with", move || {
-                        if let Err(err) = std::process::Command::new(&app).arg(&path).spawn() {
-                            log::warn!(
-                                "failed to use {} to open {}: {err}",
-                                app.display(),
-                                path.display()
-                            );
-                        }
-                    });
+                match (targets.first().cloned(), app) {
+                    (Some((path, _)), Some(app)) if in_archive(&path) => {
+                        self.open_packed_with(path, app, cx);
+                    }
+                    (Some((path, _)), Some(app)) => {
+                        crate::explorer::spawn_thread("open-with", move || {
+                            if let Err(err) = std::process::Command::new(&app).arg(&path).spawn() {
+                                log::warn!(
+                                    "failed to use {} to open {}: {err}",
+                                    app.display(),
+                                    path.display()
+                                );
+                            }
+                        });
+                    }
+                    _ => {}
                 }
             }
             // An app Windows offers for the file's type, from its "Open with" submenu (#821).
@@ -252,7 +277,7 @@ impl Explorer {
             // Windows' "Choose another app" dialog, with "Always", as Explorer opens it.
             C::ChooseApp => {
                 if let Some((path, false)) = targets.first().cloned() {
-                    self.choose_app(path, window);
+                    self.choose_app(path, window, cx);
                 }
             }
             C::ToggleSearchNetwork => {
@@ -353,7 +378,7 @@ impl Explorer {
             }
             C::Side(_) => Self::run_side_row(command, cx),
             // Disabled rows like "Loading..."; never executed.
-            C::DropCancel | C::MoreOptions | C::PinPending(_) => {}
+            C::DropCancel | C::MoreOptions | C::PinPending(_) | C::Recalled(_) => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {
                 self.share_files(&targets, keep.into_iter().chain(others), cx);
             }
@@ -392,11 +417,11 @@ impl Explorer {
             SettingsStore::try_global(cx).map_or_default(|s| s.read(cx).settings.copy_path_style);
         let text = if targets.is_empty() {
             self.current_path()
-                .map_or_default(|p| style.format(&p.display().to_string()))
+                .map_or_default(|p| style.format(&shown_text(p)))
         } else {
             targets
                 .iter()
-                .map(|(p, _)| style.format(&p.display().to_string()))
+                .map(|(p, _)| style.format(&shown_text(p)))
                 .collect::<Vec<_>>()
                 .join("\r\n")
         };
@@ -418,13 +443,15 @@ impl Explorer {
         let Some(here) = self.current_path() else {
             return;
         };
-        let remote = arke_core::remote::is_remote(here);
+        // What is in an archive is copied the way its full path is, as a path through the archive.
+        let server = matches!(site_of(here), Site::Server(_));
+        let here = shown(here);
         let lines: Vec<String> = targets
             .iter()
-            .filter_map(|(path, _)| path.strip_prefix(here).ok())
-            .map(|rel| {
-                let rel = rel.display().to_string();
-                if remote { rel.replace('\\', "/") } else { rel }
+            .filter_map(|(path, _)| {
+                let path = shown(path);
+                let rel = path.strip_prefix(&here).ok()?.display().to_string();
+                Some(if server { rel.replace('\\', "/") } else { rel })
             })
             .collect();
         if lines.is_empty() {
@@ -452,7 +479,7 @@ impl Explorer {
         else {
             return;
         };
-        let text = path.display().to_string();
+        let text = shown_text(&path);
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("copy-address", move || {
@@ -528,9 +555,13 @@ impl Explorer {
     }
 
     /// Windows' own "Open with" dialog for `path`, owned by this window.
-    pub(crate) fn choose_app(&self, path: PathBuf, window: &Window) {
-        let shell = Arc::clone(&self.services.shell);
+    pub(crate) fn choose_app(&self, path: PathBuf, window: &Window, cx: &mut gpui::App) {
         let owner = Self::owner_from(window);
+        if in_archive(&path) {
+            self.choose_app_for_packed(path, owner, cx);
+            return;
+        }
+        let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         crate::explorer::spawn_thread("choose-app", move || {
             if let Err(err) = shell.choose_app(&path, owner) {
@@ -566,8 +597,15 @@ impl Explorer {
         });
     }
 
-    /// Arke's own Properties window for `targets` (full path, whether it is a folder).
+    /// Arke's own Properties window for `targets` (full path, whether it is a folder). None for
+    /// items on a server, whose menu has no Properties either: the window would walk their folders
+    /// and read their pictures, which means downloading them. Of items in an archive it shows what
+    /// the archive says (`properties/archived.rs`).
     pub(crate) fn open_properties(&self, targets: Vec<(PathBuf, bool)>, cx: &mut Context<Self>) {
+        let outside = |path: &PathBuf| off_disk(path) && !in_archive(path);
+        if targets.iter().any(|(path, _)| outside(path)) {
+            return;
+        }
         let services = self.services.clone();
         // Opened once the menu or key press that asked for it is done with this window.
         cx.defer(move |cx| {

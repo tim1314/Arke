@@ -1399,6 +1399,71 @@ fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppCont
     assert!(shell.ops().is_empty(), "nothing was done yet");
 }
 
+/// #699, #1373, #1615: a program that downloads from a server drags an empty folder of its own and
+/// learns where it was let go from the shell's copy of it (a copy hook asked by the copy engine),
+/// or from that folder turning up there. So the folder goes through the shell's copy, from where
+/// the program put it, into the folder it was let go on, before the drop returns (with the right
+/// button too: the program doesn't wait for a menu). Arke's own transfer ran after the drop and
+/// told the program nothing. Drops that aren't that go on as before: from a program that lets
+/// shortcuts be made to its items (File Explorer, the desktop), or of a folder that holds
+/// something.
+#[cfg(windows)]
+#[gpui::test]
+fn a_programs_placeholder_folder_goes_through_the_shells_copy(cx: &mut TestAppContext) {
+    use crate::platform::sys;
+    use gpui::Modifiers;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+    let temp = tempfile::tempdir().unwrap();
+    let placeholder = temp.path().join("placeholder-1");
+    std::fs::create_dir(&placeholder).unwrap();
+    let dropped = placeholder.to_str().unwrap();
+    let into_a = || (vec![placeholder.clone()], PathBuf::from(r"C:\a"));
+    let copy_only = Some([true, false, false]);
+    sys::record_placeholder_copies();
+
+    sys::set_drop_allowed(copy_only);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    assert_eq!(
+        sys::take_placeholder_copies(),
+        [into_a()],
+        "through the shell's copy, before the drop returned"
+    );
+    assert!(shell.ops().is_empty(), "not through Arke's own transfer");
+
+    sys::set_right_button_drop(true);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    sys::set_right_button_drop(false);
+    assert_eq!(sys::take_placeholder_copies(), [into_a()], "right button");
+    assert_eq!(menu_labels(&view, cx), None, "no menu to wait for");
+    assert!(shell.ops().is_empty(), "not through Arke's own transfer");
+
+    // File Explorer lets shortcuts be made to what it drags: its drops are as before.
+    sys::set_drop_allowed(None);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    wait_shell_in(cx, "Arke's own transfer", || !shell.ops().is_empty());
+    assert!(
+        sys::take_placeholder_copies().is_empty(),
+        "from File Explorer"
+    );
+
+    let full = temp.path().join("full");
+    std::fs::create_dir(&full).unwrap();
+    std::fs::write(full.join("a.txt"), b"a").unwrap();
+    sys::set_drop_allowed(copy_only);
+    let _ = drop_from_another_program(cx, &view, &[full.to_str().unwrap()], Modifiers::default());
+    sys::set_drop_allowed(None);
+    wait_shell_in(cx, "Arke's own transfer", || shell.ops().len() > 1);
+    assert!(
+        sys::take_placeholder_copies().is_empty(),
+        "a folder that holds something"
+    );
+}
+
 /// With "always copy" as the drag default (the Total / Double Commander preset), a plain drag on
 /// one drive copies, and the cursor says so; Shift still moves.
 #[cfg(windows)]

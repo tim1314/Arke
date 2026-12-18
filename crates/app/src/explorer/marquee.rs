@@ -60,6 +60,12 @@ impl Explorer {
         self.marquee_list().0.borrow().base_handle.offset()
     }
 
+    /// How far what the marquee started on has moved since it was at the list's start: the list's
+    /// scroll, and in the column view the strip's, which moves the current column sideways.
+    fn content_offset(&self) -> Point<Pixels> {
+        self.scroll_offset() + point(self.strip_back(), px(0.))
+    }
+
     /// Marquee works in the plain list or grid, in search results and in the column view's
     /// current column.
     fn marquee_allowed(&self) -> bool {
@@ -67,11 +73,13 @@ impl Explorer {
     }
 
     /// Where the rows start: the list's corner, and in the column view the current column's (right
-    /// of the parent column, under its top padding).
+    /// of the parent column, under its top padding, further right with the levels above scrolled
+    /// to).
     fn marquee_origin(&self) -> Point<Pixels> {
         let origin = self.list_bounds.get().origin;
         if self.columns_active() {
-            origin + point(self.parent_column_drawn(), theme::s_4())
+            let left = self.parent_column_drawn() + self.strip_back();
+            origin + point(left, theme::s_4())
         } else {
             origin
         }
@@ -96,7 +104,7 @@ impl Explorer {
         if std::mem::take(&mut self.press.row) || !self.marquee_allowed() {
             return;
         }
-        // Presses in the parent column are not the current column's: no marquee, nothing cleared.
+        // Presses in the levels above are not the current column's: no marquee, nothing cleared.
         if self.columns_active() && event.position.x < self.marquee_origin().x {
             return;
         }
@@ -111,7 +119,7 @@ impl Explorer {
             }
             self.selection.names().cloned().collect()
         };
-        let offset = self.scroll_offset();
+        let offset = self.content_offset();
         self.marquee = Some(Marquee {
             start: event.position - offset,
             current: event.position,
@@ -160,7 +168,7 @@ impl Explorer {
         position: Point<Pixels>,
         base: Vec<Arc<str>>,
     ) {
-        let offset = self.scroll_offset();
+        let offset = self.content_offset();
         self.marquee = Some(Marquee {
             start: position - offset,
             current: position,
@@ -266,11 +274,12 @@ impl Explorer {
         let offset = handle.offset();
         let view = self.list_bounds.get();
         let sideways = self.flow_active();
+        let content = self.content_offset();
         let Some(marquee) = self.marquee.as_mut() else {
             return;
         };
         marquee.current = position;
-        let moved = (position - (marquee.start + offset)).map(|v| v.abs());
+        let moved = (position - (marquee.start + content)).map(|v| v.abs());
         let threshold = cx.drag_threshold();
         if !marquee.dragging && moved.x < threshold.width && moved.y < threshold.height {
             return;
@@ -328,7 +337,7 @@ impl Explorer {
         let origin = self.marquee_origin();
         // Convert to list content coordinates (origin at the list's top-left when scrolled to top).
         let to_content = |p: Point<Pixels>| p - origin;
-        let a = to_content(marquee.start + offset) - offset;
+        let a = to_content(marquee.start + self.content_offset()) - offset;
         let b = to_content(marquee.current) - offset;
         let area = Bounds::from_corners(
             point(a.x.min(b.x), a.y.min(b.y)),
@@ -563,7 +572,7 @@ impl Explorer {
             let origin = self.list_bounds.get().origin;
             // In the column view the box stays in the current column.
             let left = self.marquee_origin().x - origin.x;
-            let start = marquee.start + self.scroll_offset() - origin;
+            let start = marquee.start + self.content_offset() - origin;
             let end = marquee.current - origin;
             let (start, end) = (
                 point(start.x.max(left), start.y),

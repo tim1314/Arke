@@ -22,6 +22,7 @@ use std::time::Instant;
 use arke_core::Entry;
 use arke_core::dirsize::{Category, Space};
 use arke_core::exif::PhotoInfo;
+use arke_core::path::shown_name as leaf;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, RenderImage, Subscription, Window,
     actions, prelude::*,
@@ -34,6 +35,7 @@ use crate::shell::{FileDetails, FileOp, Place};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
+mod archived;
 mod cards;
 mod commands;
 mod count;
@@ -112,6 +114,7 @@ struct PhotoMeta {
 }
 
 /// What the first read of the items brings.
+#[derive(Default)]
 struct Loaded {
     rows: Vec<Row>,
     unreadable: usize,
@@ -129,6 +132,8 @@ struct Loaded {
     /// The file came from the internet (`Zone.Identifier`).
     blocked: bool,
     places: Vec<Place>,
+    /// They are in an archive, which says this of them.
+    archived: Option<archived::Archived>,
 }
 
 /// Where counting a folder stands.
@@ -233,13 +238,6 @@ impl Drop for Properties {
         self.cancel.store(true, Ordering::Relaxed);
         self.hash_cancel.store(true, Ordering::Relaxed);
     }
-}
-
-fn leaf(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    )
 }
 
 /// `C:\` for `C:\a\b`; `None` for paths without a drive (servers, relative paths).
@@ -388,6 +386,18 @@ impl Properties {
         let targets = self.targets.clone();
         let tx = self.tx.clone();
         let cancel = Arc::clone(&self.cancel);
+        if targets
+            .iter()
+            .any(|(path, _)| arke_core::archive_path::in_archive(path))
+        {
+            spawn_thread("properties-load", move || {
+                let (loaded, space) = archived::read_archived(&services, &targets);
+                // First, so the sizes are there when the window has something to show.
+                let _ = tx.send(Msg::Space(space, Counting::Done));
+                let _ = tx.send(Msg::Loaded(Box::new(loaded)));
+            });
+            return;
+        }
         // The count needs the rows, the details and the cluster size, nothing else: it starts the
         // moment `read_items` has them, on its own thread, not after the picture, the program and
         // the places (shell calls that can take seconds on a slow drive or a busy virus scanner).

@@ -19,12 +19,17 @@
 //!
 //! # Keys, on a folder
 //!
-//! - No key: a move on the same volume, a copy to another volume, to or from a server or a phone
-//!   ([`Payload::volume`], [`Dest::volume`]: a server's or a phone's volume is its origin, so a
-//!   move within one stays a move).
+//! - No key: a move on the same volume, a copy to another volume, to or from a server, a phone or
+//!   an archive ([`Payload::volume`], [`Dest::volume`]: a server's or a phone's volume is its
+//!   origin and an archive's the archive, so a move within one stays a move).
 //! - Ctrl copies, Shift moves, Ctrl+Shift makes shortcuts. Shortcuts can only be made in folders
-//!   Windows' shell has ([`DestKind::Local`], [`DestKind::Unc`]); on a server or a phone
-//!   Ctrl+Shift copies.
+//!   Windows' shell has ([`DestKind::Local`], [`DestKind::Unc`]); on a server, on a phone or in an
+//!   archive Ctrl+Shift copies.
+//! - Only a zip takes anything, or gives something away in a move. Over any other archive
+//!   ([`DestKind::FixedArchive`]) the card says it can't be changed.
+//! - A phone or other device takes what it said it can: over a storage it said is read-only, or
+//!   its top, the card says it takes nothing ([`DestKind::FixedPhone`]), as File Explorer offers
+//!   no drop there. Nothing is taken there to fail afterwards (#737).
 //! - Alt, or a drag with the right button, asks with Arke's own menu ([`Op::Ask`]). Its first
 //!   item (its `default`) is what the same drop would do with no key held (in the folder the
 //!   items are in already, where that is nothing, a copy: see Folders). This holds for
@@ -72,7 +77,9 @@
 //!
 //! Every place that shows a folder takes the same drags in the same way: Arke's files, the shelf's,
 //! files from another program, virtual files and shell drops. A folder doesn't take a drop into
-//! the folder the items are in already, or into one of the dragged folders ([`Dest::useful`]).
+//! the folder the items are in already, or into one of the dragged folders ([`Dest::useful`]), and
+//! one in an archive that can't be changed takes none. A zip's own icon takes them as the folder
+//! it is (#1490), also among the favorites ([`Role::FavoriteZip`]).
 //! With Alt or the right button, the folder the items are in already ([`Dest::here`]) asks
 //! with a copy first and shortcuts, and no move, as File Explorer's right drag offers "Copy
 //! here" and "Create shortcuts here" there (#667). Ctrl alone there makes a copy beside the items
@@ -127,10 +134,10 @@
 //!
 //! # Programs
 //!
-//! - Files let go on a program, a batch script (`.exe`, `.bat`, `.cmd`) or a shortcut
+//! - Files let go on a program, a batch script (`.exe`, `.bat`, `.cmd`) or a shortcut to a file
 //!   ([`Target::Program`], its list row or tile) are opened with it, as File Explorer does
 //!   ([`Op::OpenWith`]): it starts with the files as its arguments, in its own folder. A shortcut
-//!   starts what it points to; Arke doesn't read where that is first.
+//!   starts what it points to; one to a folder is that folder (see Shortcuts).
 //! - Nothing is moved or copied, so the keys and the button don't matter: Alt and a right drag
 //!   open them too. The card says "Open with" and the program's name ([`Label::OpenWith`]); the
 //!   cursor shows a copy, as File Explorer's does.
@@ -140,6 +147,31 @@
 //! - A PowerShell script isn't one: File Explorer doesn't run one on a drop (it registers no drop
 //!   handler), and Arke starts PowerShell only for "Open in Terminal".
 //! - Programs don't spring: there is nothing to open on the way.
+//!
+//! # Shortcuts
+//!
+//! - A shortcut to a folder is that folder, as in File Explorer (#1786): everything under Keys and
+//!   Folders holds with the folder it leads to as the destination, its volume included, and the
+//!   card names that folder. It is a [`Role::ListRow`] wherever it is shown: it doesn't spring. A
+//!   link the disk itself follows (a symbolic link, a junction) is a folder already.
+//! - Any other shortcut is what it was: in a list, a program (see there). Among search results and
+//!   in the columns left of the current one, where programs take nothing themselves, it is the
+//!   place behind it.
+//! - Where it leads is read from the shortcut, in the background, the first time a drag comes over
+//!   it. Until that is known ([`Target::UnreadShortcut`]) the card says the shortcut is being
+//!   read, and promises neither a move nor a program. Let go then, the drop waits for the answer
+//!   and does what it would have done with it, with the keys and the button it was let go with
+//!   ([`Op::WaitForShortcut`]). Drops that must be handed on before they return can't wait: a shell
+//!   drop, and files of a program that allows no shortcuts to them, which may be placeholders for
+//!   the shell's copy (#699). Nothing takes those until the answer is there.
+//! - A shortcut records whether its target is a folder. On a fixed disk the target is looked at
+//!   first. Elsewhere (a server that may not answer, a stick) the record counts at once: a file's
+//!   isn't touched, and a folder's is put right if a look finds otherwise.
+//! - If the folder it leads to is gone ([`Target::BrokenShortcut`]) nothing is taken, and the card
+//!   says the shortcut leads nowhere. One to a file that is gone stays a program: Windows looks for
+//!   the file where it moved to, or says that it is missing. Without a record, a path with no
+//!   extension or with a separator at its end was a folder's.
+//! - A shortcut among the dragged items isn't read: let go on itself it does nothing.
 //!
 //! # Spring-loading
 //!
@@ -295,9 +327,13 @@ impl Allowed {
 pub(crate) enum Target {
     /// A place that shows a folder; [`DropInput::dest`] says which.
     Folder(Role),
-    /// A program, a batch script or a shortcut in the list (a row or a tile), which opens files
-    /// dropped on it; [`DropInput::dest`] is it.
+    /// A program, a batch script or a shortcut to a file in the list (a row or a tile), which
+    /// opens files dropped on it; [`DropInput::dest`] is it.
     Program,
+    /// A shortcut that isn't read yet: it may lead to a folder or to a file.
+    UnreadShortcut,
+    /// A shortcut to a folder that is gone.
+    BrokenShortcut,
     /// The Recycle Bin: its sidebar row or rail icon.
     RecycleBin,
     /// The shelf: its sidebar row or the rail's Shelf button.
@@ -338,6 +374,9 @@ pub(crate) enum Role {
     Tree { children: bool },
     /// A favorite: a tile or a pinned row.
     Favorite,
+    /// A zip among the favorites, on its row or on the rail: drops go into it as on its icon in a
+    /// list. It doesn't open under a drag, since a click may hand it to a program.
+    FavoriteZip,
     /// A folder, favorite or drive icon on the collapsed rail.
     Rail,
     /// A tab showing a folder.
@@ -366,8 +405,15 @@ pub(crate) enum DestKind {
     Unc,
     /// On an SFTP or WebDAV server.
     Remote,
-    /// On a phone.
+    /// On a phone or other portable device.
     Phone,
+    /// On a device where it said nothing can go: a read-only storage (an iPhone, a camera, a
+    /// locked card), or its top, which holds only its storages (#737).
+    FixedPhone,
+    /// In a zip, the top of one included.
+    Archive,
+    /// In an archive that can't be changed: nothing goes into it, whatever is dragged.
+    FixedArchive,
 }
 
 impl DestKind {
@@ -522,6 +568,8 @@ pub(crate) enum Op {
     AddToShelf,
     /// The program dropped on starts with the files.
     OpenWith,
+    /// The drop waits until it is known where the shortcut leads, and is then decided again.
+    WaitForShortcut,
     /// The dragged folders join the favorites where the [`Highlight::Insert`] mark is.
     AddFavorite,
     /// The dragged favorite moves within the favorites.
@@ -572,11 +620,19 @@ pub(crate) enum Label {
     DeletePermanently,
     /// "Open with" the program.
     OpenWith,
+    /// Over an archive nothing can be put into.
+    FixedArchive,
+    /// Over a device's folder nothing can be put into.
+    FixedPhone,
+    /// Over a shortcut it isn't known yet where leads.
+    ReadingShortcut,
+    /// Over a shortcut to a folder that is gone.
+    BrokenShortcut,
     NoTarget,
 }
 
 impl Label {
-    /// The key in `locales/menus.yml`.
+    /// The key in `locales/`.
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Move => "dnd.menu_move",
@@ -588,6 +644,10 @@ impl Label {
             Self::Recycle => "op.recycle",
             Self::DeletePermanently => "recycle.purge",
             Self::OpenWith => "dnd.open_with",
+            Self::FixedArchive => "dnd.archive_fixed",
+            Self::FixedPhone => "dnd.phone_fixed",
+            Self::ReadingShortcut => "dnd.reading_shortcut",
+            Self::BrokenShortcut => "error.shortcut_folder_gone",
             Self::NoTarget => "dnd.no_target",
         }
     }
@@ -659,6 +719,7 @@ impl DropDecision {
             | Op::Shell(_)
             | Op::AddToShelf
             | Op::OpenWith
+            | Op::WaitForShortcut
             | Op::AddFavorite
             | Op::MoveFavorite
             | Op::KeepFavorite
@@ -712,7 +773,7 @@ fn restore_into(input: &DropInput<'_>, role: Role) -> DropDecision {
 fn files(input: &DropInput<'_>) -> DropDecision {
     match input.target {
         Target::Folder(role) if input.source == Source::Recycled => restore_into(input, role),
-        Target::Folder(Role::Favorite) | Target::RecycleBin
+        Target::Folder(Role::Favorite | Role::FavoriteZip) | Target::RecycleBin
             if input.zone != Zone::Middle && can_pin(input) =>
         {
             add_favorite(insert_at(input.zone), input.allowed)
@@ -720,6 +781,8 @@ fn files(input: &DropInput<'_>) -> DropDecision {
         Target::FavoritesGap if can_pin(input) => add_favorite(Insert::Here, input.allowed),
         Target::Folder(role) => into_folder(input, role),
         Target::Program => open_with(input),
+        Target::UnreadShortcut => wait_for_shortcut(input),
+        Target::BrokenShortcut => refused(Some(Label::BrokenShortcut), None),
         Target::RecycleBin => recycle(input),
         Target::Shelf => shelf(input),
         Target::Back => refused(Some(Label::NoTarget), Some(spring(SpringAction::Back))),
@@ -758,6 +821,18 @@ const fn insert_at(zone: Zone) -> Insert {
 
 fn into_folder(input: &DropInput<'_>, role: Role) -> DropDecision {
     let spring = folder_spring(role);
+    let fixed = |kind: DestKind| match kind {
+        DestKind::FixedArchive => Some(Label::FixedArchive),
+        DestKind::FixedPhone => Some(Label::FixedPhone),
+        _ => None,
+    };
+    if let Some(dest) = input.dest
+        && let Some(label) = fixed(dest.kind)
+    {
+        // Over the list it starts in, a drag only looks for a place to go.
+        let label = if dest.here { Label::NoTarget } else { label };
+        return refused(Some(label), spring);
+    }
     let asks = input.keys.alt || input.button == Button::Right;
     // Ctrl alone in the folder the items are in already makes a copy beside them, as File Explorer
     // does ("a - Copy.txt"). Without a key, or with Shift, there is still nothing to do there.
@@ -860,6 +935,7 @@ fn folder_spring(role: Role) -> Option<Spring> {
         | Role::ListBackground
         | Role::Column
         | Role::Levels
+        | Role::FavoriteZip
         | Role::Crumb { current: true }
         | Role::Tab { active: true } => return None,
         Role::Tree { children: true } => SpringAction::Expand,
@@ -907,6 +983,30 @@ fn open_with(input: &DropInput<'_>) -> DropDecision {
         ole_effect: Some(shown.effect()),
         highlight: Highlight::Into,
         label: Some(Label::OpenWith),
+        keys_matter: false,
+        spring: None,
+    }
+}
+
+/// Files let go on a shortcut that isn't read yet: the drop waits for where it leads, unless it has
+/// to be handed on before it returns.
+fn wait_for_shortcut(input: &DropInput<'_>) -> DropDecision {
+    let can_wait = match input.source {
+        Source::Files | Source::Shelf | Source::Virtual | Source::Recycled => true,
+        // Files no shortcut may be made to may be a program's placeholders (#699).
+        Source::External => input.allowed.links,
+        Source::Shell | Source::Favorite | Source::Tab { .. } => false,
+    };
+    // What the drop will do isn't known: the cursor shows a copy, which promises the least.
+    let Some(shown) = input.allowed.pick(Transfer::Copy).filter(|_| can_wait) else {
+        return refused(Some(Label::ReadingShortcut), None);
+    };
+    DropDecision {
+        op: Op::WaitForShortcut,
+        accepts: true,
+        ole_effect: Some(shown.effect()),
+        highlight: Highlight::Into,
+        label: Some(Label::ReadingShortcut),
         keys_matter: false,
         spring: None,
     }
@@ -1029,14 +1129,16 @@ fn hand_out(input: &DropInput<'_>) -> DropDecision {
 
 fn favorite(target: Target) -> DropDecision {
     let op = match target {
-        Target::Folder(Role::Favorite) | Target::FavoritesGap | Target::RecycleBin => {
-            Op::MoveFavorite
-        }
+        Target::Folder(Role::Favorite | Role::FavoriteZip)
+        | Target::FavoritesGap
+        | Target::RecycleBin => Op::MoveFavorite,
         Target::Outside | Target::Nothing | Target::Folder(Role::ListBackground) => {
             Op::RemoveFavorite
         }
         Target::Folder(_)
         | Target::Program
+        | Target::UnreadShortcut
+        | Target::BrokenShortcut
         | Target::Shelf
         | Target::Back
         | Target::MoreLevels
@@ -1057,7 +1159,9 @@ fn favorite(target: Target) -> DropDecision {
 fn tab(input: &DropInput<'_>, folder: bool) -> DropDecision {
     let favorites = matches!(
         input.target,
-        Target::Folder(Role::Favorite) | Target::FavoritesGap | Target::RecycleBin
+        Target::Folder(Role::Favorite | Role::FavoriteZip)
+            | Target::FavoritesGap
+            | Target::RecycleBin
     );
     if folder && favorites {
         add_favorite(insert_at(input.zone), input.allowed)
@@ -1100,11 +1204,15 @@ mod tests {
     const SHORTCUTS: &str = "dnd.menu_shortcut";
     const CHOOSE: &str = "dnd.will_ask";
     const NO_TARGET: &str = "dnd.no_target";
+    const FIXED: &str = "dnd.archive_fixed";
+    const PHONE_FIXED: &str = "dnd.phone_fixed";
     const ADD_FAVORITE: &str = "sidebar.add_favorite";
     const ADD_TO_SHELF: &str = "menu.add_to_shelf";
     const RECYCLE: &str = "op.recycle";
     const DELETE: &str = "recycle.purge";
     const OPEN_WITH: &str = "dnd.open_with";
+    const READING: &str = "dnd.reading_shortcut";
+    const BROKEN: &str = "error.shortcut_folder_gone";
 
     /// What a server or a phone offers: no shortcuts.
     const NO_LINKS: Allowed = Allowed {
@@ -1347,6 +1455,82 @@ mod tests {
                 "no key, to a phone: copy",
                 drag(Files, ROW).to(DestKind::Phone, "mtp://phone"),
                 takes(COPY, INTO, COPY_TO),
+            ),
+            (
+                "no key, within one phone: move",
+                drag(Files, ROW)
+                    .on(Some("mtp://phone"))
+                    .to(DestKind::Phone, "mtp://phone"),
+                takes(MOVE, INTO, MOVE_TO),
+            ),
+            (
+                "a device that can't be written to takes nothing, and says so",
+                drag(Files, ROW).to(DestKind::FixedPhone, "mtp://camera"),
+                refuses(Some(PHONE_FIXED)),
+            ),
+            (
+                "not with a menu, nor from another program",
+                drag(External, ROW)
+                    .alt()
+                    .to(DestKind::FixedPhone, "mtp://camera"),
+                refuses(Some(PHONE_FIXED)),
+            ),
+            (
+                "nor items of the Recycle Bin",
+                drag(Recycled, ROW).to(DestKind::FixedPhone, "mtp://camera"),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "where a drag out of the device begins, it says what to do",
+                drag(Files, folder(Role::ListBackground))
+                    .on(Some("mtp://camera"))
+                    .to(DestKind::FixedPhone, "mtp://camera")
+                    .useless(),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "no key, into a zip: copy",
+                drag(Files, ROW).to(DestKind::Archive, "c:/pack.zip"),
+                takes(COPY, INTO, COPY_TO),
+            ),
+            (
+                "no key, inside a zip: move",
+                drag(Files, ROW)
+                    .on(Some("c:/pack.zip"))
+                    .to(DestKind::Archive, "c:/pack.zip"),
+                takes(MOVE, INTO, MOVE_TO),
+            ),
+            (
+                "Ctrl+Shift into a zip copies: no shortcuts there",
+                drag(Files, ROW)
+                    .ctrl()
+                    .shift()
+                    .to(DestKind::Archive, "c:/pack.zip"),
+                takes(COPY, INTO, COPY_TO),
+            ),
+            (
+                "virtual files go into a zip",
+                drag(Virtual, ROW).to(DestKind::Archive, "c:/pack.zip"),
+                takes(COPY, INTO, COPY_TO),
+            ),
+            (
+                "an archive that can't be changed takes nothing, and says so",
+                drag(Files, ROW).to(DestKind::FixedArchive, "c:/pack.7z"),
+                refuses(Some(FIXED)),
+            ),
+            (
+                "not with a menu either",
+                drag(External, ROW)
+                    .alt()
+                    .to(DestKind::FixedArchive, "c:/pack.7z"),
+                refuses(Some(FIXED)),
+            ),
+            (
+                "where a drag out of it begins, it says what to do",
+                drag(Files, folder(Role::ListBackground))
+                    .to(DestKind::FixedArchive, "c:/pack.7z")
+                    .useless(),
+                refuses(Some(NO_TARGET)),
             ),
             (
                 "Ctrl copies",
@@ -1649,6 +1833,18 @@ mod tests {
                 "a favorite's middle drops into it and opens",
                 drag(Files, FAV),
                 takes(MOVE, INTO, MOVE_TO).springs(SpringAction::Open),
+            ),
+            (
+                "a zip among the favorites takes drops and stays closed",
+                drag(Files, folder(Role::FavoriteZip)).to(DestKind::Archive, "c:/pack.zip"),
+                takes(COPY, INTO, COPY_TO),
+            ),
+            (
+                "at its edge a folder joins the favorites, as at a folder's",
+                drag(Files, folder(Role::FavoriteZip))
+                    .folders(Folders::All)
+                    .zone(Zone::EdgeAfter),
+                insert(Insert::After),
             ),
             (
                 "a rail icon opens",
@@ -1961,6 +2157,65 @@ mod tests {
                 "a tab over a program drops nothing",
                 drag(Tab { folder: true }, PROGRAM),
                 quiet(Op::Nothing),
+            ),
+            // Shortcuts. One to a folder is the folder: the rows of a folder are its rows.
+            (
+                "a drop on a shortcut that isn't read yet waits",
+                drag(Files, Target::UnreadShortcut),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "whatever the keys and the button: they count once it is read",
+                drag(Files, Target::UnreadShortcut)
+                    .ctrl()
+                    .alt()
+                    .button(Button::Right),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "so do shelf items",
+                drag(Shelf, Target::UnreadShortcut),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "so do another program's files",
+                drag(External, Target::UnreadShortcut),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "so do virtual files, which a folder would take",
+                drag(Virtual, Target::UnreadShortcut),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "so do bin items",
+                drag(Recycled, Target::UnreadShortcut),
+                takes(Op::WaitForShortcut, INTO, READING),
+            ),
+            (
+                "what may be a program's placeholders can't wait",
+                drag(External, Target::UnreadShortcut).allowing(Allowed::COPY),
+                refuses(Some(READING)),
+            ),
+            (
+                "nor can a shell drop",
+                drag(Shell, Target::UnreadShortcut),
+                refuses(Some(READING)),
+            ),
+            (
+                "a shortcut to a folder that is gone takes nothing, and says so",
+                drag(Files, Target::BrokenShortcut),
+                refuses(Some(BROKEN)),
+            ),
+            (
+                "not with a menu, nor from another program",
+                drag(External, Target::BrokenShortcut).button(Button::Right),
+                refuses(Some(BROKEN)),
+            ),
+            (
+                "a favorite over a shortcut goes back",
+                drag(Favorite, Target::UnreadShortcut),
+                quiet(Op::KeepFavorite),
             ),
             // A dragged favorite.
             (
@@ -2301,6 +2556,7 @@ mod tests {
             Role::Tree { children: true },
             Role::Tree { children: false },
             Role::Favorite,
+            Role::FavoriteZip,
             Role::Rail,
             Role::Tab { active: false },
             Role::Tab { active: true },
@@ -2375,6 +2631,7 @@ mod tests {
         assert!(!matter(drag(Source::External, ROW).allowing(Allowed::COPY)));
         assert!(!matter(drag(Source::External, ROW).in_temp()));
         assert!(!matter(drag(Source::Files, Target::Shelf)));
+        assert!(!matter(drag(Source::Files, Target::UnreadShortcut)));
         assert!(matter(drag(Source::Files, Target::RecycleBin)));
         assert!(matter(drag(Source::Files, Target::RecycleBin).alt()));
         assert!(!matter(
@@ -2435,11 +2692,13 @@ mod tests {
             Label::Recycle,
             Label::DeletePermanently,
             Label::OpenWith,
+            Label::FixedArchive,
+            Label::FixedPhone,
+            Label::ReadingShortcut,
+            Label::BrokenShortcut,
             Label::NoTarget,
         ];
-        for locale in [
-            "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko", "th",
-        ] {
+        for locale in arke_lang::codes() {
             for label in labels {
                 let key = label.key();
                 let text = rust_i18n::t!(key, locale = locale, dest = "@@").into_owned();

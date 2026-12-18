@@ -261,6 +261,7 @@ mod tests {
                     crash(&folder, "running");
                     say(id, Reply::Invoked);
                 }
+                HostRequest::DriveVerb { id, .. } => say(id, Reply::DriveVerbRan),
                 _ => {}
             }
         }
@@ -323,6 +324,20 @@ mod tests {
         std::fs::write(dir.path().join(CRASH), "reading").unwrap();
         super::super::invoke(menu.session, 1, (0, 0), None).unwrap();
         assert!(super::super::query(&paths, false, false).is_err());
+    }
+
+    /// What the hosts learned of this PC's menus doesn't go with the host that learned it: here one
+    /// that ran a drive's verb, before there was a spare to take its place.
+    #[test]
+    fn what_was_learned_outlives_its_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let menu = super::super::query(&[dir.path().join("notes.txt")], false, false).unwrap();
+        super::super::release(menu.session);
+        assert_eq!(super::super::learned_now().recent.len(), 1, "learned");
+        let ran = super::super::run_drive_verb(dir.path(), "eject");
+        assert!(matches!(ran, Some(Ok(()))), "{ran:?}");
+        super::super::with_host(|_| Ok(())).unwrap();
+        assert_eq!(super::super::learned_now().recent.len(), 1, "still known");
     }
 
     /// The same item is found by what it says, wherever its id went; never another one.

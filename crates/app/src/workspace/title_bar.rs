@@ -270,11 +270,11 @@ impl Workspace {
     /// every section hidden with the tabs on top): the Arke mark and Settings, which its top row
     /// and its foot had.
     pub(super) fn window_lead(cx: &mut Context<Self>) -> AnyElement {
-        Self::window_lead_of(cx.entity().downgrade())
+        Self::window_lead_of(cx.entity().downgrade(), cx)
     }
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
-    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>) -> AnyElement {
+    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
         div()
             .debug_selector(|| "window-lead".to_owned())
             .flex()
@@ -291,7 +291,9 @@ impl Workspace {
                     t!("settings.title"),
                 )
                 .into_div()
-                .aria_keyshortcuts("Ctrl+,")
+                .when_some(crate::commands::key_now("open_settings", cx), |d, key| {
+                    d.aria_keyshortcuts(key)
+                })
                 .tooltip_below(t!("settings.title").into_owned())
                 .on_click(move |_: &ClickEvent, window, cx| {
                     let _ = ws.update(cx, |this, cx| {
@@ -306,7 +308,9 @@ impl Workspace {
     fn title_new_tab(cx: &mut Context<Self>) -> AnyElement {
         crate::components::IconButton::new("strip-new-tab", Icon::Plus, t!("sidebar.new_tab"))
             .into_div()
-            .aria_keyshortcuts("Ctrl+T")
+            .when_some(crate::commands::key_now("go_to_folder", cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
             .tooltip_below(t!("sidebar.new_tab").into_owned())
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_palette(&OpenPalette, window, cx);

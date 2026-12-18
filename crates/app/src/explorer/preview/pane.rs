@@ -116,6 +116,8 @@ pub(crate) enum PreviewEvent {
     },
     /// Open with: the system's app chooser for `path`.
     OpenWith(PathBuf),
+    /// Ask for the password of the archive this file is in.
+    GivePassword(PathBuf),
     /// Copy the item's path.
     CopyPath { path: PathBuf, is_dir: bool },
     /// The item's Properties.
@@ -279,6 +281,11 @@ pub(crate) struct Previewer {
     /// Bumped by every read; a result of an older one is dropped when it arrives.
     pub(crate) generation: u64,
     pub(super) task: Option<gpui::Task<()>>,
+    /// The unpacking of a file in an archive for the read in flight: it stops when that isn't
+    /// wanted any more.
+    pub(super) unpacking: Arc<crate::shell::OpProgress>,
+    /// A file in an archive that was previewed from a copy on the disk, and the copy.
+    pub(super) unpacked: Option<(PathBuf, PathBuf)>,
     /// Quick Look actual-size mode.
     pub(super) zoom: Zoom,
     /// Recently rendered PDF pages, so paging back and moving between files is instant.
@@ -328,6 +335,8 @@ impl Previewer {
         Self {
             generation: 0,
             task: None,
+            unpacking: Arc::default(),
+            unpacked: None,
             zoom: Zoom::default(),
             pdf_cache: PdfCache,
             media: None,
@@ -358,7 +367,14 @@ impl Previewer {
     pub(super) fn next_generation(&mut self) -> u64 {
         self.generation += 1;
         self.stop_folder_total();
+        self.stop_unpacking();
         self.generation
+    }
+
+    /// The file being unpacked for a preview isn't wanted any more.
+    pub(super) fn stop_unpacking(&mut self) {
+        self.unpacked = None;
+        std::mem::take(&mut self.unpacking).request_cancel();
     }
 
     /// Drops the read in flight, and its result should it arrive anyway.
@@ -366,12 +382,20 @@ impl Previewer {
         self.generation += 1;
         self.task = None;
         self.stop_folder_total();
+        self.stop_unpacking();
     }
 
     /// The boundary under the pane's frame is being dragged.
     #[cfg(test)]
     pub(super) fn dragging(&self) -> bool {
         self.split.get().held
+    }
+}
+
+impl Drop for Previewer {
+    /// The tab is closed: nobody sees what is being unpacked for it.
+    fn drop(&mut self) {
+        self.unpacking.request_cancel();
     }
 }
 
@@ -517,7 +541,26 @@ impl PreviewPane {
     /// left, the item's actions as icon buttons on the right. The row wraps: when the name and the
     /// actions don't fit side by side (a narrow pane, a long name), the actions move to a line of
     /// their own and the name gets the whole width, wrapping instead of being cut.
-    pub(super) fn pane_title(preview: &Preview, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn pane_title(&self, preview: &Preview, cx: &mut Context<Self>) -> AnyElement {
+        // A shortcut or link has no icon of Arke's that says what it opens: its own, as in the list.
+        let own = &self.props.icon;
+        let leads = known_kind(&preview.path, &preview.entry) == FileKind::Shortcut
+            || crate::media::is_file_link(&preview.entry);
+        let icon = own
+            .image
+            .as_ref()
+            .filter(|_| own.path.as_deref() == Some(preview.path.as_path()))
+            .filter(|_| leads)
+            .map_or_else(
+                || preview_icon(preview, theme::icon_lg()),
+                |image| {
+                    img(Arc::clone(image))
+                        .debug_selector(|| "pane-own-icon".to_owned())
+                        .size(theme::icon_lg())
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element()
+                },
+            );
         div()
             .flex()
             .flex_wrap()
@@ -534,11 +577,7 @@ impl PreviewPane {
                     .flex()
                     .items_start()
                     .gap(theme::s_12())
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(preview_icon(preview, theme::icon_lg())),
-                    )
+                    .child(div().flex_none().child(icon))
                     .child(
                         div()
                             .debug_selector(|| "pane-name".into())
@@ -869,10 +908,8 @@ impl PreviewPane {
         rows.extend(super::office::details(&preview.body));
         rows.push((
             t!("col.location").to_string(),
-            preview
-                .path
-                .parent()
-                .map_or_default(|p| p.display().to_string()),
+            arke_core::path::folder_of(&preview.path)
+                .map_or_default(|folder| arke_core::path::shown_text(&folder)),
         ));
         rows
     }
@@ -1073,6 +1110,8 @@ impl PreviewPane {
                 .child(preview_icon(preview, crate::theme::scaled_px(32.)))
                 .child(div().text_center().child(reason.clone()))
                 .into_any_element(),
+            // Drawn with its button by [`Self::locked_body`].
+            PreviewBody::Locked => div().into_any_element(),
             PreviewBody::Nothing => div()
                 .size_full()
                 .flex()
@@ -1080,6 +1119,62 @@ impl PreviewPane {
                 .justify_center()
                 .child(preview_icon(preview, nothing_icon_size()))
                 .into_any_element(),
+        }
+    }
+
+    /// A file whose archive needs its password: a line that says so, and the button to give it.
+    fn locked_body(cx: &Context<Self>) -> AnyElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(theme::s_8())
+            .px(theme::s_12())
+            .text_center()
+            .text_size(theme::fs_12())
+            .text_color(theme::text_subtle())
+            .child(
+                gpui::svg()
+                    .path(crate::assets::Icon::Lock.path())
+                    .size(crate::theme::scaled_px(32.))
+                    .text_color(theme::text_subtle()),
+            )
+            .child(t!("preview.locked").into_owned())
+            .child(Self::password_button("preview-password", false, cx))
+            .into_any_element()
+    }
+
+    /// "Enter password", for the archive the item on screen is in; `primary` in Quick Look.
+    pub(super) fn password_button(
+        id: &'static str,
+        primary: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        use crate::components::{Button, ButtonSize, ButtonVariant};
+        let button = Button::new(id, t!("archive_password.title").into_owned());
+        let button = if primary {
+            button
+                .variant(ButtonVariant::Primary)
+                .size(ButtonSize::Regular)
+        } else {
+            button
+        };
+        button
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(preview) = &this.preview {
+                    cx.emit(PreviewEvent::GivePassword(preview.path.clone()));
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// The password was given: the file that waited for it is read again when the pane draws it.
+    pub(in crate::explorer) fn unlocked(&mut self, cx: &mut Context<Self>) {
+        let locked = |p: &Preview| matches!(p.body, PreviewBody::Locked);
+        if self.preview.as_ref().is_some_and(locked) {
+            self.clear(cx);
         }
     }
 
@@ -1503,7 +1598,8 @@ impl PreviewPane {
         // PDFs get a page-shaped frame from the start, so the layout doesn't jump once it renders.
         let paged = known_kind(&preview.path, &preview.entry) == FileKind::Pdf
             || super::office::page_shaped(&preview.entry);
-        let auto_h = if paged && !matches!(preview.body, PreviewBody::Cloud) {
+        let blank = matches!(preview.body, PreviewBody::Cloud | PreviewBody::Locked);
+        let auto_h = if paged && !blank {
             self.pdf_frame_h(frame_w)
         } else {
             self.image_frame_h(frame_w)
@@ -1615,6 +1711,8 @@ impl PreviewPane {
                             )
                         } else if let Some(icon) = self.own_icon(preview) {
                             icon
+                        } else if matches!(preview.body, PreviewBody::Locked) {
+                            Self::locked_body(cx)
                         } else {
                             let body = Self::preview_body(
                                 preview,
@@ -1652,7 +1750,7 @@ impl PreviewPane {
                     }),
             )
             .children((!info_hidden).then(|| self.preview_split_handle(cx)))
-            .child(div().flex_none().child(Self::pane_title(preview, cx)))
+            .child(div().flex_none().child(self.pane_title(preview, cx)))
             .child(self.pane_info_block(preview, cx))
             .into_any_element()
     }

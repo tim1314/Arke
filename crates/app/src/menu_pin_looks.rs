@@ -74,8 +74,28 @@ fn note(
 
 /// The same picture: the same image, or the same size and pixels (each menu read makes new
 /// images; the one already drawn is kept).
-fn same(a: &Arc<RenderImage>, b: &Arc<RenderImage>) -> bool {
+pub(crate) fn same(a: &Arc<RenderImage>, b: &Arc<RenderImage>) -> bool {
     Arc::ptr_eq(a, b) || (a.size(0) == b.size(0) && a.as_bytes(0) == b.as_bytes(0))
+}
+
+/// The width, height and pixels of `icon` as they are written down; `None` when a side is longer
+/// than `most`.
+pub(crate) fn pixels(icon: &RenderImage, most: u16) -> Option<(u16, u16, &[u8])> {
+    let size = icon.size(0);
+    let within = |len: i32| u16::try_from(len).ok().filter(|&len| len <= most);
+    let (w, h) = (within(size.width.0)?, within(size.height.0)?);
+    let bytes = icon.as_bytes(0)?;
+    (bytes.len() == usize::from(w) * usize::from(h) * 4).then_some((w, h, bytes))
+}
+
+/// The picture of what [`pixels`] gave; `None` when they can't be one.
+pub(crate) fn picture(w: u16, h: u16, pixels: Vec<u8>, most: u16) -> Option<Arc<RenderImage>> {
+    let side = 1..=most;
+    if !side.contains(&w) || !side.contains(&h) {
+        return None;
+    }
+    let buffer = image::RgbaImage::from_raw(u32::from(w), u32::from(h), pixels)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
 fn file() -> Option<PathBuf> {
@@ -133,17 +153,7 @@ fn encode(looks: &HashMap<String, Look>) -> Vec<u8> {
         let Ok(len) = u16::try_from(key.len()) else {
             continue;
         };
-        let pixels = look.icon.as_ref().and_then(|icon| {
-            let size = icon.size(0);
-            let w = u16::try_from(size.width.0)
-                .ok()
-                .filter(|&w| w <= MAX_SIDE)?;
-            let h = u16::try_from(size.height.0)
-                .ok()
-                .filter(|&h| h <= MAX_SIDE)?;
-            let bytes = icon.as_bytes(0)?;
-            (bytes.len() == usize::from(w) * usize::from(h) * 4).then_some((w, h, bytes))
-        });
+        let pixels = (look.icon.as_ref()).and_then(|icon| pixels(icon, MAX_SIDE));
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(key.as_bytes());
         out.push(u8::from(look.submenu) | if pixels.is_some() { 2 } else { 0 });
@@ -180,8 +190,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<(String, Look)>> {
                 return None;
             }
             let pixels = take(usize::from(w) * usize::from(h) * 4)?.to_vec();
-            let buffer = image::RgbaImage::from_raw(u32::from(w), u32::from(h), pixels)?;
-            Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+            picture(w, h, pixels, MAX_SIDE)
         };
         out.push((
             key,

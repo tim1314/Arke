@@ -34,7 +34,7 @@ fn open_tabs(ws: &Entity<Workspace>, cx: &mut VisualTestContext, paths: &[&str])
 }
 
 /// Splits the active tab and sends the right pane to `right`; returns both panes.
-fn split_to(
+pub(super) fn split_to(
     ws: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     right: &str,
@@ -1829,6 +1829,50 @@ fn back_to_a_page_from_the_other_side_of_a_split_shows_it_there(cx: &mut TestApp
     );
 }
 
+/// Home opened in one side of a split tab takes only that side: the folder in the other side is
+/// still drawn beside it (#1031). It used to cover the whole tab.
+#[gpui::test]
+fn home_in_a_split_tab_takes_only_its_side(cx: &mut TestAppContext) {
+    let fs = folders(&[r"C:\a", r"C:\b"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    cx.simulate_resize(gpui::size(gpui::px(1700.), gpui::px(900.)));
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    let (left, right) = split_to(&ws, cx, r"C:\b");
+    left.update(cx, |_, cx| cx.emit(ExplorerEvent::Activated));
+    cx.run_until_parked();
+
+    open_home(cx, false);
+    cx.run_until_parked();
+    // The split tab is named after both sides ("Home | b"): the left one shows Home.
+    let names = tab_names(cx);
+    assert_eq!(
+        names.first().and_then(|n| n.split(" | ").next()),
+        Some(&*t!("home.title")),
+        "{names:?}"
+    );
+    let list = cx
+        .debug_bounds("file-list")
+        .expect("the right side's folder is drawn");
+    assert!(
+        list.origin.x > gpui::px(850.),
+        "the folder drawn is the right side's: {list:?}"
+    );
+
+    // Home from the other side opens there too: the Home the left side shows is in this tab
+    // already, so going to it did nothing (#1031).
+    right.update(cx, |_, cx| cx.emit(ExplorerEvent::Activated));
+    cx.run_until_parked();
+    open_home(cx, false);
+    cx.run_until_parked();
+    let home = t!("home.title").into_owned();
+    assert_eq!(
+        tab_names(cx).first().cloned(),
+        Some(format!("{home} | {home}")),
+        "both sides show Home"
+    );
+}
+
 /// #490: Home where the tab starts has nothing before it, so Back stops there.
 #[gpui::test]
 fn back_stops_at_home_where_the_tab_starts(cx: &mut TestAppContext) {
@@ -2597,6 +2641,34 @@ fn few_tabs_and_room_to_spare_scroll_nothing(cx: &mut TestAppContext) {
     for ix in 0..3 {
         assert!(tab_shown(cx, ix), "tab {ix} shows");
     }
+}
+
+/// #1631: while the tabs scroll, the empty strip under them takes no room, so it doesn't cut the
+/// last row; with room to spare it keeps its least height as before.
+#[gpui::test]
+fn the_strip_under_the_tabs_is_there_only_while_they_all_fit(cx: &mut TestAppContext) {
+    let (_ws, cx) = sidebar_with_tabs(cx, 20, 1000.);
+    let list = cx.debug_bounds("sidebar-tabs-frame").unwrap();
+    let end = cx.debug_bounds("tab-list-end").unwrap();
+    assert!(!tab_shown(cx, 19), "the tabs scroll");
+    assert!(end.size.height < gpui::px(0.5), "no strip: {end:?}");
+    // Only the sidebar's own gap between its parts is left between them.
+    let gap = end.top() - list.bottom();
+    assert!(
+        gap >= gpui::px(0.) && gap < crate::theme::s_2() + gpui::px(0.5),
+        "the list reaches the bottom: {list:?} then {end:?}"
+    );
+}
+
+/// #1631: few tabs, room to spare: the strip stays, at least as tall as it always was.
+#[gpui::test]
+fn the_strip_under_few_tabs_keeps_its_least_height(cx: &mut TestAppContext) {
+    let (_ws, cx) = sidebar_with_tabs(cx, 3, 1000.);
+    let end = cx.debug_bounds("tab-list-end").unwrap();
+    assert!(
+        end.size.height >= crate::theme::s_32() - gpui::px(0.5),
+        "{end:?}"
+    );
 }
 
 /// A folder whose name alone is wider than the path bar (a narrow, not maximized window):
@@ -3852,13 +3924,46 @@ fn a_pinned_tab_dragged_into_a_split_stays_pinned(cx: &mut TestAppContext) {
             [vec![p(r"C:\c"), p(r"C:\a")], vec![p(r"C:\b")]]
         );
     });
-    // Close the other side (c, the left one): the pinned folder is the pinned tab.
+    // Close the split: the two tabs come back (#1300), the pinned folder the pinned tab, first.
     let pinned_side = ws.update(cx, |ws, _| ws.pane_views()[1].clone());
     pinned_side.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
-        assert_eq!(pinned_tabs(ws, cx), [true, false]);
+        assert_eq!(pinned_tabs(ws, cx), [true, false, false]);
+        assert_eq!(
+            all_pane_paths(ws, cx),
+            [vec![p(r"C:\a")], vec![p(r"C:\c")], vec![p(r"C:\b")]]
+        );
+    });
+}
+
+/// Two tabs put together into a split by dragging one onto the other come apart into the same two
+/// tabs when the split is closed, the side that was active shown (#1300). A tab split with the
+/// button keeps only the active side, as before (#796).
+#[gpui::test]
+fn closing_a_split_made_by_dragging_gives_both_tabs_back(cx: &mut TestAppContext) {
+    let fs = folders(&[r"C:\a", r"C:\b", r"C:\c"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update_in(cx, |ws, window, cx| ws.merge_tabs(1, 0, window, cx));
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 1);
+    let right = ws.update(cx, |ws, _| ws.active_view().clone());
+    right.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| {
         assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\a")], vec![p(r"C:\b")]]);
+        assert_eq!(ws.active, 1, "the side that was active");
+    });
+
+    // Split with the button: only the active side stays.
+    let (_, right) = split_to(&ws, cx, r"C:\c");
+    right.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| {
+        assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\a")], vec![p(r"C:\c")]]);
     });
 }
 
@@ -3891,6 +3996,29 @@ fn a_page_over_a_pinned_tab_opens_folders_beside_it(cx: &mut TestAppContext) {
             [Some(p(r"C:\p")), Some(p(r"C:\other")), Some(p(r"C:\third"))]
         );
     });
+}
+
+/// Home from a pinned tab opens in a new tab, as any other place does from there; the pinned tab
+/// keeps showing its folder (#1558).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn home_from_a_pinned_tab_opens_in_a_new_tab(cx: &mut TestAppContext) {
+    let fs = folders(&[r"C:\p"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\p");
+    let pinned = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &pinned, "p", loaded(r"C:\p"));
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    cx.run_until_parked();
+
+    open_home(cx, false);
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 2, "Home has a tab of its own");
+    assert_eq!(active(&ws, cx), 1);
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.run_until_parked();
+    assert_eq!(shown_page(cx), None, "the pinned tab shows its folder");
+    assert_eq!(at(&pinned, cx), Some(p(r"C:\p")));
 }
 
 /// Up from a pinned tab opens the parent in a new tab with the folder it came from selected.
@@ -4004,11 +4132,14 @@ fn back_and_forward_tooltips_name_the_destination(cx: &mut TestAppContext) {
             assert_eq!(found.len(), 1, "one button with {key}: {found:?}");
             found[0].clone()
         };
-        (named("(Alt+←)"), named("(Alt+→)"))
+        (named("(Alt+Left)"), named("(Alt+Right)"))
     };
     assert_eq!(
         tips(cx),
-        ("Back (Alt+←)".to_owned(), "Forward (Alt+→)".to_owned()),
+        (
+            "Back (Alt+Left)".to_owned(),
+            "Forward (Alt+Right)".to_owned()
+        ),
         "nothing to go to: the plain tooltips"
     );
     for dir in [r"C:\b", r"C:\c"] {
@@ -4017,7 +4148,10 @@ fn back_and_forward_tooltips_name_the_destination(cx: &mut TestAppContext) {
     }
     assert_eq!(
         tips(cx),
-        ("Back to b (Alt+←)".to_owned(), "Forward (Alt+→)".to_owned())
+        (
+            "Back to b (Alt+Left)".to_owned(),
+            "Forward (Alt+Right)".to_owned()
+        )
     );
     view.update_in(cx, |e, window, cx| {
         e.go_back(&crate::explorer::GoBack, window, cx);
@@ -4026,8 +4160,8 @@ fn back_and_forward_tooltips_name_the_destination(cx: &mut TestAppContext) {
     assert_eq!(
         tips(cx),
         (
-            "Back to a (Alt+←)".to_owned(),
-            "Forward to c (Alt+→)".to_owned()
+            "Back to a (Alt+Left)".to_owned(),
+            "Forward to c (Alt+Right)".to_owned()
         )
     );
 }
@@ -4816,4 +4950,101 @@ fn new_tabs_go_to_the_end_and_tabs_from_content_follow_their_opener(cx: &mut Tes
     cx.run_until_parked();
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 10);
     assert_eq!(active(&ws, cx), 1);
+}
+
+/// "Double-click closes a tab" (#471) is off at first: a double click on a tab only shows it, as
+/// before. On, it closes the tab, but never a pinned one.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_double_click_closes_a_tab_when_set_to(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let fs = folders(&[r"C:\a", r"C:\b", r"C:\c"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b", r"C:\c"]);
+    let double_click = |cx: &mut VisualTestContext, selector: &'static str| {
+        cx.run_until_parked();
+        let at = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} should be drawn"))
+            .center();
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+    };
+    double_click(cx, "tab-title-1");
+    assert_eq!(tab_count(&ws, cx), 3, "off: the tab is only shown");
+    assert_eq!(active(&ws, cx), 1);
+
+    change(cx, |s| s.double_click_closes_tab = true);
+    double_click(cx, "tab-title-1");
+    ws.update(cx, |ws, cx| {
+        assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\a")], vec![p(r"C:\c")]]);
+    });
+
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    double_click(cx, "tab-title-0");
+    assert_eq!(tab_count(&ws, cx), 2, "a pinned tab stays");
+}
+
+/// A tab on a folder with a custom icon (#274) shows it, as the folder's favorite does (#1176):
+/// the tab asks the favorites' cache for it at the size it draws it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini folder icons")]
+fn a_tab_shows_its_folders_custom_icon(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\w",
+        vec![Entry::new("a", EntryKind::Dir, 0, None, 0x11), dir("b")],
+    );
+    fs.insert_dir(r"C:\w\a", Vec::new());
+    fs.insert_dir(r"C:\w\b", Vec::new());
+    // As File Explorer writes it: UTF-16 with a byte order mark.
+    let mut ini = vec![0xFF, 0xFE];
+    ini.extend(
+        "[.ShellClassInfo]\r\nIconResource=cover.ico,0\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes),
+    );
+    fs.set_content(r"C:\w\a\desktop.ini", ini);
+    let shell = Arc::new(FakeShell::default());
+    // In the folder itself: no list shows it as an item, which would ask for its icon.
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w\a");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w\a"));
+    let scale = cx.update(|window, _| window.scale_factor());
+    let size = crate::media::icon_source_px(f32::from(crate::theme::icon()), scale);
+    let cover = PathBuf::from(r"C:\w\a\cover.ico");
+    let asked = |shell: &FakeShell| {
+        shell
+            .resource_icons
+            .lock()
+            .iter()
+            .any(|(file, _, px)| *file == cover && *px == size)
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !asked(&shell) {
+        assert!(
+            Instant::now() < deadline,
+            "the tab never asked for the icon at its size {size}: {:?}",
+            shell.resource_icons.lock()
+        );
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

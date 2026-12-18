@@ -130,7 +130,7 @@ impl WindowsWindowInner {
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
-            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
@@ -175,6 +175,9 @@ impl WindowsWindowInner {
             WM_POINTERCAPTURECHANGED => self.handle_pointer_capture_changed_msg(wparam),
             // Arke: touching a menu leaves focus in the window it belongs to, as clicking does.
             WM_POINTERACTIVATE if self.popup => Some(PA_NOACTIVATE as isize),
+            // Arke: the system menu of a window made without `WS_SYSMENU` (see `system_menu.rs`).
+            WM_SYSCOMMAND => self.handle_syscommand_msg(wparam, lparam),
+            crate::system_menu::WM_POPUPSYSTEMMENU => self.handle_popup_system_menu_msg(lparam),
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_CHAR => self.handle_char_msg(wparam),
@@ -460,7 +463,7 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
-    fn handle_mouse_leave_msg(&self) -> Option<isize> {
+    fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.hovered.set(false);
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
@@ -473,8 +476,11 @@ impl WindowsWindowInner {
                 .set(Some(callback));
         }
         // Tell the window too: Windows sends no move once the pointer is out, so what the pointer
-        // was resting on (a hover, a popup open for it) would stay as it was.
-        if let Some(mut func) = self.state.callbacks.input.take() {
+        // was resting on (a hover, a popup open for it) would stay as it was. Not when it only went
+        // between the title bar and the rest of the window, which Windows tells the same way.
+        if !is_under_pointer(handle)
+            && let Some(mut func) = self.state.callbacks.input.take()
+        {
             let _ = func(PlatformInput::MouseExited(MouseExitEvent {
                 position: self.state.mouse_position.get(),
                 pressed_button: None,
@@ -483,6 +489,36 @@ impl WindowsWindowInner {
             self.state.callbacks.input.set(Some(func));
         }
 
+        Some(0)
+    }
+
+    /// Arke: Alt+Space. `DefWindowProc` turns the key into `SC_KEYMENU` with the space in `lparam`
+    /// and opens the system menu, which a window without `WS_SYSMENU` doesn't have; the menu is
+    /// shown here, at the corner of the window. Any other command is left to `DefWindowProc`.
+    fn handle_syscommand_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let key_menu = (wparam.0 & 0xFFF0) == SC_KEYMENU as usize;
+        if !self.own_system_menu || !key_menu || lparam.0 != isize::from(b' ') {
+            return None;
+        }
+        self.show_system_menu(self.client_corner(), false);
+        Some(0)
+    }
+
+    /// Arke: the taskbar asks a window to show its system menu (Shift+right click on its button)
+    /// at the position in `lparam`, in screen pixels.
+    fn handle_popup_system_menu_msg(&self, lparam: LPARAM) -> Option<isize> {
+        if !self.own_system_menu {
+            return None;
+        }
+        let mut at = POINT {
+            x: lparam.signed_loword().into(),
+            y: lparam.signed_hiword().into(),
+        };
+        if lparam.0 == 0 {
+            // SAFETY: `at` is a valid `POINT` that `GetCursorPos` fills in.
+            unsafe { GetCursorPos(&mut at) }.log_err();
+        }
+        self.show_system_menu(at, true);
         Some(0)
     }
 
@@ -502,6 +538,12 @@ impl WindowsWindowInner {
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
     pub(crate) fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        // Arke: before anything is dropped (the key an input method takes, `VK_PROCESSKEY`,
+        // gives no key event, and its text arrives later): bit 30 is set when the key was down
+        // already. Text a program sends as keys (`VK_PACKET`) is never a repeat.
+        self.state.last_key_down_repeated.set(
+            VIRTUAL_KEY(wparam.loword()) != VK_PACKET && lparam.0 & (0x1 << 30) != 0,
+        );
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -1562,6 +1604,18 @@ impl WindowsWindowInner {
         } else {
         }
 
+        // Arke: a right click on the title bar opens the system menu, which `DefWindowProc` shows
+        // only for a window with `WS_SYSMENU` (see `system_menu.rs`). It gets here only when the
+        // app didn't take the click.
+        if button == MouseButton::Right && wparam.0 as u32 == HTCAPTION && self.own_system_menu {
+            let at = POINT {
+                x: lparam.signed_loword().into(),
+                y: lparam.signed_hiword().into(),
+            };
+            self.show_system_menu(at, false);
+            return Some(0);
+        }
+
         let last_pressed = self.state.nc_button_pressed.take();
         if button == MouseButton::Left
             && let Some(last_pressed) = last_pressed
@@ -1929,6 +1983,13 @@ impl WindowsWindowInner {
         self.state.input_handler.set(Some(input_handler));
         result
     }
+}
+
+/// Arke: whether the pointer is on the window `handle` now, title bar included, with no other
+/// window over it there.
+fn is_under_pointer(handle: HWND) -> bool {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at).is_ok() && WindowFromPoint(at) == handle }
 }
 
 struct ImeContext {

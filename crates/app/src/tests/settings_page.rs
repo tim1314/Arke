@@ -116,6 +116,176 @@ fn the_settings_icons_open_their_names_while_the_pointer_rests(cx: &mut TestAppC
     assert!(!open(cx), "the names are in the list");
 }
 
+/// The controls of the Settings page shown that leave their title less than a third of the row or
+/// stick out of their card, and how many titles were measured. Each is found by what a screen
+/// reader calls it, which is its row's title.
+fn squeezed_rows(cx: &mut VisualTestContext) -> (usize, Vec<String>) {
+    use crate::theme;
+    let screen = super::screen::Screen::read(cx);
+    let width = cx.update(|window, _| window.viewport_size().width);
+    // The page's padding right of the cards, then a row's right of its control.
+    let end = width - theme::paper_gap() - theme::s_32() - theme::s_16() + gpui::px(0.5);
+    let nav = cx
+        .debug_bounds("settings-nav")
+        .expect("the categories are drawn");
+    let heading = cx
+        .debug_bounds("settings-page-title")
+        .expect("the page has a title");
+    let (mut measured, mut wrong) = (0, Vec::new());
+    for role in ["ComboBox", "Switch", "Slider", "Button"] {
+        for node in screen.with_role(role) {
+            let name = node.label();
+            // The element's id is its debug selector too.
+            let Some(id) = node.element().rsplit('"').nth(1) else {
+                continue;
+            };
+            let Some(control) = cx.debug_bounds(id.to_owned().leak()) else {
+                continue;
+            };
+            // The sidebar, the categories and the window's own buttons.
+            if control.left() < nav.right() || control.top() < heading.bottom() {
+                continue;
+            }
+            let title = cx.debug_bounds(format!("row-text {name}").leak());
+            if let Some(title) = title {
+                measured += 1;
+                let row = control.right() - title.left();
+                if title.size.width < row / 3. - gpui::px(1.) {
+                    wrong.push(format!(
+                        "{name}: the title has {title:?} beside {control:?}"
+                    ));
+                }
+            }
+            // An expanding card's header is the whole row, its title in it.
+            let header = title.is_some_and(|t| control.left() < t.left());
+            if !header && control.right() > end {
+                wrong.push(format!("{id} ({name}) ends past {end:?}: {control:?}"));
+            }
+        }
+    }
+    (measured, wrong)
+}
+
+/// #1825: at the window's narrowest with the sidebar open, every row's title keeps a third of it
+/// and its control stays in the card, on every page with rows, in the languages with the longest
+/// words, and with the interface at 150%. With the default size's slider beside the default view,
+/// and that row's "↺" (it isn't at its default).
+#[gpui::test]
+fn settings_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
+    const PAGES: [&str; 9] = [
+        "settings.page_general",
+        "settings.appearance",
+        "settings.page_browsing",
+        "settings.page_tabs_windows",
+        "settings.page_sidebar_home",
+        "settings.page_file_ops",
+        "settings.search",
+        "settings.context_menu",
+        "settings.page_integration",
+    ];
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.default_view = crate::explorer::ViewMode::Photos, cx);
+        });
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    let mut wrong = Vec::new();
+    for (locale, scale) in [
+        ("en", 100),
+        ("de", 100),
+        ("pl", 100),
+        ("vi", 100),
+        ("th", 100),
+        ("de", 150),
+    ] {
+        rust_i18n::set_locale(locale);
+        crate::theme::set_scale(scale);
+        // As narrow as the window goes at that scale, and tall enough for a whole page.
+        cx.simulate_resize(gpui::size(
+            crate::theme::scaled_px(720.),
+            crate::theme::scaled_px(6000.),
+        ));
+        for page in PAGES {
+            settings_category(cx, &t!(page));
+            let (measured, squeezed) = squeezed_rows(cx);
+            let at = format!("{locale} at {scale}%, {page}");
+            if measured == 0 {
+                wrong.push(format!("{at}: no row was measured"));
+            }
+            wrong.extend(squeezed.into_iter().map(|w| format!("{at}: {w}")));
+        }
+    }
+    rust_i18n::set_locale("en");
+    crate::theme::set_scale(100);
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The license line on the About page goes onto more lines in a narrow window instead of running
+/// out of it (#1825).
+#[gpui::test]
+fn the_license_line_stays_in_a_narrow_window(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.about"));
+    let mut line = |width: f32| {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(2000.)));
+        cx.run_until_parked();
+        cx.debug_bounds("about-legal").expect("the license line")
+    };
+    let wide = line(1600.);
+    let narrow = line(720.);
+    assert!(narrow.right() < gpui::px(720.), "cut off: {narrow:?}");
+    assert!(narrow.size.height > wide.size.height, "{narrow:?}");
+}
+
+/// #1825: the dropdown of "Back and forward" gives way to its title in a narrow window and has
+/// its whole width again in a wide one; a screen reader reads its choice whole either way.
+#[gpui::test]
+fn a_dropdown_narrows_with_its_row(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_browsing"));
+    let at = |cx: &mut VisualTestContext, width: f32| {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(5000.)));
+        let screen = super::screen::Screen::read(cx);
+        let said = screen
+            .with_role("ComboBox")
+            .find(|n| n.label() == t!("settings.nav_scope"))
+            .expect("the dropdown is read by its row's title")
+            .value()
+            .to_owned();
+        assert_eq!(said, t!("settings.nav_scope_across"), "{width} px wide");
+        ["nav-scope", "sort-by"].map(|id| {
+            cx.debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} should be drawn"))
+                .size
+        })
+    };
+    let [narrow, _] = at(cx, 720.);
+    let [wide, short] = at(cx, 1600.);
+    assert!(
+        narrow.width < wide.width,
+        "narrow {narrow:?}, wide {wide:?}"
+    );
+    assert!(
+        (narrow.height - wide.height).abs() < gpui::px(0.5),
+        "one line either way"
+    );
+    // A short choice's button keeps the least width they all have.
+    let least = crate::components::dropdown::min_w();
+    assert!(short.width >= least - gpui::px(0.5), "{short:?}");
+}
+
 /// "Show in folder" of other programs only reaches Arke through the folder handler setting, so its
 /// description says so in every language (#215).
 #[test]

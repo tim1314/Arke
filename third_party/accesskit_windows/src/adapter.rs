@@ -643,27 +643,25 @@ impl QueuedEvents {
     /// it's strongly recommended.
     pub fn raise(self) {
         for event in self.0 {
-            match event {
-                QueuedEvent::Simple { element, event_id } => {
-                    unsafe { UiaRaiseAutomationEvent(&element, event_id) }.unwrap();
-                }
+            // Arke: an event that can't be raised (its window is gone, #1810) is dropped.
+            let _ = match event {
+                QueuedEvent::Simple { element, event_id } => unsafe {
+                    UiaRaiseAutomationEvent(&element, event_id)
+                },
                 QueuedEvent::PropertyChanged {
                     element,
                     property_id,
                     old_value,
                     new_value,
-                } => {
-                    unsafe {
-                        UiaRaiseAutomationPropertyChangedEvent(
-                            &element,
-                            property_id,
-                            &old_value,
-                            &new_value,
-                        )
-                    }
-                    .unwrap();
-                }
-            }
+                } => unsafe {
+                    UiaRaiseAutomationPropertyChangedEvent(
+                        &element,
+                        property_id,
+                        &old_value,
+                        &new_value,
+                    )
+                },
+            };
         }
     }
 }

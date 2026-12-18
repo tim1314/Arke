@@ -36,6 +36,7 @@ pub mod metafile;
 pub mod net;
 pub mod open_together;
 pub mod open_with;
+pub mod open_with_launcher;
 pub mod openinfolder;
 pub mod optical;
 pub mod packaged;
@@ -497,10 +498,8 @@ pub fn supports_mica() -> bool {
     status.is_ok() && info.dwMajorVersion >= 10 && info.dwBuildNumber >= 22000
 }
 
-/// UI language: `ARKE_LANG` wins, otherwise Windows' display language. Traditional Chinese locales
-/// (TW, HK, MO, Hant) map to zh-TW, other Chinese ones (CN, SG, Hans, plain zh) to zh-CN,
-/// Japanese, German, Spanish and Portuguese ones to ja, de, es and pt-BR, Russian, French,
-/// Korean and Thai ones to ru, fr, ko and th, everything else to English.
+/// UI language: `ARKE_LANG` wins, otherwise Windows' display language, as one of the languages of
+/// `arke_lang` (`locale::display_locale_for`), English for any other.
 pub fn ui_locale() -> String {
     if let Ok(lang) = std::env::var("ARKE_LANG") {
         return lang;
@@ -591,6 +590,23 @@ pub fn listed_drives() -> u32 {
     let drives = unsafe { GetLogicalDrives() };
     // SAFETY: plain query; the shell reads the policy, the machine's before the user's.
     drives & !unsafe { SHRestricted(REST_NODRIVES) }
+}
+
+/// The drives to list ([`listed_drives`]), each root (`C:\`) with its `GetDriveTypeW` number: what
+/// Windows records about them, no disk access. `None` when Windows lists none (it can't say).
+pub fn drives_now() -> Option<Vec<(PathBuf, u32)>> {
+    let mask = listed_drives();
+    let drives: Vec<(PathBuf, u32)> = (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| {
+            let root = format!("{}:\\", char::from(b'A' + i));
+            let w = wide(&root);
+            // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
+            let kind = unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) };
+            (PathBuf::from(root), kind)
+        })
+        .collect();
+    (!drives.is_empty()).then_some(drives)
 }
 
 /// Fixed drive roots (`C:\`). Only asks for the drive type, no disk access; fine on the UI thread.

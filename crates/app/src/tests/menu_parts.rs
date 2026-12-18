@@ -468,9 +468,10 @@ fn a_command_in_a_packaged_submenu_shows_on_its_own(cx: &mut TestAppContext) {
 }
 
 /// A pinned app command whose app was uninstalled (its class no longer reads): the row drawn
-/// ahead goes away when its source fails, instead of staying until the whole Windows menu is in.
+/// ahead is greyed when its source fails, not once the whole Windows menu is in, and the next menu
+/// doesn't have it.
 #[gpui::test]
-fn a_pinned_command_of_an_uninstalled_app_goes_away(cx: &mut TestAppContext) {
+fn a_pinned_command_of_an_uninstalled_app_is_greyed(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
     let shell = shell_with_commands();
@@ -507,10 +508,299 @@ fn a_pinned_command_of_an_uninstalled_app_goes_away(cx: &mut TestAppContext) {
             .is_some_and(|m| !m.shell_state().0)),
         "the whole menu is still loading"
     );
-    let rows = rows_above_more_options(&view, cx);
-    assert!(!rows.contains(&"Open in Terminal".to_owned()), "{rows:?}");
-    let _ = open_whole.send(());
+    assert_eq!(pickable(&view, cx, "Open in Terminal"), Some(false));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    right_click(&view, cx, Some(0));
+    assert_eq!(pickable(&view, cx, "Open in Terminal"), None);
     *shell.menu_gate.lock() = None;
+    for _ in 0..4 {
+        let _ = open_whole.send(());
+    }
+}
+
+/// Whether the row `label` of the open menu can be picked, or `None` when there is no such row.
+fn pickable(view: &Entity<Explorer>, cx: &mut VisualTestContext, label: &str) -> Option<bool> {
+    let rows = expanded_more_options::rows(view, cx);
+    rows.iter().find(|(l, _)| l == label).map(|(_, can)| *can)
+}
+
+/// Pins commands (pin key, owner) that showed for a text file before, each from a source that is
+/// known.
+pub(super) fn pin_known(cx: &mut VisualTestContext, pins: &[(&str, &str)]) {
+    let pins: Vec<(String, String)> = pins
+        .iter()
+        .map(|(key, owner)| ((*key).to_owned(), (*owner).to_owned()))
+        .collect();
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    for (key, owner) in pins {
+                        let kinds = vec![".txt".to_owned()];
+                        if owner.starts_with("command:") {
+                            st.menu_pin_types.insert(owner.clone(), kinds);
+                        } else {
+                            st.menu_pin_seen.insert(key.clone(), kinds);
+                        }
+                        st.menu_pinned.push(key.clone());
+                        st.menu_pin_owners.insert(key, owner);
+                    }
+                },
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+}
+
+const GIT: &str = "Open Git Bash here";
+const OTHER: &str = "Something else";
+const OTHER_OWNER: &str = "{00000000-0000-0000-0000-000000000001}";
+const IN_TERMINAL: &str = "Open in Terminal";
+
+/// [`shell_with_commands`] with none of the pinned commands offered any more: their sources are
+/// there and add nothing.
+fn shell_offering_none() -> Arc<FakeShell> {
+    let shell = shell_with_commands();
+    shell.extra_menu.lock().clear();
+    offer(&shell, |_| Vec::new());
+    shell
+}
+
+/// Makes every source offer `entries` of it.
+fn offer(shell: &FakeShell, entries: impl Fn(&MenuHandler) -> Vec<ShellMenuEntry>) {
+    let mut sources = shell.extensions.lock();
+    for (handler, offered) in sources.iter_mut() {
+        *offered = entries(handler);
+    }
+    drop(sources);
+}
+
+/// Holds back the whole Windows menu, and the sources read on their own.
+fn hold_both(shell: &FakeShell) -> (flume::Sender<()>, flume::Sender<()>) {
+    let (whole, whole_gate) = flume::unbounded();
+    let (parts, parts_gate) = flume::unbounded();
+    *shell.menu_gate.lock() = Some(whole_gate);
+    *shell.part_gate.lock() = Some(parts_gate);
+    (whole, parts)
+}
+
+/// The sources held back answer, `count` of them, and are waited for.
+fn answer_parts(
+    shell: &FakeShell,
+    parts: &flume::Sender<()>,
+    count: usize,
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+) {
+    *shell.part_gate.lock() = None;
+    for _ in 0..count {
+        let _ = parts.send(());
+    }
+    wait_until(cx, view, "the sources answered", |v| {
+        let menu = v.context_menu.open.as_ref();
+        menu.is_some_and(|m| m.parts_read() == count)
+    });
+}
+
+/// The whole Windows menu held back is read, and waited for.
+fn answer_whole(
+    shell: &FakeShell,
+    whole: &flume::Sender<()>,
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+) {
+    *shell.menu_gate.lock() = None;
+    let _ = whole.send(());
+    wait_until(cx, view, "the whole menu is in", |v| {
+        let menu = v.context_menu.open.as_ref();
+        menu.is_some_and(|m| m.shell_state().1.is_some())
+    });
+}
+
+/// Pinned commands drawn with the menu that aren't offered this time stay where they are, greyed,
+/// two in a row among Arke's own rows and one above "More options": no row below them moves, not
+/// when their sources answer and not when the whole Windows menu does.
+#[gpui::test]
+fn pinned_rows_that_are_gone_keep_their_places(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_offering_none();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let terminal = format!("command:{TERMINAL}");
+    let pins = [
+        (GIT, "verb:git_shell"),
+        (OTHER, OTHER_OWNER),
+        (IN_TERMINAL, terminal.as_str()),
+    ];
+    pin_known(cx, &pins);
+    let mut layout: Vec<String> = crate::menu_layout::DEFAULT
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let open = layout.iter().position(|t| t == "open").unwrap();
+    layout.insert(open + 1, format!("pin:{GIT}"));
+    layout.insert(open + 2, format!("pin:{OTHER}"));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.menu_layout = layout, cx);
+        });
+    });
+
+    let (whole, parts) = hold_both(&shell);
+    // All of them as it opens, before anything that comes from another thread is handled.
+    let event = right_press();
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_row_right_down(0, &event, window, cx);
+            v.right_press_released(event.position, window, cx);
+        });
+    });
+    let shown = expanded_more_options::rows(&view, cx);
+    let place = |text: &str| expanded_more_options::at(&shown, text);
+    assert_eq!(place(GIT), place(&t!("menu.open")) + 1, "{shown:?}");
+    assert_eq!(place(OTHER), place(GIT) + 1, "{shown:?}");
+    let more = format!("{} ›", t!("menu.more_options"));
+    assert_eq!(place(IN_TERMINAL) + 1, place(&more), "{shown:?}");
+    let gone = [GIT, OTHER, IN_TERMINAL];
+    assert!(gone.iter().all(|key| shown[place(key)].1), "{shown:?}");
+
+    // Only those three are another color; the rest is as it was, row for row.
+    let mut greyed = shown.clone();
+    for key in gone {
+        greyed[place(key)].1 = false;
+    }
+    answer_parts(&shell, &parts, 3, &view, cx);
+    assert_eq!(expanded_more_options::rows(&view, cx), greyed);
+    answer_whole(&shell, &whole, &view, cx);
+    assert_eq!(expanded_more_options::rows(&view, cx), greyed);
+}
+
+/// The whole Windows menu in without a pinned command greys its row in its place, also before the
+/// command's own source answers. A packaged app's, which that menu may leave out, waits for its
+/// own source.
+#[gpui::test]
+fn the_whole_menu_without_a_pinned_command_greys_it(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_offering_none();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let terminal = format!("command:{TERMINAL}");
+    pin_known(
+        cx,
+        &[(GIT, "verb:git_shell"), (IN_TERMINAL, terminal.as_str())],
+    );
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    let shown = expanded_more_options::rows(&view, cx);
+    answer_whole(&shell, &whole, &view, cx);
+    let now = expanded_more_options::rows(&view, cx);
+    let texts = expanded_more_options::texts;
+    assert_eq!(texts(&now), texts(&shown), "none moved");
+    assert_eq!(pickable(&view, cx, GIT), Some(false));
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), Some(true));
+    answer_parts(&shell, &parts, 2, &view, cx);
+    assert_eq!(texts(&expanded_more_options::rows(&view, cx)), texts(&now));
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), Some(false));
+}
+
+/// A pinned command that isn't offered can't be run: not by a pick made before that was known, not
+/// with Enter on it, and not with the mouse. The arrow keys pass over it, and a screen reader is
+/// told it is unavailable.
+#[gpui::test]
+fn a_pinned_row_that_is_gone_cannot_be_picked(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_offering_none();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    pin_known(cx, &[(GIT, "verb:git_shell"), (OTHER, OTHER_OWNER)]);
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    popup_menus::highlight_row(cx, OTHER);
+    cx.simulate_keystrokes("enter");
+    answer_parts(&shell, &parts, 2, &view, cx);
+    answer_whole(&shell, &whole, &view, cx);
+    let rows = expanded_more_options::rows(&view, cx);
+    let gone = expanded_more_options::at(&rows, OTHER);
+    assert!(!rows[gone].1, "{rows:?}");
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    expanded_more_options::click_row(&view, cx, gone);
+    assert!(shell.shell_invoked.lock().is_empty(), "nothing runs");
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_some()));
+    let told = screen::Screen::read(cx);
+    let disabled = told.named(OTHER).json()["aria"]["disabled"].as_bool();
+    assert_eq!(disabled, Some(true));
+    for _ in 0..2 * rows.len() {
+        cx.simulate_keystrokes("down");
+        let screen = screen::Screen::read(cx);
+        let on = screen.focused().map(|n| n.label().to_owned());
+        assert!(on.as_deref() != Some(GIT) && on.as_deref() != Some(OTHER));
+    }
+}
+
+/// What wasn't offered this time isn't expected the next: the menu after doesn't draw it, a
+/// packaged app's command and one whose source is gone altogether alike. Offered again, it is
+/// back, and drawn with the menu from then on.
+#[gpui::test]
+fn a_pinned_row_that_was_gone_is_not_in_the_next_menu(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_offering_none();
+    // Git Bash's command is in the registry no more.
+    let is_verb = |h: &MenuHandler| matches!(h.kind, HandlerKind::Verb { .. });
+    shell.extensions.lock().retain(|(h, _)| !is_verb(h));
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let terminal = format!("command:{TERMINAL}");
+    pin_known(
+        cx,
+        &[(GIT, "verb:git_shell"), (IN_TERMINAL, terminal.as_str())],
+    );
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    answer_parts(&shell, &parts, 1, &view, cx);
+    answer_whole(&shell, &whole, &view, cx);
+    assert_eq!(pickable(&view, cx, GIT), Some(false));
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), Some(false));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    // The app offers it again: not there until it says so.
+    let in_terminal = || ShellMenuEntry::Item {
+        access: None,
+        id: 1,
+        verb: Some(TERMINAL.into()),
+        label: IN_TERMINAL.into(),
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    offer(&shell, |handler| {
+        let here = handler.kind == HandlerKind::Command;
+        here.then(in_terminal).into_iter().collect()
+    });
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    assert_eq!(pickable(&view, cx, GIT), None);
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), None);
+    answer_parts(&shell, &parts, 1, &view, cx);
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), Some(true));
+    answer_whole(&shell, &whole, &view, cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let (whole, parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    assert_eq!(pickable(&view, cx, IN_TERMINAL), Some(true));
+    answer_parts(&shell, &parts, 1, &view, cx);
+    answer_whole(&shell, &whole, &view, cx);
 }
 
 fn pin_seen(cx: &mut VisualTestContext) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -540,7 +830,7 @@ fn wait_for(
 /// #278: an extension's pinned command shows as soon as the menu opens where the extension
 /// showed it for this kind of item before, without waiting for the extension (a third-party
 /// DLL loaded and asked, up to a second on a slow PC). When it doesn't add it this time, the row
-/// goes once it answers, and isn't drawn ahead again.
+/// is greyed once it answers, and isn't drawn ahead again.
 #[gpui::test]
 fn an_extension_row_shows_ahead_where_it_showed_before(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -582,7 +872,7 @@ fn an_extension_row_shows_ahead_where_it_showed_before(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
-    // 7-Zip no longer adds it here: drawn ahead, gone once 7-Zip answers, forgotten.
+    // 7-Zip no longer adds it here: drawn ahead, greyed once 7-Zip answers, forgotten.
     shell.extensions.lock()[0].1.clear();
     shell.extensions_read.lock().clear();
     right_click(&view, cx, Some(0));
@@ -590,8 +880,8 @@ fn an_extension_row_shows_ahead_where_it_showed_before(cx: &mut TestAppContext) 
         rows_above_more_options(&view, cx).contains(&key.to_owned())
     });
     let _ = open_parts.send(());
-    wait_for(cx, "row gone", |cx| {
-        !rows_above_more_options(&view, cx).contains(&key.to_owned())
+    wait_for(cx, "row greyed", |cx| {
+        pickable(&view, cx, key) == Some(false)
     });
     wait_for(cx, "forgotten", |cx| !pin_seen(cx).contains_key(key));
     *shell.part_gate.lock() = None;
@@ -752,7 +1042,7 @@ fn a_source_read_short_keeps_its_row(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
-    // Read in full and still without it: now it goes, and is forgotten (the whole menu, which
+    // Read in full and still without it: now it is greyed, and forgotten (the whole menu, which
     // this shell gives with the command, held back).
     shell.partial_extensions.lock().clear();
     shell
@@ -762,8 +1052,8 @@ fn a_source_read_short_keeps_its_row(cx: &mut TestAppContext) {
     *shell.menu_gate.lock() = Some(whole_gate);
     shell.extensions_read.lock().clear();
     right_click(&view, cx, Some(0));
-    wait_for(cx, "row gone", |cx| {
-        !rows_above_more_options(&view, cx).contains(&key.to_owned())
+    wait_for(cx, "row greyed", |cx| {
+        pickable(&view, cx, key) == Some(false)
     });
     wait_for(cx, "forgotten", |cx| !pin_seen(cx).contains_key(key));
     let _ = open_whole.send(());

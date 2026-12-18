@@ -223,13 +223,20 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
         view.update(cx, |v, _| v.ops_list.is_open()),
         "the list is open"
     );
-    let details: Vec<String> =
-        cx.update(|_, cx| OpCenter::jobs(cx).iter().map(Job::detail).collect());
-    // Each with its place in line (#741).
-    let mut details = details;
-    details.sort();
+    // Each with its place in line (#741), which it has once its own thread stands in it.
     let place = |n: usize| t!("ops.state_queued_at", place = n, total = 2).to_string();
-    assert_eq!(details, [place(1), place(2)], "{details:?}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let mut details: Vec<String> =
+            cx.update(|_, cx| OpCenter::jobs(cx).iter().map(Job::detail).collect());
+        details.sort();
+        if details == [place(1), place(2)] {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{details:?}");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
     let cancel = cx
         .debug_bounds("op-center-action-0")
         .expect("the newest row has Cancel");

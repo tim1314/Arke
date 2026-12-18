@@ -246,6 +246,9 @@ pub(crate) fn move_window(
 ) {
 }
 
+/// Stacks Arke's windows front to back: left to the system here.
+pub(crate) fn stack_windows(_front_to_back: &[WindowRef]) {}
+
 /// Restores `window` from maximized or minimized: left as it is here.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
 pub(crate) fn restore_window(_window: WindowRef) {}
@@ -434,6 +437,15 @@ pub(crate) fn is_shell_drop(_paths: &[PathBuf]) -> bool {
 pub(crate) fn drop_for_shell(
     _dest: &Path,
     _modifiers: gpui::Modifiers,
+) -> Option<Result<(), ShellError>> {
+    None
+}
+
+/// Copies a program's placeholder folders through the shell's copy engine: no program drags them
+/// here, so the drop goes on as any other.
+pub(crate) fn copy_placeholders(
+    _paths: &[PathBuf],
+    _dest: &Path,
 ) -> Option<Result<(), ShellError>> {
     None
 }

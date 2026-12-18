@@ -284,22 +284,80 @@ fn the_marquee_and_dragging_work_in_the_columns(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// A name longer than a column has room for is cut off, and the columns don't grow past their
-/// limit for it; short names don't make columns narrower than a short name needs.
+/// A name longer than the list is wide is cut off: its column stops at the list's width (#1736).
+/// The columns of short names beside it stay narrow, but not narrower than a short name needs.
 #[gpui::test]
 fn a_long_name_doesnt_widen_the_columns_without_end(cx: &mut TestAppContext) {
-    let mut names = numbered(60);
+    let mut names = numbered(40);
     names.push(format!("z{}.txt", "long name ".repeat(40)));
-    let (_view, cx) = open_list(cx, names);
+    let (view, cx) = open_list(cx, names);
     let rows = rows_per_column(cx);
     let first = row(cx, 0).expect("drawn");
     let next = row(cx, rows).expect("drawn");
+    let long = row(cx, 40).expect("the long name's column is drawn");
+    let list = view.update(cx, |v, _| v.list_bounds_for_test());
+    assert!(
+        long.size.width <= list.size.width,
+        "the column stops at the list's width: {:?} of {:?}",
+        long.size.width,
+        list.size.width
+    );
     let pitch = next.left() - first.left();
     assert!(
-        pitch < px(400.),
-        "the columns stop at their limit: {pitch:?}"
+        pitch < long.size.width,
+        "the short names' columns stay narrow: {pitch:?}"
     );
     assert!(first.size.width > px(100.), "{:?}", first.size.width);
+}
+
+/// How wide `text` is drawn in a row's font.
+fn text_width(cx: &mut VisualTestContext, text: &str) -> Pixels {
+    cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: crate::theme::ui_font_at(gpui::FontWeight::NORMAL),
+            color: gpui::Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        window
+            .text_system()
+            .shape_line(
+                gpui::SharedString::from(text.to_owned()),
+                crate::theme::fs_14(),
+                &[run],
+                None,
+            )
+            .width
+    })
+}
+
+/// Each column is as wide as its own longest name, as File Explorer sizes them (#1736): a long name
+/// that fits in the list shows whole, and the columns of short names beside it stay narrow.
+#[gpui::test]
+fn each_column_is_as_wide_as_its_own_longest_name(cx: &mut TestAppContext) {
+    let long = format!("a {}.txt", "long name ".repeat(4));
+    let mut names = vec![long.clone()];
+    names.extend(numbered(80));
+    let (_view, cx) = open_list(cx, names);
+    let rows = rows_per_column(cx);
+    let first = row(cx, 0).expect("drawn");
+    let second = row(cx, rows).expect("the second column is drawn");
+    let third = row(cx, 2 * rows).expect("the third column is drawn");
+    let wide = second.left() - first.left();
+    let narrow = third.left() - second.left();
+    assert!(
+        wide > narrow,
+        "the long name's column is the wider: {wide:?}, {narrow:?}"
+    );
+    let whole = text_width(cx, &long);
+    let shown: &'static str = Box::leak(format!("name:{long}").into_boxed_str());
+    assert!(
+        drawn(cx, shown).size.width >= whole - px(0.5),
+        "the long name shows whole: {:?} of {whole:?}",
+        drawn(cx, shown).size.width
+    );
 }
 
 /// F2 renames the item in place, its box in the item's own column.

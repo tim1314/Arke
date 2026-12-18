@@ -13,8 +13,8 @@
 use std::borrow::Cow;
 
 use gpui::{
-    AnyElement, Context, DispatchPhase, PinchEvent, Pixels, ScrollDelta, ScrollEvent, TouchPhase,
-    Window, canvas, prelude::*, px,
+    AnyElement, Context, DispatchPhase, HitboxBehavior, PinchEvent, Pixels, ScrollDelta,
+    ScrollEvent, TouchPhase, Window, canvas, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -27,11 +27,11 @@ use crate::theme;
 pub(crate) struct IconSize(u16);
 
 /// Pixels of precise (touchpad) scrolling that count as one wheel notch.
-const PIXELS_PER_STEP: f32 = 48.;
+pub(crate) const PIXELS_PER_STEP: f32 = 48.;
 
 /// Scale change of a touchpad pinch (the sum of its `PinchEvent::delta`s, 0.2 is 20 %) that
 /// counts as one wheel notch: doubling the spread of the fingers is about three steps.
-const PINCH_PER_STEP: f32 = 0.2;
+pub(crate) const PINCH_PER_STEP: f32 = 0.2;
 
 /// What one Ctrl+wheel step lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,14 +177,15 @@ impl IconSize {
     }
 
     /// Tooltip of the view switcher's Icons button, with the shortcut of a named size.
-    pub(crate) fn tooltip(self) -> Cow<'static, str> {
-        match self.named() {
-            Some(Named::Small) => t!("ctx.view_icons_small"),
-            Some(Named::Medium) => t!("ctx.view_icons_medium"),
-            Some(Named::Large) => t!("ctx.view_icons"),
-            Some(Named::ExtraLarge) => t!("ctx.view_icons_xl"),
-            None => t!("ctx.view_icons_custom", px = self.0),
-        }
+    pub(crate) fn tooltip(self, cx: &gpui::App) -> String {
+        let (label, id) = match self.named() {
+            Some(Named::Small) => (t!("ctx.view_icons_small"), "view_icons_small"),
+            Some(Named::Medium) => (t!("ctx.view_icons_medium"), "view_icons_medium"),
+            Some(Named::Large) => (t!("ctx.view_icons"), "view_icons"),
+            Some(Named::ExtraLarge) => (t!("ctx.view_icons_xl"), "view_icons_extra_large"),
+            None => return t!("ctx.view_icons_custom", px = self.0).into_owned(),
+        };
+        crate::commands::with_key(label, id, cx)
     }
 
     /// The width the photo wall's columns are asked at for this size (#289): twice the icon's,
@@ -413,27 +414,35 @@ impl Explorer {
     }
 
     /// Invisible layer over the list that takes Ctrl+wheel before the list scrolls (capture phase).
+    /// Only where the list is in reach of the pointer: capture listeners hear the whole window,
+    /// so a card over the list (Quick Look open on the other side of a split tab) has to be
+    /// told apart by its hitbox, which blocks the one behind it (#1802).
     pub(super) fn render_zoom_capture(cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity();
         canvas(
-            |bounds, _, _| bounds,
-            move |_, bounds, window, _| {
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
                 let target = this;
                 let pinch_target = target.clone();
-                window.on_mouse_event(move |e: &PinchEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture || !bounds.contains(&e.position) {
+                let pinch_hitbox = hitbox.clone();
+                window.on_mouse_event(move |e: &PinchEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture
+                        || !pinch_hitbox.contains(&e.position)
+                        || !pinch_hitbox.should_handle_scroll(window)
+                    {
                         return;
                     }
                     if pinch_target.update(cx, |this, cx| this.on_zoom_pinch(e, cx)) {
                         cx.stop_propagation();
                     }
                 });
-                window.on_mouse_event(move |e: &ScrollEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture
                         || !e.modifiers.control
                         || e.modifiers.alt
                         || e.modifiers.shift
-                        || !bounds.contains(&e.position)
+                        || !hitbox.contains(&e.position)
+                        || !hitbox.should_handle_scroll(window)
                     {
                         return;
                     }
@@ -453,16 +462,16 @@ impl Explorer {
         d: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        d.on_action(cx.listener(Self::view_details))
-            .on_action(cx.listener(Self::view_icons))
-            .on_action(cx.listener(Self::view_icons_xl))
-            .on_action(cx.listener(Self::view_icons_medium))
-            .on_action(cx.listener(Self::view_icons_small))
-            .on_action(cx.listener(Self::toggle_tree))
-            .on_action(cx.listener(Self::toggle_flat))
-            .on_action(cx.listener(Self::view_columns))
-            .on_action(cx.listener(Self::view_photos))
-            .on_action(cx.listener(Self::view_list))
+        d.on_action(cx.listener(Self::unless_asking(Self::view_details)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_xl)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_medium)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_small)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_tree)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_flat)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_columns)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_photos)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_list)))
     }
 
     /// Decode size for grid thumbnails at the current icon size and display scale.

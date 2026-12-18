@@ -1,8 +1,8 @@
 _version: 2
 # UI text: file operations (copy, move, delete, the Recycle Bin, archives, conflicts, failures,
 # notices, the Shelf, drives). The UI text is split by topic over the files of this folder;
-# rust-i18n reads them all. To add a language, add a line under each key in every file
-# (e.g. ja: ...) and map it in arke_platform::locale::locale_for.
+# rust-i18n reads them all. To add a language, run `cargo xtask i18n add <code>`
+# (CONTRIBUTING.md): it adds the language to crates/lang and writes the texts to translate.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
 drive.local:
@@ -17,6 +17,10 @@ drive.local:
   fr: "Disque local"
   ko: "로컬 디스크"
   th: "ดิสก์ในเครื่อง"
+  vi: Ổ đĩa cục bộ
+  it: Disco locale
+  pl: Dysk lokalny
+  uk: Локальний диск
 drive.root:
   en: File System
   zh-TW: 檔案系統
@@ -29,6 +33,10 @@ drive.root:
   fr: "Système de fichiers"
   ko: "파일 시스템"
   th: "ระบบไฟล์"
+  vi: Hệ thống tệp
+  it: File system
+  pl: System plików
+  uk: Файлова система
 drive.network:
   en: Network Drive
   zh-TW: 網路磁碟
@@ -41,6 +49,10 @@ drive.network:
   fr: "Lecteur réseau"
   ko: "네트워크 드라이브"
   th: "ไดรฟ์เครือข่าย"
+  vi: Ổ đĩa mạng
+  it: Disco di Rete
+  pl: Dysk sieciowy
+  uk: Мережевий диск
 drive.removable:
   en: Removable Disk
   zh-TW: 卸除式磁碟
@@ -53,6 +65,10 @@ drive.removable:
   fr: "Disque amovible"
   ko: "이동식 디스크"
   th: "ดิสก์ที่ถอดได้"
+  vi: Ổ đĩa di động
+  it: Disco rimovibile
+  pl: Dysk wymienny
+  uk: Знімний диск
 drive.floppy:
   en: Floppy Disk Drive
   zh-TW: 軟碟機
@@ -65,6 +81,10 @@ drive.floppy:
   fr: "Lecteur de disquette"
   ko: "플로피 디스크 드라이브"
   th: "ไดรฟ์ฟลอปปีดิสก์"
+  vi: Ổ đĩa mềm
+  it: Disco Floppy
+  pl: Stacja dyskietek
+  uk: Дисковод гнучких дисків
 drive.cdrom:
   en: CD Drive
   zh-TW: 光碟機
@@ -77,6 +97,10 @@ drive.cdrom:
   fr: "Lecteur de CD"
   ko: "CD 드라이브"
   th: "ไดรฟ์ซีดี"
+  vi: Ổ đĩa CD
+  it: Unità CD
+  pl: Napęd CD
+  uk: Привід компакт-дисків
 drive.other:
   en: Drive
   zh-TW: 磁碟
@@ -89,6 +113,10 @@ drive.other:
   fr: "Lecteur"
   ko: "드라이브"
   th: "ไดรฟ์"
+  vi: Ổ đĩa
+  it: Unità
+  pl: Dysk
+  uk: Диск
 error.format_failed:
   en: The drive could not be formatted.
   zh-TW: 無法格式化這個磁碟機。
@@ -101,6 +129,10 @@ error.format_failed:
   fr: "Le lecteur n'a pas pu être formaté."
   ko: "드라이브를 포맷할 수 없습니다."
   th: "ฟอร์แมตไดรฟ์ไม่สำเร็จ"
+  vi: Không thể định dạng ổ đĩa này.
+  it: Impossibile formattare l’unità.
+  pl: Nie można sformatować tego dysku.
+  uk: Не вдалося форматувати диск.
 error.format_unsupported:
   en: This drive can't be formatted.
   zh-TW: 這個磁碟機無法格式化。
@@ -113,6 +145,10 @@ error.format_unsupported:
   fr: "Ce lecteur ne peut pas être formaté."
   ko: "이 드라이브는 포맷할 수 없습니다."
   th: "ไม่สามารถฟอร์แมตไดรฟ์นี้ได้"
+  vi: Không thể định dạng ổ đĩa này.
+  it: Questa unità non può essere formattata.
+  pl: Tego dysku nie można sformatować.
+  uk: Цей диск не можна форматувати.
 confirm.cancel:
   en: "Cancel"
   zh-TW: "取消"
@@ -125,6 +161,10 @@ confirm.cancel:
   fr: "Annuler"
   ko: "취소"
   th: "ยกเลิก"
+  vi: Hủy bỏ
+  it: Annulla
+  pl: Anuluj
+  uk: Скасувати
 confirm.recycle_title:
   en: "Move to the Recycle Bin?"
   zh-TW: "移到資源回收筒？"
@@ -137,6 +177,10 @@ confirm.recycle_title:
   fr: "Déplacer vers la Corbeille ?"
   ko: "휴지통으로 이동하시겠습니까?"
   th: "ย้ายไปยังถังรีไซเคิลหรือไม่?"
+  vi: Di chuyển vào Thùng rác?
+  it: Spostare nel Cestino?
+  pl: Przenieść do Kosza?
+  uk: Перемістити до кошика?
 confirm.recycle_one:
   en: "“%{name}” will be moved to the Recycle Bin."
   zh-TW: "「%{name}」會移到資源回收筒。"
@@ -149,6 +193,10 @@ confirm.recycle_one:
   fr: "« %{name} » sera déplacé vers la Corbeille."
   ko: "“%{name}”을(를) 휴지통으로 이동합니다."
   th: "“%{name}” จะถูกย้ายไปยังถังรีไซเคิล"
+  vi: "“%{name}” sẽ được di chuyển vào Thùng rác."
+  it: "“%{name}” verrà spostato nel Cestino."
+  pl: Element „%{name}” zostanie przeniesiony do Kosza.
+  uk: "«%{name}» буде переміщено до кошика."
 confirm.recycle_many:
   en: "%{count} items will be moved to the Recycle Bin."
   zh-TW: "%{count} 個項目會移到資源回收筒。"
@@ -161,6 +209,10 @@ confirm.recycle_many:
   fr: "%{count} éléments seront déplacés vers la Corbeille."
   ko: "항목 %{count}개를 휴지통으로 이동합니다."
   th: "%{count} รายการจะถูกย้ายไปยังถังรีไซเคิล"
+  vi: "%{count} mục sẽ được di chuyển vào Thùng rác."
+  it: "%{count} elementi verranno spostati nel Cestino."
+  pl: "Elementy zostaną przeniesione do Kosza (liczba: %{count})."
+  uk: "До кошика буде переміщено елементів: %{count}."
 confirm.recycle_ok:
   en: "Move to Recycle Bin"
   zh-TW: "移到資源回收筒"
@@ -173,6 +225,10 @@ confirm.recycle_ok:
   fr: "Déplacer vers la Corbeille"
   ko: "휴지통으로 이동"
   th: "ย้ายไปยังถังรีไซเคิล"
+  vi: Di chuyển vào Thùng rác
+  it: Sposta nel Cestino
+  pl: Przenieś do Kosza
+  uk: Перемістити до кошика
 confirm.ext_title:
   en: "Change the file name extension?"
   zh-TW: "要變更副檔名嗎？"
@@ -185,6 +241,10 @@ confirm.ext_title:
   fr: "Modifier l'extension du nom de fichier ?"
   ko: "파일 확장명을 바꾸시겠습니까?"
   th: "เปลี่ยนนามสกุลไฟล์หรือไม่?"
+  vi: Thay đổi phần mở rộng của tên tệp?
+  it: Cambiare l’estensione del nome file?
+  pl: Zmienić rozszerzenie nazwy pliku?
+  uk: Змінити розширення імені файлу?
 confirm.ext_body:
   en: "After renaming to “%{name}”, the file might not open in its usual app."
   zh-TW: "改成「%{name}」之後，檔案可能用原本的程式打不開。"
@@ -197,6 +257,10 @@ confirm.ext_body:
   fr: "Après le renommage en « %{name} », le fichier risque de ne plus s'ouvrir avec son application habituelle."
   ko: "“%{name}”(으)로 이름을 바꾸면 파일이 평소 사용하는 앱에서 열리지 않을 수 있습니다."
   th: "หลังจากเปลี่ยนชื่อเป็น “%{name}” ไฟล์อาจเปิดด้วยแอปที่ใช้ตามปกติไม่ได้"
+  vi: Sau khi đổi tên thành “%{name}”, tệp có thể không mở được bằng ứng dụng thường dùng.
+  it: Dopo la ridenominazione in “%{name}”, il file potrebbe non aprirsi più con la solita app.
+  pl: Po zmianie nazwy na „%{name}” plik może nie otwierać się w swojej zwykłej aplikacji.
+  uk: Після перейменування на «%{name}» файл може не відкриватися у звичній програмі.
 confirm.ext_ok:
   en: "Rename"
   zh-TW: "重新命名"
@@ -209,6 +273,10 @@ confirm.ext_ok:
   fr: "Renommer"
   ko: "이름 바꾸기"
   th: "เปลี่ยนชื่อ"
+  vi: Đổi tên
+  it: Rinomina
+  pl: Zmień nazwę
+  uk: Перейменувати
 error.terminal_failed:
   en: "Couldn't open a terminal: %{error}"
   zh-TW: "無法開啟終端機：%{error}"
@@ -221,6 +289,10 @@ error.terminal_failed:
   fr: "Impossible d'ouvrir un terminal : %{error}"
   ko: "터미널을 열 수 없습니다: %{error}"
   th: "เปิดเทอร์มินัลไม่สำเร็จ: %{error}"
+  vi: "Không thể mở terminal: %{error}"
+  it: "Impossibile aprire un terminale: %{error}"
+  pl: "Nie można otworzyć terminalu: %{error}"
+  uk: "Не вдалося відкрити термінал: %{error}"
 # ─── Toasts
 toast.extracting:
   en: Extracting “%{name}”
@@ -234,6 +306,10 @@ toast.extracting:
   fr: "Extraction de « %{name} »"
   ko: "“%{name}” 압축 푸는 중"
   th: "กำลังแตกไฟล์ “%{name}”"
+  vi: Đang giải nén “%{name}”
+  it: Estrazione di “%{name}”
+  pl: Wypakowywanie „%{name}”
+  uk: Видобування «%{name}»
 toast.cancel:
   en: Cancel
   zh-TW: 取消
@@ -246,6 +322,10 @@ toast.cancel:
   fr: "Annuler"
   ko: "취소"
   th: "ยกเลิก"
+  vi: Hủy bỏ
+  it: Annulla
+  pl: Anuluj
+  uk: Скасувати
 toast.op_detail:
   en: "%{op}: %{detail}"
   zh-TW: "%{op}：%{detail}"
@@ -258,6 +338,10 @@ toast.op_detail:
   fr: "%{op} : %{detail}"
   ko: "%{op}: %{detail}"
   th: "%{op}: %{detail}"
+  vi: "%{op}: %{detail}"
+  it: "%{op}: %{detail}"
+  pl: "%{op}: %{detail}"
+  uk: "%{op}: %{detail}"
 toast.op_preparing:
   en: "%{op}: getting ready…"
   zh-TW: "%{op}：準備中…"
@@ -270,6 +354,10 @@ toast.op_preparing:
   fr: "%{op} : préparation…"
   ko: "%{op}: 준비하는 중…"
   th: "%{op}: กำลังเตรียมการ…"
+  vi: "%{op}: đang chuẩn bị…"
+  it: "%{op}: preparazione…"
+  pl: "%{op}: przygotowywanie…"
+  uk: "%{op}: підготовка…"
 toast.op_progress:
   en: "%{op}: %{done} done"
   zh-TW: "%{op}：已處理 %{done} 項"
@@ -282,6 +370,10 @@ toast.op_progress:
   fr: "%{op} : %{done} effectués"
   ko: "%{op}: %{done} 완료"
   th: "%{op}: เสร็จแล้ว %{done}"
+  vi: "%{op}: đã xong %{done}"
+  it: "%{op}: completati %{done}"
+  pl: "%{op}: gotowe: %{done}"
+  uk: "%{op}: виконано %{done}"
 toast.op_cancelling:
   en: "%{op}: stopping…"
   zh-TW: "%{op}：正在停止…"
@@ -294,6 +386,10 @@ toast.op_cancelling:
   fr: "%{op} : arrêt…"
   ko: "%{op}: 중지하는 중…"
   th: "%{op}: กำลังหยุด…"
+  vi: "%{op}: đang dừng…"
+  it: "%{op}: interruzione…"
+  pl: "%{op}: zatrzymywanie…"
+  uk: "%{op}: зупинка…"
 toast.ops_running:
   en: File operation in progress…
   zh-TW: 檔案操作進行中…
@@ -306,6 +402,10 @@ toast.ops_running:
   fr: "Opération sur les fichiers en cours…"
   ko: "파일 작업을 진행하는 중…"
   th: "กำลังดำเนินการกับไฟล์…"
+  vi: Đang thực hiện thao tác với tệp…
+  it: Operazione sui file in corso…
+  pl: Trwa operacja na plikach…
+  uk: Виконується файлова операція…
 toast.close:
   en: Close
   zh-TW: 關閉
@@ -318,6 +418,10 @@ toast.close:
   fr: "Fermer"
   ko: "닫기"
   th: "ปิด"
+  vi: Đóng
+  it: Chiudi
+  pl: Zamknij
+  uk: Закрити
 toast.undo:
   en: "Undo"
   zh-TW: "復原"
@@ -330,6 +434,10 @@ toast.undo:
   fr: "Annuler"
   ko: "실행 취소"
   th: "เลิกทำ"
+  vi: Hoàn tác
+  it: Annulla
+  pl: Cofnij
+  uk: Скасувати
 error.link_no_target:
   en: "Couldn't read where this link points: %{error}"
   zh-TW: "無法讀取這個連結指向的位置：%{error}"
@@ -342,6 +450,10 @@ error.link_no_target:
   fr: "Impossible de lire la cible de ce lien : %{error}"
   ko: "이 링크가 가리키는 위치를 읽을 수 없습니다: %{error}"
   th: "อ่านปลายทางของลิงก์นี้ไม่ได้: %{error}"
+  vi: "Không thể đọc nơi liên kết này trỏ tới: %{error}"
+  it: "Impossibile leggere la destinazione di questo collegamento: %{error}"
+  pl: "Nie można odczytać, dokąd prowadzi to łącze: %{error}"
+  uk: "Не вдалося прочитати, куди веде це посилання: %{error}"
 error.shortcut_no_target:
   en: This shortcut doesn't point to a file or folder
   zh-TW: "這個捷徑沒有指向檔案或資料夾"
@@ -354,6 +466,27 @@ error.shortcut_no_target:
   fr: "Ce raccourci ne pointe pas vers un fichier ou un dossier"
   ko: "이 바로 가기는 파일이나 폴더를 가리키지 않습니다"
   th: "ทางลัดนี้ไม่ได้ชี้ไปยังไฟล์หรือโฟลเดอร์"
+  vi: Lối tắt này không trỏ đến tệp hoặc thư mục nào
+  it: Questo collegamento non punta a un file o a una cartella
+  pl: Ten skrót nie wskazuje pliku ani folderu
+  uk: Цей ярлик не вказує на файл або папку
+# Files dragged onto a shortcut whose folder was moved or deleted (#1786).
+error.shortcut_folder_gone:
+  en: The folder this shortcut leads to is gone
+  zh-TW: "這個捷徑指向的資料夾已經不在了"
+  zh-CN: 此快捷方式指向的文件夹已不存在
+  de: Der Ordner, auf den diese Verknüpfung verweist, ist nicht mehr vorhanden
+  es: La carpeta a la que lleva este acceso directo ya no existe
+  pt-BR: A pasta para a qual este atalho aponta não existe mais
+  ja: このショートカットが指すフォルダーはもうありません
+  ru: "Папки, на которую указывает этот ярлык, больше нет"
+  fr: "Le dossier vers lequel pointe ce raccourci n'existe plus"
+  ko: "이 바로 가기가 가리키는 폴더가 더 이상 없습니다"
+  th: "โฟลเดอร์ที่ทางลัดนี้ชี้ไปไม่มีอยู่แล้ว"
+  vi: Thư mục mà lối tắt này dẫn tới không còn nữa
+  it: La cartella a cui punta questo collegamento non esiste più
+  pl: Folder, do którego prowadzi ten skrót, już nie istnieje
+  uk: Папку, на яку вказує цей ярлик, не знайдено
 error.cloud_pin_failed:
   en: "Couldn't change how these files are kept: %{error}"
   zh-TW: 無法變更這些檔案的保留方式：%{error}
@@ -366,6 +499,10 @@ error.cloud_pin_failed:
   fr: "Impossible de modifier la façon dont ces fichiers sont conservés : %{error}"
   ko: "이 파일들의 유지 방법을 변경할 수 없습니다: %{error}"
   th: "เปลี่ยนวิธีเก็บไฟล์เหล่านี้ไม่สำเร็จ: %{error}"
+  vi: "Không thể thay đổi cách lưu giữ các tệp này: %{error}"
+  it: "Impossibile cambiare la modalità di conservazione di questi file: %{error}"
+  pl: "Nie można zmienić sposobu przechowywania tych plików: %{error}"
+  uk: "Не вдалося змінити спосіб зберігання цих файлів: %{error}"
 archive_password.title:
   en: Enter password
   zh-TW: 輸入密碼
@@ -378,6 +515,10 @@ archive_password.title:
   fr: "Saisir le mot de passe"
   ko: "암호 입력"
   th: "ป้อนรหัสผ่าน"
+  vi: Nhập mật khẩu
+  it: Immetti la password
+  pl: Wpisz hasło
+  uk: Введіть пароль
 archive_password.intro:
   en: "“%{name}” is password-protected."
   zh-TW: 「%{name}」有密碼保護。
@@ -390,6 +531,10 @@ archive_password.intro:
   fr: "« %{name} » est protégé par mot de passe."
   ko: "“%{name}”은(는) 암호로 보호되어 있습니다."
   th: "“%{name}” ได้รับการป้องกันด้วยรหัสผ่าน"
+  vi: "“%{name}” được bảo vệ bằng mật khẩu."
+  it: "“%{name}” è protetto da password."
+  pl: Element „%{name}” jest chroniony hasłem.
+  uk: "«%{name}» захищено паролем."
 archive_password.ok:
   en: Extract
   zh-TW: 解壓縮
@@ -402,6 +547,10 @@ archive_password.ok:
   fr: "Extraire"
   ko: "압축 풀기"
   th: "แตกไฟล์"
+  vi: Giải nén
+  it: Estrai
+  pl: Wypakuj
+  uk: Видобути
 archive_password.wrong:
   en: The password is incorrect. Try again.
   zh-TW: 密碼不正確，請再試一次。
@@ -414,6 +563,26 @@ archive_password.wrong:
   fr: "Le mot de passe est incorrect. Réessayez."
   ko: "암호가 올바르지 않습니다. 다시 시도하세요."
   th: "รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง"
+  vi: Mật khẩu không đúng. Vui lòng thử lại.
+  it: La password non è corretta. Riprova.
+  pl: Nieprawidłowe hasło. Spróbuj ponownie.
+  uk: Неправильний пароль. Спробуйте ще раз.
+archive.opened_copy:
+  en: This is a copy. Changes to it aren't saved in the archive.
+  zh-TW: 開啟的是副本，對它的變更不會存回壓縮檔。
+  zh-CN: 打开的是副本，对它的更改不会保存到压缩文件中。
+  de: Dies ist eine Kopie. Änderungen daran werden nicht im Archiv gespeichert.
+  es: Esto es una copia. Los cambios no se guardan en el archivo comprimido.
+  pt-BR: Esta é uma cópia. As alterações não são salvas no arquivo compactado.
+  ja: 開いたのはコピーです。変更は圧縮ファイルに保存されません。
+  ru: "Открыта копия. Изменения в ней не сохраняются в архиве."
+  fr: "Ceci est une copie. Les modifications ne sont pas enregistrées dans l'archive."
+  ko: "복사본이 열렸습니다. 변경한 내용은 압축 파일에 저장되지 않습니다."
+  th: "ไฟล์ที่เปิดเป็นสำเนา การเปลี่ยนแปลงจะไม่ถูกบันทึกลงในไฟล์บีบอัด"
+  vi: Đây là một bản sao. Các thay đổi trên nó sẽ không được lưu vào tệp nén.
+  it: Questa è una copia. Le modifiche non vengono salvate nell’archivio.
+  pl: To jest kopia. Zmiany w niej nie są zapisywane w archiwum.
+  uk: Це копія. Зміни в ній не зберігаються в архіві.
 error.not_on_remote:
   en: Not available for items on a server
   zh-TW: 伺服器上的項目無法使用這項功能
@@ -426,6 +595,10 @@ error.not_on_remote:
   fr: "Indisponible pour les éléments d'un serveur"
   ko: "서버의 항목에는 사용할 수 없습니다"
   th: "ใช้ไม่ได้กับรายการบนเซิร์ฟเวอร์"
+  vi: Không khả dụng cho các mục trên máy chủ
+  it: Non disponibile per gli elementi su un server
+  pl: Niedostępne dla elementów na serwerze
+  uk: Недоступно для елементів на сервері
 # ─── Notices and errors
 ops.list_separator:
   en: ", "
@@ -439,6 +612,10 @@ ops.list_separator:
   fr: ", "
   ko: ", "
   th: ","
+  vi: ", "
+  it: ", "
+  pl: ", "
+  uk: ", "
 fail.in_use_by:
   en: "“%{name}” is in use by %{apps}"
   zh-TW: "「%{name}」正由 %{apps} 使用中"
@@ -451,6 +628,10 @@ fail.in_use_by:
   fr: "« %{name} » est utilisé par %{apps}"
   ko: "“%{name}”은(는) %{apps}에서 사용 중입니다"
   th: "“%{name}” กำลังถูกใช้งานโดย %{apps}"
+  vi: "“%{name}” đang được %{apps} sử dụng"
+  it: "“%{name}” è in uso da %{apps}"
+  pl: "Element „%{name}” jest używany przez: %{apps}"
+  uk: "«%{name}» використовується: %{apps}"
 fail.app_pid:
   en: "%{app} (PID %{pid})"
   zh-TW: "%{app}（PID %{pid}）"
@@ -463,6 +644,10 @@ fail.app_pid:
   fr: "%{app} (PID %{pid})"
   ko: "%{app}(PID %{pid})"
   th: "%{app} (PID %{pid})"
+  vi: "%{app} (PID %{pid})"
+  it: "%{app} (PID %{pid})"
+  pl: "%{app} (PID %{pid})"
+  uk: "%{app} (PID %{pid})"
 fail.more_apps:
   en: " and %{count} more"
   zh-TW: " 等 %{count} 個程式"
@@ -475,6 +660,10 @@ fail.more_apps:
   fr: " et %{count} autre(s)"
   ko: " 외 %{count}개"
   th: " และอีก %{count}"
+  vi: " và %{count} mục khác"
+  it: " e altri %{count}"
+  pl: " i inne: %{count}"
+  uk: " і ще %{count}"
 fail.in_use:
   en: "“%{name}” is open in another program"
   zh-TW: "「%{name}」正由其他程式使用中"
@@ -487,6 +676,10 @@ fail.in_use:
   fr: "« %{name} » est ouvert dans un autre programme"
   ko: "“%{name}”은(는) 다른 프로그램에서 열려 있습니다"
   th: "“%{name}” เปิดอยู่ในโปรแกรมอื่น"
+  vi: "“%{name}” đang được mở trong một chương trình khác"
+  it: "“%{name}” è aperto in un altro programma"
+  pl: Element „%{name}” jest otwarty w innym programie
+  uk: "«%{name}» відкрито в іншій програмі"
 fail.access_denied:
   en: "No permission for “%{name}” (access denied)"
   zh-TW: "沒有「%{name}」的權限（存取被拒）"
@@ -499,6 +692,10 @@ fail.access_denied:
   fr: "Aucune autorisation pour « %{name} » (accès refusé)"
   ko: "“%{name}”에 대한 권한이 없습니다(액세스가 거부되었습니다)"
   th: "ไม่มีสิทธิ์เข้าถึง “%{name}” (ถูกปฏิเสธการเข้าถึง)"
+  vi: Không có quyền đối với “%{name}” (truy cập bị từ chối)
+  it: Nessuna autorizzazione per “%{name}” (accesso negato)
+  pl: Brak uprawnień do elementu „%{name}” (odmowa dostępu)
+  uk: Немає дозволу на «%{name}» (доступ заборонено)
 fail.still_busy:
   en: "“%{name}” is still in use; try again in a moment"
   zh-TW: "「%{name}」仍在使用中，請稍後再試一次"
@@ -511,6 +708,10 @@ fail.still_busy:
   fr: "« %{name} » est encore utilisé ; réessayez dans un instant"
   ko: "“%{name}”이(가) 아직 사용 중입니다. 잠시 후 다시 시도하세요"
   th: "“%{name}” ยังถูกใช้งานอยู่ ลองอีกครั้งในอีกสักครู่"
+  vi: "“%{name}” vẫn đang được sử dụng; hãy thử lại sau giây lát"
+  it: "“%{name}” è ancora in uso: riprova tra un momento"
+  pl: Element „%{name}” jest nadal używany; spróbuj ponownie za chwilę
+  uk: "«%{name}» ще використовується; спробуйте за мить"
 fail.read_only:
   en: "“%{name}” is read-only"
   zh-TW: "「%{name}」是唯讀的"
@@ -523,6 +724,10 @@ fail.read_only:
   fr: "« %{name} » est en lecture seule"
   ko: "“%{name}”은(는) 읽기 전용입니다"
   th: "“%{name}” เป็นแบบอ่านอย่างเดียว"
+  vi: "“%{name}” chỉ có thể đọc"
+  it: "“%{name}” è di sola lettura"
+  pl: Element „%{name}” jest tylko do odczytu
+  uk: "«%{name}» призначений лише для читання"
 fail.too_long:
   en: "The path of “%{name}” is too long"
   zh-TW: "「%{name}」的路徑太長"
@@ -535,6 +740,10 @@ fail.too_long:
   fr: "Le chemin de « %{name} » est trop long"
   ko: "“%{name}”의 경로가 너무 깁니다"
   th: "พาธของ “%{name}” ยาวเกินไป"
+  vi: Đường dẫn của “%{name}” quá dài
+  it: Il percorso di “%{name}” è troppo lungo
+  pl: Ścieżka elementu „%{name}” jest za długa
+  uk: Шлях до «%{name}» задовгий
 fail.no_recycle_bin:
   en: "“%{name}” can't go to the Recycle Bin"
   zh-TW: "「%{name}」無法移到資源回收筒"
@@ -547,6 +756,10 @@ fail.no_recycle_bin:
   fr: "« %{name} » ne peut pas aller dans la Corbeille"
   ko: "“%{name}”은(는) 휴지통으로 이동할 수 없습니다"
   th: "“%{name}” ไม่สามารถย้ายไปยังถังรีไซเคิลได้"
+  vi: "“%{name}” không thể được chuyển vào Thùng rác"
+  it: "“%{name}” non può essere spostato nel Cestino"
+  pl: Element „%{name}” nie może trafić do Kosza
+  uk: "«%{name}» не можна перемістити до кошика"
 fail.too_big_for_bin:
   en: "“%{name}” is too big for the Recycle Bin"
   zh-TW: "「%{name}」太大，無法放進資源回收筒"
@@ -559,6 +772,10 @@ fail.too_big_for_bin:
   fr: "« %{name} » est trop volumineux pour la Corbeille"
   ko: "“%{name}”은(는) 휴지통에 넣기에는 너무 큽니다"
   th: "“%{name}” ใหญ่เกินกว่าจะใส่ในถังรีไซเคิล"
+  vi: "“%{name}” quá lớn cho Thùng rác"
+  it: "“%{name}” è troppo grande per il Cestino"
+  pl: Element „%{name}” jest za duży dla Kosza
+  uk: "«%{name}» завеликий для кошика"
 fail.bad_name:
   en: "The Recycle Bin can't take the name “%{name}”"
   zh-TW: "資源回收筒無法處理「%{name}」這個名稱"
@@ -571,6 +788,10 @@ fail.bad_name:
   fr: "La Corbeille n'accepte pas le nom « %{name} »"
   ko: "휴지통에서 “%{name}”(이)라는 이름을 사용할 수 없습니다"
   th: "ถังรีไซเคิลรับชื่อ “%{name}” ไม่ได้"
+  vi: Thùng rác không thể nhận tên “%{name}”
+  it: Il Cestino non accetta il nome “%{name}”
+  pl: Kosz nie przyjmie nazwy „%{name}”
+  uk: Кошик не приймає ім’я «%{name}»
 fail.bad_name_inside:
   en: "“%{name}” contains names the Recycle Bin can't take (ending in a period or space, or like “con”)"
   zh-TW: "「%{name}」內有資源回收筒無法處理的名稱（結尾是句點或空格，或像「con」）"
@@ -583,6 +804,10 @@ fail.bad_name_inside:
   fr: "« %{name} » contient des noms que la Corbeille n'accepte pas (se terminant par un point ou un espace, ou comme « con »)"
   ko: "“%{name}”에 휴지통에서 사용할 수 없는 이름이 들어 있습니다(마침표나 공백으로 끝나거나 “con” 같은 이름)"
   th: "“%{name}” มีชื่อที่ถังรีไซเคิลรับไม่ได้ (ลงท้ายด้วยจุดหรือช่องว่าง หรือเป็นชื่ออย่าง “con”)"
+  vi: "“%{name}” chứa các tên mà Thùng rác không thể nhận (kết thúc bằng dấu chấm hoặc dấu cách, hoặc như “con”)"
+  it: "“%{name}” contiene nomi che il Cestino non accetta (che terminano con un punto o uno spazio, o come “con”)"
+  pl: Element „%{name}” zawiera nazwy, których Kosz nie przyjmie (kończące się kropką lub spacją albo takie jak „con”)
+  uk: "«%{name}» містить імена, які кошик не приймає (що закінчуються крапкою чи пробілом або схожі на «con»)"
 fail.disk_full:
   en: "Not enough space for “%{name}”"
   zh-TW: "空間不足，無法處理「%{name}」"
@@ -595,6 +820,10 @@ fail.disk_full:
   fr: "Espace insuffisant pour « %{name} »"
   ko: "“%{name}”을(를) 위한 공간이 부족합니다"
   th: "พื้นที่ไม่พอสำหรับ “%{name}”"
+  vi: Không đủ dung lượng cho “%{name}”
+  it: Spazio insufficiente per “%{name}”
+  pl: Za mało miejsca dla elementu „%{name}”
+  uk: Недостатньо місця для «%{name}»
 fail.too_big_for_drive:
   en: "“%{name}” is too large for this drive: FAT32 can't hold files over 4 GB"
   zh-TW: "「%{name}」太大，無法放進這個磁碟機：FAT32 無法存放超過 4 GB 的檔案"
@@ -607,6 +836,10 @@ fail.too_big_for_drive:
   fr: "« %{name} » est trop volumineux pour ce lecteur : FAT32 n'accepte pas les fichiers de plus de 4 Go"
   ko: "“%{name}”이(가) 너무 커서 이 드라이브에 저장할 수 없습니다. FAT32에는 4GB를 초과하는 파일을 저장할 수 없습니다"
   th: "“%{name}” ใหญ่เกินไปสำหรับไดรฟ์นี้: FAT32 เก็บไฟล์ที่ใหญ่กว่า 4 GB ไม่ได้"
+  vi: "“%{name}” quá lớn cho ổ đĩa này: FAT32 không thể chứa tệp lớn hơn 4 GB"
+  it: "“%{name}” è troppo grande per questa unità: FAT32 non può contenere file di oltre 4 GB"
+  pl: "Element „%{name}” jest za duży dla tego dysku: FAT32 nie pomieści plików większych niż 4 GB"
+  uk: "«%{name}» завеликий для цього диска: у FAT32 не можна зберігати файли понад 4 ГБ"
 fail.offline:
   en: "Can't reach the network location of “%{name}”"
   zh-TW: "無法連線到「%{name}」所在的網路位置"
@@ -619,6 +852,10 @@ fail.offline:
   fr: "Impossible d'atteindre l'emplacement réseau de « %{name} »"
   ko: "“%{name}”의 네트워크 위치에 연결할 수 없습니다"
   th: "เข้าถึงตำแหน่งเครือข่ายของ “%{name}” ไม่ได้"
+  vi: Không thể truy cập vị trí mạng của “%{name}”
+  it: Impossibile raggiungere la posizione di rete di “%{name}”
+  pl: Nie można połączyć się z lokalizacją sieciową elementu „%{name}”
+  uk: Немає доступу до мережевого розташування «%{name}»
 fail.name_taken:
   en: "An item named “%{name}” appeared there meanwhile and was left as it is"
   zh-TW: "期間那裡出現了名為「%{name}」的項目，已保持原樣"
@@ -631,6 +868,10 @@ fail.name_taken:
   fr: "Un élément nommé « %{name} » est apparu entre-temps à cet endroit et a été laissé tel quel"
   ko: "그 사이에 “%{name}”(이)라는 항목이 생겨서 그대로 두었습니다"
   th: "มีรายการชื่อ “%{name}” โผล่ขึ้นมาที่นั่นระหว่างนี้ และคงไว้ตามเดิม"
+  vi: Một mục tên “%{name}” đã xuất hiện ở đó trong lúc này và được giữ nguyên
+  it: Nel frattempo è comparso lì un elemento chiamato “%{name}”, lasciato com’è
+  pl: W międzyczasie pojawił się tam element o nazwie „%{name}” i pozostawiono go bez zmian
+  uk: Тим часом там з’явився елемент з іменем «%{name}»; його залишено без змін
 fail.properties_lost:
   en: "“%{name}” has properties the destination can't keep"
   zh-TW: "「%{name}」有些屬性在目的地無法保留"
@@ -643,6 +884,10 @@ fail.properties_lost:
   fr: "« %{name} » a des propriétés que la destination ne peut pas conserver"
   ko: "“%{name}”에는 대상에서 유지할 수 없는 속성이 있습니다"
   th: "“%{name}” มีคุณสมบัติที่ปลายทางเก็บไว้ไม่ได้"
+  vi: "“%{name}” có các thuộc tính mà đích đến không thể giữ lại"
+  it: "“%{name}” ha proprietà che la destinazione non può conservare"
+  pl: Element „%{name}” ma właściwości, których miejsce docelowe nie może zachować
+  uk: "«%{name}» має властивості, які не можна зберегти в місці призначення"
 fail.drive_gone:
   en: "Its drive is no longer connected"
   zh-TW: "所在的磁碟機已經不在了"
@@ -655,6 +900,10 @@ fail.drive_gone:
   fr: "Son lecteur n'est plus connecté"
   ko: "해당 드라이브가 더 이상 연결되어 있지 않습니다"
   th: "ไดรฟ์ของรายการนี้ไม่ได้เชื่อมต่ออยู่แล้ว"
+  vi: Ổ đĩa của nó không còn được kết nối
+  it: La sua unità non è più connessa
+  pl: Jego dysk nie jest już podłączony
+  uk: Його диск більше не підключено
 fail.into_itself:
   en: "The destination is inside it"
   zh-TW: "目的地在它裡面"
@@ -667,6 +916,10 @@ fail.into_itself:
   fr: "La destination se trouve à l'intérieur"
   ko: "대상이 그 안에 있습니다"
   th: "ปลายทางอยู่ภายในรายการนี้"
+  vi: Đích đến nằm bên trong nó
+  it: La destinazione si trova al suo interno
+  pl: Miejsce docelowe znajduje się w nim
+  uk: Місце призначення всередині нього
 fail.stopped:
   en: "Stopped before the end"
   zh-TW: "已在完成前停止"
@@ -679,6 +932,10 @@ fail.stopped:
   fr: "Arrêté avant la fin"
   ko: "끝나기 전에 중지되었습니다"
   th: "หยุดก่อนเสร็จสิ้น"
+  vi: Đã dừng trước khi kết thúc
+  it: Interrotto prima della fine
+  pl: Zatrzymano przed końcem
+  uk: Зупинено до завершення
 fail.partly_deleted:
   en: "“%{name}” was only partly deleted; what's left of it is still in the Recycle Bin"
   zh-TW: "「%{name}」只刪了一部分，剩下的仍在資源回收筒中"
@@ -691,6 +948,10 @@ fail.partly_deleted:
   fr: "« %{name} » n'a été que partiellement supprimé ; ce qu'il en reste est toujours dans la Corbeille"
   ko: "“%{name}”은(는) 일부만 삭제되었습니다. 남은 항목은 휴지통에 있습니다"
   th: "“%{name}” ถูกลบไปเพียงบางส่วน ส่วนที่เหลือยังอยู่ในถังรีไซเคิล"
+  vi: "“%{name}” chỉ bị xóa một phần; phần còn lại vẫn nằm trong Thùng rác"
+  it: "“%{name}” è stato eliminato solo in parte: ciò che rimane è ancora nel Cestino"
+  pl: Element „%{name}” został usunięty tylko częściowo; to, co z niego zostało, nadal jest w Koszu
+  uk: "«%{name}» видалено лише частково; те, що лишилося, і далі в кошику"
 fail.many_one:
   en: "%{count} item failed: %{list}"
   zh-TW: "%{count} 個項目未完成：%{list}"
@@ -703,6 +964,10 @@ fail.many_one:
   fr: "%{count} élément a échoué : %{list}"
   ko: "항목 %{count}개 실패: %{list}"
   th: "%{count} รายการไม่สำเร็จ: %{list}"
+  vi: "%{count} mục không thành công: %{list}"
+  it: "%{count} elemento non riuscito: %{list}"
+  pl: "Nieudane elementy: %{count} — %{list}"
+  uk: "Не вдалося обробити %{count} елемент: %{list}"
 fail.many_other:
   en: "%{count} items failed: %{list}"
   zh-TW: "%{count} 個項目未完成：%{list}"
@@ -715,6 +980,10 @@ fail.many_other:
   fr: "%{count} éléments ont échoué : %{list}"
   ko: "항목 %{count}개 실패: %{list}"
   th: "%{count} รายการไม่สำเร็จ: %{list}"
+  vi: "%{count} mục không thành công: %{list}"
+  it: "%{count} elementi non riusciti: %{list}"
+  pl: "Nieudane elementy: %{count} — %{list}"
+  uk: "Не вдалося обробити елементи (%{count}): %{list}"
 fail.why_names:
   en: "%{why} (%{names})"
   zh-TW: "%{why}（%{names}）"
@@ -727,6 +996,10 @@ fail.why_names:
   fr: "%{why} (%{names})"
   ko: "%{why}(%{names})"
   th: "%{why} (%{names})"
+  vi: "%{why} (%{names})"
+  it: "%{why} (%{names})"
+  pl: "%{why} (%{names})"
+  uk: "%{why} (%{names})"
 fail.more_items:
   en: " and %{count} more"
   zh-TW: " 等 %{count} 項"
@@ -739,6 +1012,10 @@ fail.more_items:
   fr: " et %{count} autre(s)"
   ko: " 외 %{count}개"
   th: " และอีก %{count}"
+  vi: " và %{count} mục khác"
+  it: " e altri %{count}"
+  pl: " i inne: %{count}"
+  uk: " і ще %{count}"
 fail.why_in_use:
   en: in use by another program
   zh-TW: 正由其他程式使用中
@@ -751,6 +1028,10 @@ fail.why_in_use:
   fr: "utilisé par un autre programme"
   ko: "다른 프로그램에서 사용 중"
   th: "กำลังถูกใช้งานโดยโปรแกรมอื่น"
+  vi: đang được chương trình khác sử dụng
+  it: in uso da un altro programma
+  pl: używany przez inny program
+  uk: використовується іншою програмою
 fail.why_denied:
   en: no permission
   zh-TW: 沒有權限
@@ -763,6 +1044,10 @@ fail.why_denied:
   fr: "aucune autorisation"
   ko: "권한 없음"
   th: "ไม่มีสิทธิ์"
+  vi: không có quyền
+  it: nessuna autorizzazione
+  pl: brak uprawnień
+  uk: немає дозволу
 fail.why_still_busy:
   en: still in use, try again in a moment
   zh-TW: 仍在使用中，請稍後再試
@@ -775,6 +1060,10 @@ fail.why_still_busy:
   fr: "encore utilisé, réessayez dans un instant"
   ko: "아직 사용 중, 잠시 후 다시 시도"
   th: "ยังถูกใช้งานอยู่ ลองอีกครั้งในอีกสักครู่"
+  vi: vẫn đang được sử dụng, hãy thử lại sau giây lát
+  it: ancora in uso, riprova tra un momento
+  pl: nadal używany, spróbuj ponownie za chwilę
+  uk: ще використовується, спробуйте за мить
 fail.why_read_only:
   en: read-only
   zh-TW: 唯讀
@@ -787,6 +1076,10 @@ fail.why_read_only:
   fr: "lecture seule"
   ko: "읽기 전용"
   th: "อ่านอย่างเดียว"
+  vi: chỉ có thể đọc
+  it: di sola lettura
+  pl: tylko do odczytu
+  uk: лише для читання
 fail.why_too_long:
   en: path too long
   zh-TW: 路徑太長
@@ -799,6 +1092,10 @@ fail.why_too_long:
   fr: "chemin trop long"
   ko: "경로가 너무 김"
   th: "พาธยาวเกินไป"
+  vi: đường dẫn quá dài
+  it: percorso troppo lungo
+  pl: ścieżka jest za długa
+  uk: задовгий шлях
 fail.why_no_bin:
   en: can't go to the Recycle Bin
   zh-TW: 無法移到資源回收筒
@@ -811,6 +1108,10 @@ fail.why_no_bin:
   fr: "ne peut pas aller dans la Corbeille"
   ko: "휴지통으로 이동할 수 없음"
   th: "ย้ายไปยังถังรีไซเคิลไม่ได้"
+  vi: không thể chuyển vào Thùng rác
+  it: non può essere spostato nel Cestino
+  pl: nie może trafić do Kosza
+  uk: не можна перемістити до кошика
 fail.why_bad_name:
   en: names the Recycle Bin can't take
   zh-TW: 資源回收筒無法處理的名稱
@@ -823,6 +1124,10 @@ fail.why_bad_name:
   fr: "noms que la Corbeille n'accepte pas"
   ko: "휴지통에서 사용할 수 없는 이름"
   th: "ชื่อที่ถังรีไซเคิลรับไม่ได้"
+  vi: các tên mà Thùng rác không thể nhận
+  it: nomi che il Cestino non accetta
+  pl: nazwy, których Kosz nie przyjmie
+  uk: імена, які кошик не приймає
 fail.why_disk_full:
   en: not enough space
   zh-TW: 空間不足
@@ -835,6 +1140,10 @@ fail.why_disk_full:
   fr: "espace insuffisant"
   ko: "공간 부족"
   th: "พื้นที่ไม่พอ"
+  vi: không đủ dung lượng
+  it: spazio insufficiente
+  pl: za mało miejsca
+  uk: недостатньо місця
 fail.why_too_big_for_drive:
   en: FAT32 can't hold files over 4 GB
   zh-TW: FAT32 無法存放超過 4 GB 的檔案
@@ -847,6 +1156,10 @@ fail.why_too_big_for_drive:
   fr: "FAT32 n'accepte pas les fichiers de plus de 4 Go"
   ko: "FAT32에는 4GB를 초과하는 파일을 저장할 수 없음"
   th: "FAT32 เก็บไฟล์ที่ใหญ่กว่า 4 GB ไม่ได้"
+  vi: FAT32 không thể chứa tệp lớn hơn 4 GB
+  it: FAT32 non può contenere file di oltre 4 GB
+  pl: FAT32 nie pomieści plików większych niż 4 GB
+  uk: FAT32 не може зберігати файли понад 4 ГБ
 fail.why_name_taken:
   en: an item with the same name appeared there meanwhile
   zh-TW: 期間那裡出現了同名的項目
@@ -859,6 +1172,10 @@ fail.why_name_taken:
   fr: "un élément du même nom est apparu entre-temps à cet endroit"
   ko: "그 사이에 같은 이름의 항목이 생김"
   th: "มีรายการชื่อเดียวกันโผล่ขึ้นมาที่นั่นระหว่างนี้"
+  vi: một mục cùng tên đã xuất hiện ở đó trong lúc này
+  it: nel frattempo è comparso lì un elemento con lo stesso nome
+  pl: w międzyczasie pojawił się tam element o tej samej nazwie
+  uk: тим часом там з’явився елемент з таким самим іменем
 fail.why_properties_lost:
   en: "properties the destination can't keep"
   zh-TW: "有目的地無法保留的屬性"
@@ -871,6 +1188,10 @@ fail.why_properties_lost:
   fr: "propriétés que la destination ne peut pas conserver"
   ko: "대상에서 유지할 수 없는 속성"
   th: "คุณสมบัติที่ปลายทางเก็บไว้ไม่ได้"
+  vi: các thuộc tính mà đích đến không thể giữ lại
+  it: proprietà che la destinazione non può conservare
+  pl: właściwości, których miejsce docelowe nie może zachować
+  uk: властивості, які не можна зберегти в місці призначення
 fail.why_offline:
   en: network location unreachable
   zh-TW: 無法連線到網路位置
@@ -883,6 +1204,10 @@ fail.why_offline:
   fr: "emplacement réseau inaccessible"
   ko: "네트워크 위치에 연결할 수 없음"
   th: "เข้าถึงตำแหน่งเครือข่ายไม่ได้"
+  vi: không thể truy cập vị trí mạng
+  it: posizione di rete non raggiungibile
+  pl: lokalizacja sieciowa jest nieosiągalna
+  uk: мережеве розташування недоступне
 fail.why_gone:
   en: not found
   zh-TW: 找不到
@@ -895,6 +1220,10 @@ fail.why_gone:
   fr: "introuvable"
   ko: "찾을 수 없음"
   th: "ไม่พบ"
+  vi: không tìm thấy
+  it: non trovato
+  pl: nie znaleziono
+  uk: не знайдено
 fail.why_other:
   en: an unexpected error
   zh-TW: 發生未預期的錯誤
@@ -907,6 +1236,10 @@ fail.why_other:
   fr: "une erreur inattendue"
   ko: "예기치 않은 오류"
   th: "ข้อผิดพลาดที่ไม่คาดคิด"
+  vi: một lỗi không mong muốn
+  it: un errore imprevisto
+  pl: nieoczekiwany błąd
+  uk: неочікувана помилка
 fail.sentence_gap:
   en: ". "
   zh-TW: "。"
@@ -919,6 +1252,10 @@ fail.sentence_gap:
   fr: ". "
   ko: ". "
   th: "."
+  vi: ". "
+  it: ". "
+  pl: ". "
+  uk: ". "
 fail.hint_close:
   en: "Close it there, then try again."
   zh-TW: "請在該程式中關閉後再試一次。"
@@ -931,18 +1268,26 @@ fail.hint_close:
   fr: "Fermez-le à cet endroit, puis réessayez."
   ko: "해당 프로그램에서 닫은 다음 다시 시도하세요."
   th: "ปิดที่นั่นก่อน แล้วลองอีกครั้ง"
+  vi: Hãy đóng nó ở đó rồi thử lại.
+  it: Chiudilo lì, poi riprova.
+  pl: Zamknij go tam i spróbuj ponownie.
+  uk: Закрийте його там і спробуйте ще раз.
 fail.hint_permanent:
-  en: "Shift+Delete deletes it permanently."
-  zh-TW: "按 Shift+Delete 可永久刪除。"
-  zh-CN: "按 Shift+Delete 可永久删除。"
-  de: Mit Umschalt+Entf wird es endgültig gelöscht.
-  es: Mayús+Supr lo elimina permanentemente.
-  pt-BR: Shift+Delete exclui permanentemente.
-  ja: Shift+Delete で完全に削除できます。
-  ru: "Shift+Delete удаляет окончательно."
-  fr: "Shift+Suppr le supprime définitivement."
-  ko: "Shift+Delete를 누르면 영구적으로 삭제됩니다."
-  th: "กด Shift+Delete เพื่อลบถาวร"
+  en: "To delete it permanently, use “%{action}”."
+  zh-TW: "要永久刪除，請用「%{action}」。"
+  zh-CN: "要永久删除，请用“%{action}”。"
+  de: Zum endgültigen Löschen „%{action}“ verwenden.
+  es: "Para eliminarlo permanentemente, use «%{action}»."
+  pt-BR: "Para excluir permanentemente, use “%{action}”."
+  ja: "完全に削除するには「%{action}」を使います。"
+  ru: "Чтобы удалить окончательно, используйте «%{action}»."
+  fr: "Pour le supprimer définitivement, utilisez « %{action} »."
+  ko: "영구적으로 삭제하려면 “%{action}”을(를) 사용하세요."
+  th: "หากต้องการลบถาวร ให้ใช้ “%{action}”"
+  vi: Để xóa vĩnh viễn, hãy dùng “%{action}”.
+  it: Per eliminarlo permanentemente, usa “%{action}”.
+  pl: Aby usunąć na stałe, użyj opcji „%{action}”.
+  uk: Щоб видалити безповоротно, скористайтеся «%{action}».
 confirm.gap:
   en: " "
   zh-TW: ""
@@ -955,6 +1300,10 @@ confirm.gap:
   fr: " "
   ko: " "
   th: ""
+  vi: " "
+  it: " "
+  pl: " "
+  uk: " "
 confirm.no_bin_one:
   en: "“%{name}” is on a drive without a Recycle Bin, so it will be permanently deleted. This can't be undone."
   zh-TW: "「%{name}」所在的磁碟沒有資源回收筒，會永久刪除，無法復原。"
@@ -967,6 +1316,10 @@ confirm.no_bin_one:
   fr: "« %{name} » se trouve sur un lecteur sans Corbeille ; il sera donc supprimé définitivement. Cette action est irréversible."
   ko: "“%{name}”은(는) 휴지통이 없는 드라이브에 있으므로 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
   th: "“%{name}” อยู่บนไดรฟ์ที่ไม่มีถังรีไซเคิล จึงจะถูกลบถาวร ไม่สามารถเลิกทำได้"
+  vi: "“%{name}” nằm trên ổ đĩa không có Thùng rác, nên sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: "“%{name}” si trova su un’unità senza Cestino, quindi verrà eliminato permanentemente. L’operazione non può essere annullata."
+  pl: Element „%{name}” znajduje się na dysku bez Kosza, więc zostanie usunięty na stałe. Tej operacji nie można cofnąć.
+  uk: "«%{name}» на диску без кошика, тому його буде видалено безповоротно. Скасувати це неможливо."
 confirm.no_bin_many:
   en: "%{count} items are on a drive without a Recycle Bin, so they will be permanently deleted. This can't be undone."
   zh-TW: "有 %{count} 個項目所在的磁碟沒有資源回收筒，會永久刪除，無法復原。"
@@ -979,6 +1332,10 @@ confirm.no_bin_many:
   fr: "%{count} éléments se trouvent sur un lecteur sans Corbeille ; ils seront donc supprimés définitivement. Cette action est irréversible."
   ko: "항목 %{count}개가 휴지통이 없는 드라이브에 있으므로 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
   th: "%{count} รายการอยู่บนไดรฟ์ที่ไม่มีถังรีไซเคิล จึงจะถูกลบถาวร ไม่สามารถเลิกทำได้"
+  vi: "%{count} mục nằm trên ổ đĩa không có Thùng rác, nên sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: "%{count} elementi si trovano su un’unità senza Cestino, quindi verranno eliminati permanentemente. L’operazione non può essere annullata."
+  pl: "Elementy znajdują się na dysku bez Kosza, więc zostaną usunięte na stałe (liczba: %{count}). Tej operacji nie można cofnąć."
+  uk: "Елементи на диску без кошика буде видалено безповоротно: %{count}. Скасувати це неможливо."
 confirm.too_big_one:
   en: "“%{name}” is too big for the Recycle Bin, so it can only be deleted permanently. This can't be undone."
   zh-TW: "「%{name}」太大，無法放進資源回收筒，只能永久刪除，無法復原。"
@@ -991,6 +1348,10 @@ confirm.too_big_one:
   fr: "« %{name} » est trop volumineux pour la Corbeille ; il ne peut être supprimé que définitivement. Cette action est irréversible."
   ko: "“%{name}”은(는) 휴지통에 넣기에는 너무 커서 영구적으로만 삭제할 수 있습니다. 이 작업은 되돌릴 수 없습니다."
   th: "“%{name}” ใหญ่เกินกว่าจะใส่ในถังรีไซเคิล จึงลบได้แบบถาวรเท่านั้น ไม่สามารถเลิกทำได้"
+  vi: "“%{name}” quá lớn cho Thùng rác, nên chỉ có thể xóa vĩnh viễn. Không thể hoàn tác."
+  it: "“%{name}” è troppo grande per il Cestino, quindi può essere solo eliminato permanentemente. L’operazione non può essere annullata."
+  pl: Element „%{name}” jest za duży dla Kosza, więc można go tylko usunąć na stałe. Tej operacji nie można cofnąć.
+  uk: "«%{name}» завеликий для кошика, тому його можна лише видалити безповоротно. Скасувати це неможливо."
 confirm.too_big_many:
   en: "%{count} items are too big for the Recycle Bin, so they can only be deleted permanently. This can't be undone."
   zh-TW: "有 %{count} 個項目太大，無法放進資源回收筒，只能永久刪除，無法復原。"
@@ -1003,6 +1364,106 @@ confirm.too_big_many:
   fr: "%{count} éléments sont trop volumineux pour la Corbeille ; ils ne peuvent être supprimés que définitivement. Cette action est irréversible."
   ko: "항목 %{count}개가 휴지통에 넣기에는 너무 커서 영구적으로만 삭제할 수 있습니다. 이 작업은 되돌릴 수 없습니다."
   th: "%{count} รายการใหญ่เกินกว่าจะใส่ในถังรีไซเคิล จึงลบได้แบบถาวรเท่านั้น ไม่สามารถเลิกทำได้"
+  vi: "%{count} mục quá lớn cho Thùng rác, nên chỉ có thể xóa vĩnh viễn. Không thể hoàn tác."
+  it: "%{count} elementi sono troppo grandi per il Cestino, quindi possono essere solo eliminati permanentemente. L’operazione non può essere annullata."
+  pl: "Elementy są za duże dla Kosza, więc można je tylko usunąć na stałe (liczba: %{count}). Tej operacji nie można cofnąć."
+  uk: "Елементи, завеликі для кошика, можна лише видалити безповоротно: %{count}. Скасувати це неможливо."
+confirm.bin_some_title:
+  en: "Some items don't fit in the Recycle Bin"
+  zh-TW: "有些項目放不進資源回收筒"
+  zh-CN: "有些项目放不进回收站"
+  de: "Einige Elemente passen nicht in den Papierkorb"
+  es: "Algunos elementos no caben en la Papelera de reciclaje"
+  pt-BR: "Alguns itens não cabem na Lixeira"
+  ja: "一部の項目がごみ箱に入りません"
+  ru: "Некоторые элементы не помещаются в корзину"
+  fr: "Certains éléments ne tiennent pas dans la Corbeille"
+  ko: "일부 항목이 휴지통에 들어가지 않습니다"
+  th: "บางรายการใส่ในถังรีไซเคิลไม่ได้"
+  vi: "Một số mục không vừa Thùng rác"
+  it: "Alcuni elementi non entrano nel Cestino"
+  pl: "Niektóre elementy nie mieszczą się w Koszu"
+  uk: "Деякі елементи не вміщаються в кошик"
+confirm.bin_some_one:
+  en: "1 of the %{total} items doesn't fit, so it can only be deleted permanently. This can't be undone."
+  zh-TW: "%{total} 個項目中有 %{count} 個放不下，只能永久刪除，無法復原。"
+  zh-CN: "%{total} 个项目中有 %{count} 个放不下，只能永久删除，无法恢复。"
+  de: "1 von %{total} Elementen passt nicht hinein und kann nur endgültig gelöscht werden. Dies kann nicht rückgängig gemacht werden."
+  es: "1 de los %{total} elementos no cabe, por lo que solo se puede eliminar permanentemente. Esta acción no se puede deshacer."
+  pt-BR: "1 dos %{total} itens não cabe, então só pode ser excluído permanentemente. Isso não pode ser desfeito."
+  ja: "%{total} 個の項目のうち %{count} 個は入らないため、完全に削除するしかありません。この操作は元に戻せません。"
+  ru: "Не помещается 1 элемент из %{total}, поэтому его можно только удалить окончательно. Это нельзя отменить."
+  fr: "1 des %{total} éléments ne tient pas ; il ne peut être supprimé que définitivement. Cette action est irréversible."
+  ko: "항목 %{total}개 중 %{count}개가 들어가지 않아 영구적으로만 삭제할 수 있습니다. 이 작업은 되돌릴 수 없습니다."
+  th: "%{count} จาก %{total} รายการใส่ไม่ได้ จึงลบได้แบบถาวรเท่านั้น ไม่สามารถเลิกทำได้"
+  vi: "%{count} trong số %{total} mục không vừa, nên chỉ có thể xóa vĩnh viễn. Không thể hoàn tác."
+  it: "1 elemento su %{total} non entra, quindi può essere solo eliminato permanentemente. L’operazione non può essere annullata."
+  pl: "Nie mieści się 1 element z %{total}, więc można go tylko usunąć na stałe. Tej operacji nie można cofnąć."
+  uk: "Не вміщається 1 елемент із %{total}, тому його можна лише видалити безповоротно. Скасувати це неможливо."
+confirm.bin_some_other:
+  en: "%{count} of the %{total} items don't fit, so they can only be deleted permanently. This can't be undone."
+  zh-TW: "%{total} 個項目中有 %{count} 個放不下，只能永久刪除，無法復原。"
+  zh-CN: "%{total} 个项目中有 %{count} 个放不下，只能永久删除，无法恢复。"
+  de: "%{count} von %{total} Elementen passen nicht hinein und können nur endgültig gelöscht werden. Dies kann nicht rückgängig gemacht werden."
+  es: "%{count} de los %{total} elementos no caben, por lo que solo se pueden eliminar permanentemente. Esta acción no se puede deshacer."
+  pt-BR: "%{count} dos %{total} itens não cabem, então só podem ser excluídos permanentemente. Isso não pode ser desfeito."
+  ja: "%{total} 個の項目のうち %{count} 個は入らないため、完全に削除するしかありません。この操作は元に戻せません。"
+  ru: "Не помещаются элементы (%{count} из %{total}), поэтому их можно только удалить окончательно. Это нельзя отменить."
+  fr: "%{count} des %{total} éléments ne tiennent pas ; ils ne peuvent être supprimés que définitivement. Cette action est irréversible."
+  ko: "항목 %{total}개 중 %{count}개가 들어가지 않아 영구적으로만 삭제할 수 있습니다. 이 작업은 되돌릴 수 없습니다."
+  th: "%{count} จาก %{total} รายการใส่ไม่ได้ จึงลบได้แบบถาวรเท่านั้น ไม่สามารถเลิกทำได้"
+  vi: "%{count} trong số %{total} mục không vừa, nên chỉ có thể xóa vĩnh viễn. Không thể hoàn tác."
+  it: "%{count} elementi su %{total} non entrano, quindi possono essere solo eliminati permanentemente. L’operazione non può essere annullata."
+  pl: "Niektóre elementy się nie mieszczą (%{count} z %{total}), więc można je tylko usunąć na stałe. Tej operacji nie można cofnąć."
+  uk: "Деякі елементи не вміщаються (%{count} із %{total}), тому їх можна лише видалити безповоротно. Скасувати це неможливо."
+confirm.bin_none:
+  en: "None of the %{count} items fit in the Recycle Bin, so they can only be deleted permanently. This can't be undone."
+  zh-TW: "%{count} 個項目都放不進資源回收筒，只能永久刪除，無法復原。"
+  zh-CN: "%{count} 个项目都放不进回收站，只能永久删除，无法恢复。"
+  de: "Keines der %{count} Elemente passt in den Papierkorb. Sie können nur endgültig gelöscht werden. Dies kann nicht rückgängig gemacht werden."
+  es: "Ninguno de los %{count} elementos cabe en la Papelera de reciclaje, por lo que solo se pueden eliminar permanentemente. Esta acción no se puede deshacer."
+  pt-BR: "Nenhum dos %{count} itens cabe na Lixeira, então só podem ser excluídos permanentemente. Isso não pode ser desfeito."
+  ja: "%{count} 個の項目はどれもごみ箱に入らないため、完全に削除するしかありません。この操作は元に戻せません。"
+  ru: "Ни один из элементов (%{count}) не помещается в корзину, поэтому их можно только удалить окончательно. Это нельзя отменить."
+  fr: "Aucun des %{count} éléments ne tient dans la Corbeille ; ils ne peuvent être supprimés que définitivement. Cette action est irréversible."
+  ko: "항목 %{count}개가 모두 휴지통에 들어가지 않아 영구적으로만 삭제할 수 있습니다. 이 작업은 되돌릴 수 없습니다."
+  th: "ทั้ง %{count} รายการใส่ในถังรีไซเคิลไม่ได้ จึงลบได้แบบถาวรเท่านั้น ไม่สามารถเลิกทำได้"
+  vi: "Cả %{count} mục đều không vừa Thùng rác, nên chỉ có thể xóa vĩnh viễn. Không thể hoàn tác."
+  it: "Nessuno dei %{count} elementi entra nel Cestino, quindi possono essere solo eliminati permanentemente. L’operazione non può essere annullata."
+  pl: "Żaden z elementów nie mieści się w Koszu (liczba: %{count}), więc można je tylko usunąć na stałe. Tej operacji nie można cofnąć."
+  uk: "Жоден з елементів (%{count}) не вміщається в кошик, тому їх можна лише видалити безповоротно. Скасувати це неможливо."
+confirm.bin_fitting:
+  en: "Delete only what fits"
+  zh-TW: "只刪放得下的"
+  zh-CN: "只删放得下的"
+  de: "Nur Passendes löschen"
+  es: "Eliminar solo lo que cabe"
+  pt-BR: "Excluir só o que cabe"
+  ja: "入るものだけ削除"
+  ru: "Удалить только то, что помещается"
+  fr: "Supprimer seulement ce qui tient"
+  ko: "들어가는 항목만 삭제"
+  th: "ลบเฉพาะที่ใส่ได้"
+  vi: "Chỉ xóa các mục vừa"
+  it: "Elimina solo ciò che entra"
+  pl: "Usuń tylko to, co się mieści"
+  uk: "Видалити лише те, що вміщається"
+confirm.bin_all:
+  en: "Delete all"
+  zh-TW: "全部刪除"
+  zh-CN: "全部删除"
+  de: "Alle löschen"
+  es: "Eliminar todo"
+  pt-BR: "Excluir tudo"
+  ja: "すべて削除"
+  ru: "Удалить все"
+  fr: "Tout supprimer"
+  ko: "모두 삭제"
+  th: "ลบทั้งหมด"
+  vi: "Xóa tất cả"
+  it: "Elimina tutto"
+  pl: "Usuń wszystko"
+  uk: "Видалити все"
 confirm.lossy_title:
   en: "Some properties can't be kept"
   zh-TW: "部分屬性無法保留"
@@ -1015,6 +1476,10 @@ confirm.lossy_title:
   fr: "Certaines propriétés ne peuvent pas être conservées"
   ko: "일부 속성을 유지할 수 없습니다"
   th: "บางคุณสมบัติเก็บไว้ไม่ได้"
+  vi: Một số thuộc tính không thể được giữ lại
+  it: Alcune proprietà non possono essere conservate
+  pl: Niektórych właściwości nie można zachować
+  uk: Деякі властивості не можна зберегти
 confirm.lossy_one:
   en: "“%{name}” has properties that can't be copied to the destination."
   zh-TW: "「%{name}」有些屬性無法複製到目的地。"
@@ -1027,6 +1492,10 @@ confirm.lossy_one:
   fr: "« %{name} » a des propriétés qui ne peuvent pas être copiées vers la destination."
   ko: "“%{name}”에는 대상으로 복사할 수 없는 속성이 있습니다."
   th: "“%{name}” มีคุณสมบัติที่คัดลอกไปยังปลายทางไม่ได้"
+  vi: "“%{name}” có các thuộc tính không thể sao chép đến đích."
+  it: "“%{name}” ha proprietà che non possono essere copiate nella destinazione."
+  pl: Element „%{name}” ma właściwości, których nie można skopiować do miejsca docelowego.
+  uk: "«%{name}» має властивості, які не можна скопіювати до місця призначення."
 confirm.lossy_many:
   en: "%{count} items have properties that can't be copied to the destination (%{names})."
   zh-TW: "有 %{count} 個項目有些屬性無法複製到目的地（%{names}）。"
@@ -1039,6 +1508,10 @@ confirm.lossy_many:
   fr: "%{count} éléments ont des propriétés qui ne peuvent pas être copiées vers la destination (%{names})."
   ko: "항목 %{count}개에 대상으로 복사할 수 없는 속성이 있습니다(%{names})."
   th: "%{count} รายการมีคุณสมบัติที่คัดลอกไปยังปลายทางไม่ได้ (%{names})"
+  vi: "%{count} mục có các thuộc tính không thể sao chép đến đích (%{names})."
+  it: "%{count} elementi hanno proprietà che non possono essere copiate nella destinazione (%{names})."
+  pl: "Elementy mają właściwości, których nie można skopiować do miejsca docelowego (liczba: %{count}; %{names})."
+  uk: "Елементи, властивості яких не можна скопіювати до місця призначення: %{count} (%{names})."
 confirm.lossy_copy:
   en: "Copy without them"
   zh-TW: "不含這些屬性複製"
@@ -1051,6 +1524,10 @@ confirm.lossy_copy:
   fr: "Copier sans elles"
   ko: "속성 없이 복사"
   th: "คัดลอกโดยไม่มีคุณสมบัติเหล่านั้น"
+  vi: Sao chép không kèm chúng
+  it: Copia senza le proprietà
+  pl: Kopiuj bez nich
+  uk: Копіювати без них
 confirm.lossy_move:
   en: "Move without them"
   zh-TW: "不含這些屬性移動"
@@ -1063,6 +1540,10 @@ confirm.lossy_move:
   fr: "Déplacer sans elles"
   ko: "속성 없이 이동"
   th: "ย้ายโดยไม่มีคุณสมบัติเหล่านั้น"
+  vi: Di chuyển không kèm chúng
+  it: Sposta senza le proprietà
+  pl: Przenieś bez nich
+  uk: Перемістити без них
 confirm.no_bin_others_one:
   en: "The other item goes to the Recycle Bin."
   zh-TW: "另外 %{count} 個項目會移到資源回收筒。"
@@ -1075,6 +1556,10 @@ confirm.no_bin_others_one:
   fr: "L'autre élément va dans la Corbeille."
   ko: "나머지 항목은 휴지통으로 이동합니다."
   th: "อีกรายการหนึ่งจะถูกย้ายไปยังถังรีไซเคิล"
+  vi: Mục còn lại sẽ được chuyển vào Thùng rác.
+  it: L’altro elemento viene spostato nel Cestino.
+  pl: Drugi element trafi do Kosza.
+  uk: Інший елемент буде переміщено до кошика.
 confirm.no_bin_others_other:
   en: "The other %{count} items go to the Recycle Bin."
   zh-TW: "另外 %{count} 個項目會移到資源回收筒。"
@@ -1087,6 +1572,10 @@ confirm.no_bin_others_other:
   fr: "Les %{count} autres éléments vont dans la Corbeille."
   ko: "나머지 항목 %{count}개는 휴지통으로 이동합니다."
   th: "อีก %{count} รายการจะถูกย้ายไปยังถังรีไซเคิล"
+  vi: "%{count} mục còn lại sẽ được chuyển vào Thùng rác."
+  it: Gli altri %{count} elementi vengono spostati nel Cestino.
+  pl: "Pozostałe elementy trafią do Kosza (liczba: %{count})."
+  uk: "Інші елементи буде переміщено до кошика: %{count}."
 ops.lossy_skipped_one:
   en: "Skipped “%{name}”: the destination can't keep its properties"
   zh-TW: "已略過「%{name}」：目的地無法保留它的屬性"
@@ -1099,6 +1588,10 @@ ops.lossy_skipped_one:
   fr: "« %{name} » ignoré : la destination ne peut pas conserver ses propriétés"
   ko: "“%{name}”을(를) 건너뛰었습니다. 대상에서 속성을 유지할 수 없습니다"
   th: "ข้าม “%{name}”: ปลายทางเก็บคุณสมบัติของรายการนี้ไม่ได้"
+  vi: "Đã bỏ qua “%{name}”: đích đến không thể giữ lại các thuộc tính của nó"
+  it: "“%{name}” saltato: la destinazione non può conservarne le proprietà"
+  pl: "Pominięto „%{name}”: miejsce docelowe nie może zachować jego właściwości"
+  uk: "Пропущено «%{name}»: місце призначення не може зберегти його властивості"
 ops.lossy_skipped_many:
   en: "Skipped %{count} items: the destination can't keep their properties (%{names})"
   zh-TW: "已略過 %{count} 個項目：目的地無法保留它們的屬性（%{names}）"
@@ -1111,6 +1604,10 @@ ops.lossy_skipped_many:
   fr: "%{count} éléments ignorés : la destination ne peut pas conserver leurs propriétés (%{names})"
   ko: "항목 %{count}개를 건너뛰었습니다. 대상에서 속성을 유지할 수 없습니다(%{names})"
   th: "ข้าม %{count} รายการ: ปลายทางเก็บคุณสมบัติของรายการเหล่านี้ไม่ได้ (%{names})"
+  vi: "Đã bỏ qua %{count} mục: đích đến không thể giữ lại các thuộc tính của chúng (%{names})"
+  it: "%{count} elementi saltati: la destinazione non può conservarne le proprietà (%{names})"
+  pl: "Pominięte elementy: %{count}. Miejsce docelowe nie może zachować ich właściwości (%{names})"
+  uk: "Пропущено елементів: %{count}: місце призначення не може зберегти їхні властивості (%{names})"
 ops.virtual_none:
   en: "The program the files came from didn't hand them over"
   zh-TW: "拖曳來源的程式沒有交出檔案"
@@ -1123,6 +1620,10 @@ ops.virtual_none:
   fr: "Le programme d'où viennent les fichiers ne les a pas transmis"
   ko: "파일을 가져온 프로그램에서 파일을 넘겨주지 않았습니다"
   th: "โปรแกรมต้นทางของไฟล์ไม่ได้ส่งไฟล์มาให้"
+  vi: Chương trình nguồn của các tệp đã không giao chúng ra
+  it: Il programma di origine dei file non li ha consegnati
+  pl: Program, z którego pochodzą pliki, ich nie przekazał
+  uk: Програма, з якої надійшли файли, не передала їх
 ops.drop_refused:
   en: "This folder doesn't take what was dropped"
   zh-TW: "這個資料夾不接受拖進來的內容"
@@ -1135,6 +1636,10 @@ ops.drop_refused:
   fr: "Ce dossier n'accepte pas ce qui a été déposé"
   ko: "이 폴더는 놓은 항목을 받을 수 없습니다"
   th: "โฟลเดอร์นี้ไม่รับสิ่งที่วางลงมา"
+  vi: Thư mục này không nhận nội dung vừa thả vào
+  it: Questa cartella non accetta ciò che è stato rilasciato
+  pl: Ten folder nie przyjmuje upuszczonych elementów
+  uk: Ця папка не приймає те, що перетягнуто
 ops.virtual_failed:
   en: "Couldn't get “%{name}” from the program it came from: %{error}"
   zh-TW: "無法從來源程式取得「%{name}」：%{error}"
@@ -1147,6 +1652,10 @@ ops.virtual_failed:
   fr: "Impossible d'obtenir « %{name} » du programme d'où il vient : %{error}"
   ko: "원본 프로그램에서 “%{name}”을(를) 가져올 수 없습니다: %{error}"
   th: "ดึง “%{name}” จากโปรแกรมต้นทางไม่สำเร็จ: %{error}"
+  vi: "Không thể lấy “%{name}” từ chương trình nguồn: %{error}"
+  it: "Impossibile ottenere “%{name}” dal programma di origine: %{error}"
+  pl: "Nie można pobrać „%{name}” z programu, z którego pochodzi: %{error}"
+  uk: "Не вдалося отримати «%{name}» від програми-джерела: %{error}"
 ops.crashed:
   en: "Something went wrong inside Arke; nothing more was done"
   zh-TW: "Arke 內部發生錯誤，已停止這項作業"
@@ -1159,6 +1668,10 @@ ops.crashed:
   fr: "Un problème est survenu dans Arke ; rien de plus n'a été fait"
   ko: "Arke 내부에서 문제가 발생했습니다. 더 이상 작업을 진행하지 않았습니다"
   th: "เกิดข้อผิดพลาดภายใน Arke จึงไม่ได้ดำเนินการต่อ"
+  vi: Đã xảy ra sự cố bên trong Arke; không có thao tác nào được thực hiện thêm
+  it: "Si è verificato un problema in Arke: non è stato fatto altro"
+  pl: Wystąpił błąd wewnątrz Arke; nic więcej nie zrobiono
+  uk: Усередині Arke щось пішло не так; подальших дій не виконано
 error.command_failed:
   en: "Couldn't run “%{name}”: %{error}"
   zh-TW: 無法執行「%{name}」：%{error}
@@ -1171,6 +1684,10 @@ error.command_failed:
   fr: "Impossible d'exécuter « %{name} » : %{error}"
   ko: "“%{name}”을(를) 실행할 수 없습니다: %{error}"
   th: "เรียกใช้ “%{name}” ไม่สำเร็จ: %{error}"
+  vi: "Không thể chạy “%{name}”: %{error}"
+  it: "Impossibile eseguire “%{name}”: %{error}"
+  pl: "Nie można uruchomić „%{name}”: %{error}"
+  uk: "Не вдалося виконати «%{name}»: %{error}"
 notice.address_copied:
   en: Copied the address
   zh-TW: 已複製位址
@@ -1183,6 +1700,10 @@ notice.address_copied:
   fr: "Adresse copiée"
   ko: "주소를 복사했습니다"
   th: "คัดลอกที่อยู่แล้ว"
+  vi: Đã sao chép địa chỉ
+  it: Indirizzo copiato
+  pl: Skopiowano adres
+  uk: Адресу скопійовано
 notice.paths_copied_one:
   en: "Copied 1 path"
   zh-TW: "已複製 %{count} 個路徑"
@@ -1195,6 +1716,10 @@ notice.paths_copied_one:
   fr: "1 chemin copié"
   ko: "경로 1개를 복사했습니다"
   th: "คัดลอก 1 พาธแล้ว"
+  vi: Đã sao chép %{count} đường dẫn
+  it: 1 percorso copiato
+  pl: Skopiowano 1 ścieżkę
+  uk: Скопійовано 1 шлях
 notice.paths_copied_other:
   en: "Copied %{count} paths"
   zh-TW: "已複製 %{count} 個路徑"
@@ -1207,6 +1732,10 @@ notice.paths_copied_other:
   fr: "%{count} chemins copiés"
   ko: "경로 %{count}개를 복사했습니다"
   th: "คัดลอก %{count} พาธแล้ว"
+  vi: Đã sao chép %{count} đường dẫn
+  it: "%{count} percorsi copiati"
+  pl: "Skopiowane ścieżki: %{count}"
+  uk: "Скопійовано шляхів: %{count}"
 notice.recycled_one:
   en: "Moved to Recycle Bin"
   zh-TW: "已移到資源回收筒"
@@ -1219,6 +1748,10 @@ notice.recycled_one:
   fr: "Déplacé vers la Corbeille"
   ko: "휴지통으로 이동했습니다"
   th: "ย้ายไปยังถังรีไซเคิลแล้ว"
+  vi: Đã chuyển vào Thùng rác
+  it: Spostato nel Cestino
+  pl: Przeniesiono do Kosza
+  uk: Переміщено до кошика
 notice.recycled_other:
   en: "Moved %{count} items to Recycle Bin"
   zh-TW: "已將 %{count} 個項目移到資源回收筒"
@@ -1231,6 +1764,10 @@ notice.recycled_other:
   fr: "%{count} éléments déplacés vers la Corbeille"
   ko: "항목 %{count}개를 휴지통으로 이동했습니다"
   th: "ย้าย %{count} รายการไปยังถังรีไซเคิลแล้ว"
+  vi: Đã chuyển %{count} mục vào Thùng rác
+  it: "%{count} elementi spostati nel Cestino"
+  pl: "Elementy przeniesione do Kosza: %{count}"
+  uk: "Переміщено до кошика елементів: %{count}"
 error.open_failed:
   en: "Couldn't open %{name}: %{error}"
   zh-TW: 無法開啟 %{name}：%{error}
@@ -1243,6 +1780,10 @@ error.open_failed:
   fr: "Impossible d'ouvrir %{name} : %{error}"
   ko: "%{name}을(를) 열 수 없습니다: %{error}"
   th: "เปิด %{name} ไม่สำเร็จ: %{error}"
+  vi: "Không thể mở %{name}: %{error}"
+  it: "Impossibile aprire %{name}: %{error}"
+  pl: "Nie można otworzyć: %{name}: %{error}"
+  uk: "Не вдалося відкрити %{name}: %{error}"
 error.links_not_copied:
   en: "Links to folders aren't copied, so the original was kept"
   zh-TW: 資料夾連結不會一起複製，所以保留了原本的項目
@@ -1255,6 +1796,10 @@ error.links_not_copied:
   fr: "Les liens vers des dossiers ne sont pas copiés ; l'original a donc été conservé"
   ko: "폴더 링크는 복사되지 않으므로 원본을 남겨 두었습니다"
   th: "ไม่คัดลอกลิงก์ที่ชี้ไปยังโฟลเดอร์ จึงเก็บต้นฉบับไว้"
+  vi: Liên kết đến thư mục không được sao chép, nên mục gốc được giữ lại
+  it: I collegamenti alle cartelle non vengono copiati, quindi l’originale è stato mantenuto
+  pl: Łącza do folderów nie są kopiowane, więc zachowano oryginał
+  uk: Посилання на папки не копіюються, тому оригінал залишено
 error.share_list:
   en: "A server's shares can't be changed here"
   zh-TW: 無法在這裡變更伺服器的共用資料夾
@@ -1267,6 +1812,10 @@ error.share_list:
   fr: "Les partages d'un serveur ne peuvent pas être modifiés ici"
   ko: "서버의 공유는 여기에서 변경할 수 없습니다"
   th: "ไม่สามารถเปลี่ยนการแชร์ของเซิร์ฟเวอร์ได้ที่นี่"
+  vi: Không thể thay đổi các thư mục chia sẻ của máy chủ tại đây
+  it: Le condivisioni di un server non possono essere modificate qui
+  pl: Udziałów serwera nie można tutaj zmieniać
+  uk: Тут не можна змінювати спільні папки сервера
 error.open_blocked:
   en: "%{error} (antivirus or company policy may be blocking it)"
   zh-TW: "%{error}（可能被防毒軟體或公司政策擋住）"
@@ -1279,6 +1828,10 @@ error.open_blocked:
   fr: "%{error} (un antivirus ou une stratégie d'entreprise le bloque peut-être)"
   ko: "%{error}(바이러스 백신 또는 회사 정책 때문에 차단되었을 수 있습니다)"
   th: "%{error} (โปรแกรมป้องกันไวรัสหรือนโยบายขององค์กรอาจกำลังบล็อกอยู่)"
+  vi: "%{error} (có thể phần mềm diệt virus hoặc chính sách của công ty đang chặn)"
+  it: "%{error} (potrebbe essere bloccato da un antivirus o da criteri aziendali)"
+  pl: "%{error} (może to blokować program antywirusowy lub zasady firmy)"
+  uk: "%{error} (можливо, блокує антивірус або політика компанії)"
 # A file whose type Windows opens with Arke itself (#913): opening it would only start Arke again.
 error.opens_with_arke:
   en: "Windows opens this type of file with Arke. Choose another app under Open with"
@@ -1292,6 +1845,10 @@ error.opens_with_arke:
   fr: "Windows ouvre ce type de fichier avec Arke. Choisissez une autre application dans Ouvrir avec"
   ko: "Windows가 이 형식의 파일을 Arke로 열도록 설정되어 있습니다. [연결 프로그램]에서 다른 앱을 선택하세요"
   th: "Windows เปิดไฟล์ประเภทนี้ด้วย Arke เลือกแอปอื่นได้ใน เปิดด้วย"
+  vi: Windows mở loại tệp này bằng Arke. Hãy chọn ứng dụng khác trong Mở bằng
+  it: Windows apre questo tipo di file con Arke. Scegli un’altra app in Apri con
+  pl: System Windows otwiera ten typ plików za pomocą Arke. Wybierz inną aplikację w obszarze Otwórz za pomocą
+  uk: Windows відкриває цей тип файлів в Arke. Виберіть інший застосунок у пункті «Відкрити за допомогою»
 error.no_app:
   en: "No app is set to open this type of file"
   zh-TW: "沒有設定開啟這類檔案的應用程式"
@@ -1304,6 +1861,10 @@ error.no_app:
   fr: "Aucune application n'est définie pour ouvrir ce type de fichier"
   ko: "이 형식의 파일을 열 앱이 설정되어 있지 않습니다"
   th: "ไม่มีแอปที่ตั้งค่าให้เปิดไฟล์ชนิดนี้"
+  vi: Chưa có ứng dụng nào được đặt để mở loại tệp này
+  it: Nessuna app è impostata per aprire questo tipo di file
+  pl: Żadna aplikacja nie jest ustawiona do otwierania tego typu plików
+  uk: Для відкриття цього типу файлів не вибрано застосунок
 error.no_terminal:
   en: "No terminal app was found"
   zh-TW: "找不到終端機應用程式"
@@ -1316,6 +1877,10 @@ error.no_terminal:
   fr: "Aucune application de terminal n'a été trouvée"
   ko: "터미널 앱을 찾을 수 없습니다"
   th: "ไม่พบแอปเทอร์มินัล"
+  vi: Không tìm thấy ứng dụng terminal nào
+  it: Nessuna app terminale trovata
+  pl: Nie znaleziono aplikacji terminala
+  uk: Не знайдено застосунок-термінал
 error.reveal_failed:
   en: "Couldn't open File Explorer: %{error}"
   zh-TW: 無法開啟檔案總管：%{error}
@@ -1328,6 +1893,10 @@ error.reveal_failed:
   fr: "Impossible d'ouvrir l'Explorateur de fichiers : %{error}"
   ko: "파일 탐색기를 열 수 없습니다: %{error}"
   th: "เปิดตัวสำรวจไฟล์ไม่สำเร็จ: %{error}"
+  vi: "Không thể mở File Explorer: %{error}"
+  it: "Impossibile aprire Esplora file: %{error}"
+  pl: "Nie można otworzyć Eksploratora plików: %{error}"
+  uk: "Не вдалося відкрити Провідник: %{error}"
 error.system_menu_failed:
   en: "Couldn't show the system menu: %{error}"
   zh-TW: 無法顯示系統選單：%{error}
@@ -1340,6 +1909,10 @@ error.system_menu_failed:
   fr: "Impossible d'afficher le menu système : %{error}"
   ko: "시스템 메뉴를 표시할 수 없습니다: %{error}"
   th: "แสดงเมนูระบบไม่สำเร็จ: %{error}"
+  vi: "Không thể hiển thị menu hệ thống: %{error}"
+  it: "Impossibile mostrare il menu di sistema: %{error}"
+  pl: "Nie można pokazać menu systemowego: %{error}"
+  uk: "Не вдалося показати системне меню: %{error}"
 error.path:
   en: "%{path}: %{error}"
   zh-TW: "%{path}：%{error}"
@@ -1352,6 +1925,10 @@ error.path:
   fr: "%{path} : %{error}"
   ko: "%{path}: %{error}"
   th: "%{path}: %{error}"
+  vi: "%{path}: %{error}"
+  it: "%{path}: %{error}"
+  pl: "%{path}: %{error}"
+  uk: "%{path}: %{error}"
 extract.failed:
   en: "Couldn't extract %{name}: %{error}"
   zh-TW: "無法解壓縮 %{name}：%{error}"
@@ -1364,6 +1941,10 @@ extract.failed:
   fr: "Impossible d'extraire %{name} : %{error}"
   ko: "%{name}의 압축을 풀 수 없습니다: %{error}"
   th: "แตกไฟล์ %{name} ไม่สำเร็จ: %{error}"
+  vi: "Không thể giải nén %{name}: %{error}"
+  it: "Impossibile estrarre %{name}: %{error}"
+  pl: "Nie można wypakować: %{name}: %{error}"
+  uk: "Не вдалося видобути %{name}: %{error}"
 extract.windows10_format:
   en: "Windows 10 doesn't support %{format} files"
   zh-TW: "Windows 10 不支援 %{format} 格式"
@@ -1376,6 +1957,10 @@ extract.windows10_format:
   fr: "Windows 10 ne prend pas en charge les fichiers %{format}"
   ko: "Windows 10은 %{format} 파일을 지원하지 않습니다"
   th: "Windows 10 ไม่รองรับไฟล์ %{format}"
+  vi: Windows 10 không hỗ trợ tệp %{format}
+  it: Windows 10 non supporta i file %{format}
+  pl: System Windows 10 nie obsługuje plików w formacie %{format}
+  uk: Windows 10 не підтримує файли формату %{format}
 extract.cancelled_one:
   en: "Extraction cancelled (1 file extracted)"
   zh-TW: "已取消解壓縮（已解出 %{count} 個檔案）"
@@ -1388,6 +1973,10 @@ extract.cancelled_one:
   fr: "Extraction annulée (1 fichier extrait)"
   ko: "압축 풀기가 취소되었습니다(파일 1개 압축 해제됨)"
   th: "ยกเลิกการแตกไฟล์แล้ว (แตกไฟล์แล้ว 1 ไฟล์)"
+  vi: Đã hủy giải nén (đã giải nén %{count} tệp)
+  it: Estrazione annullata (1 file estratto)
+  pl: Anulowano wypakowywanie (wypakowano 1 plik)
+  uk: Видобування скасовано (видобуто 1 файл)
 extract.cancelled_other:
   en: "Extraction cancelled (%{count} files extracted)"
   zh-TW: "已取消解壓縮（已解出 %{count} 個檔案）"
@@ -1400,6 +1989,10 @@ extract.cancelled_other:
   fr: "Extraction annulée (%{count} fichiers extraits)"
   ko: "압축 풀기가 취소되었습니다(파일 %{count}개 압축 해제됨)"
   th: "ยกเลิกการแตกไฟล์แล้ว (แตกไฟล์แล้ว %{count} ไฟล์)"
+  vi: Đã hủy giải nén (đã giải nén %{count} tệp)
+  it: Estrazione annullata (%{count} file estratti)
+  pl: "Anulowano wypakowywanie (wypakowane pliki: %{count})"
+  uk: "Видобування скасовано (видобуто файлів: %{count})"
 extract.done_one:
   en: "Extracted 1 file"
   zh-TW: "已解壓縮 %{count} 個檔案"
@@ -1412,6 +2005,10 @@ extract.done_one:
   fr: "1 fichier extrait"
   ko: "파일 1개의 압축을 풀었습니다"
   th: "แตกไฟล์แล้ว 1 ไฟล์"
+  vi: Đã giải nén %{count} tệp
+  it: Estratto 1 file
+  pl: Wypakowano 1 plik
+  uk: Видобуто 1 файл
 extract.done_other:
   en: "Extracted %{count} files"
   zh-TW: "已解壓縮 %{count} 個檔案"
@@ -1424,6 +2021,10 @@ extract.done_other:
   fr: "%{count} fichiers extraits"
   ko: "파일 %{count}개의 압축을 풀었습니다"
   th: "แตกไฟล์แล้ว %{count} ไฟล์"
+  vi: Đã giải nén %{count} tệp
+  it: Estratti %{count} file
+  pl: "Wypakowane pliki: %{count}"
+  uk: "Видобуто файлів: %{count}"
 extract.skipped_existing_one:
   en: ", skipped 1 existing file"
   zh-TW: "，略過 %{count} 個已存在的檔案"
@@ -1436,6 +2037,10 @@ extract.skipped_existing_one:
   fr: ", 1 fichier existant ignoré"
   ko: ", 이미 있는 파일 1개를 건너뛰었습니다"
   th: ", ข้าม 1 ไฟล์ที่มีอยู่แล้ว"
+  vi: ", đã bỏ qua %{count} tệp đã tồn tại"
+  it: ", saltato 1 file già esistente"
+  pl: ", pominięto 1 istniejący plik"
+  uk: ", пропущено 1 наявний файл"
 extract.skipped_existing_other:
   en: ", skipped %{count} existing files"
   zh-TW: "，略過 %{count} 個已存在的檔案"
@@ -1448,6 +2053,10 @@ extract.skipped_existing_other:
   fr: ", %{count} fichiers existants ignorés"
   ko: ", 이미 있는 파일 %{count}개를 건너뛰었습니다"
   th: ", ข้าม %{count} ไฟล์ที่มีอยู่แล้ว"
+  vi: ", đã bỏ qua %{count} tệp đã tồn tại"
+  it: ", saltati %{count} file già esistenti"
+  pl: ", pominięte istniejące pliki: %{count}"
+  uk: ", пропущено наявних файлів: %{count}"
 extract.skipped_unsafe_one:
   en: ", skipped 1 unsafe or unsupported item"
   zh-TW: "，略過 %{count} 個不安全或不支援的項目"
@@ -1460,6 +2069,10 @@ extract.skipped_unsafe_one:
   fr: ", 1 élément dangereux ou non pris en charge ignoré"
   ko: ", 안전하지 않거나 지원되지 않는 항목 1개를 건너뛰었습니다"
   th: ", ข้าม 1 รายการที่ไม่ปลอดภัยหรือไม่รองรับ"
+  vi: ", đã bỏ qua %{count} mục không an toàn hoặc không được hỗ trợ"
+  it: ", saltato 1 elemento non sicuro o non supportato"
+  pl: ", pominięto 1 niebezpieczny lub nieobsługiwany element"
+  uk: ", пропущено 1 небезпечний або непідтримуваний елемент"
 extract.skipped_unsafe_other:
   en: ", skipped %{count} unsafe or unsupported items"
   zh-TW: "，略過 %{count} 個不安全或不支援的項目"
@@ -1472,6 +2085,10 @@ extract.skipped_unsafe_other:
   fr: ", %{count} éléments dangereux ou non pris en charge ignorés"
   ko: ", 안전하지 않거나 지원되지 않는 항목 %{count}개를 건너뛰었습니다"
   th: ", ข้าม %{count} รายการที่ไม่ปลอดภัยหรือไม่รองรับ"
+  vi: ", đã bỏ qua %{count} mục không an toàn hoặc không được hỗ trợ"
+  it: ", saltati %{count} elementi non sicuri o non supportati"
+  pl: ", pominięte niebezpieczne lub nieobsługiwane elementy: %{count}"
+  uk: ", пропущено небезпечних або непідтримуваних елементів: %{count}"
 # ─── Clipboard and file operations
 clip.failed:
   en: "Couldn't put the files on the clipboard: %{error}"
@@ -1485,6 +2102,10 @@ clip.failed:
   fr: "Impossible de placer les fichiers dans le Presse-papiers : %{error}"
   ko: "파일을 클립보드에 넣을 수 없습니다: %{error}"
   th: "ใส่ไฟล์ลงในคลิปบอร์ดไม่สำเร็จ: %{error}"
+  vi: "Không thể đặt các tệp vào bảng nhớ tạm: %{error}"
+  it: "Impossibile mettere i file negli Appunti: %{error}"
+  pl: "Nie można umieścić plików w schowku: %{error}"
+  uk: "Не вдалося помістити файли в буфер обміну: %{error}"
 clip.empty:
   en: There are no files on the clipboard
   zh-TW: 剪貼簿裡沒有檔案
@@ -1497,6 +2118,10 @@ clip.empty:
   fr: "Il n'y a aucun fichier dans le Presse-papiers"
   ko: "클립보드에 파일이 없습니다"
   th: "ไม่มีไฟล์ในคลิปบอร์ด"
+  vi: Không có tệp nào trong bảng nhớ tạm
+  it: Non ci sono file negli Appunti
+  pl: W schowku nie ma plików
+  uk: У буфері обміну немає файлів
 clip.remote_too_large:
   en: More than 512 MB can't be downloaded for the clipboard. Drag the items into a folder in Arke instead
   zh-TW: 超過 512 MB 無法下載到剪貼簿，請改成把項目拖曳到 Arke 裡的資料夾
@@ -1509,6 +2134,10 @@ clip.remote_too_large:
   fr: "Plus de 512 Mo ne peuvent pas être téléchargés pour le Presse-papiers. Faites plutôt glisser les éléments dans un dossier dans Arke"
   ko: "512 MB를 넘는 항목은 클립보드용으로 다운로드할 수 없습니다. 대신 항목을 Arke의 폴더로 끌어 놓으세요"
   th: "ดาวน์โหลดข้อมูลเกิน 512 MB ลงคลิปบอร์ดไม่ได้ ให้ลากรายการไปยังโฟลเดอร์ใน Arke แทน"
+  vi: Không thể tải xuống hơn 512 MB cho bảng nhớ tạm. Hãy kéo các mục vào một thư mục trong Arke
+  it: Non è possibile scaricare più di 512 MB negli Appunti. Trascina invece gli elementi in una cartella di Arke
+  pl: Do schowka nie można pobrać więcej niż 512 MB. Zamiast tego przeciągnij elementy do folderu w Arke
+  uk: Понад 512 МБ не можна завантажити в буфер обміну. Натомість перетягніть елементи до папки в Arke
 clip.busy:
   en: The clipboard is being used by another program
   zh-TW: 剪貼簿正被其他程式使用
@@ -1521,6 +2150,10 @@ clip.busy:
   fr: "Le Presse-papiers est utilisé par un autre programme"
   ko: "다른 프로그램에서 클립보드를 사용 중입니다"
   th: "คลิปบอร์ดกำลังถูกใช้งานโดยโปรแกรมอื่น"
+  vi: Bảng nhớ tạm đang được chương trình khác sử dụng
+  it: Gli Appunti sono in uso da un altro programma
+  pl: Schowek jest używany przez inny program
+  uk: Буфер обміну використовується іншою програмою
 clip.lock_failed:
   en: "The clipboard isn't available right now; try again"
   zh-TW: "剪貼簿暫時無法使用，請再試一次"
@@ -1533,6 +2166,10 @@ clip.lock_failed:
   fr: "Le Presse-papiers n'est pas disponible pour le moment ; réessayez"
   ko: "클립보드를 지금은 사용할 수 없습니다. 다시 시도하세요"
   th: "ขณะนี้ใช้คลิปบอร์ดไม่ได้ ลองอีกครั้ง"
+  vi: Bảng nhớ tạm hiện chưa dùng được; hãy thử lại
+  it: "Gli Appunti non sono disponibili al momento: riprova"
+  pl: Schowek jest teraz niedostępny; spróbuj ponownie
+  uk: Буфер обміну зараз недоступний; спробуйте ще раз
 ops.same_folder:
   en: Both panes show the same folder
   zh-TW: "兩個窗格是同一個資料夾"
@@ -1545,6 +2182,10 @@ ops.same_folder:
   fr: "Les deux volets affichent le même dossier"
   ko: "두 창이 같은 폴더를 표시하고 있습니다"
   th: "ทั้งสองบานหน้าต่างแสดงโฟลเดอร์เดียวกัน"
+  vi: Cả hai ngăn đang hiển thị cùng một thư mục
+  it: Entrambi i riquadri mostrano la stessa cartella
+  pl: Oba okienka pokazują ten sam folder
+  uk: Обидві панелі показують одну й ту саму папку
 ops.new_folder_name:
   en: New folder
   zh-TW: 新增資料夾
@@ -1557,6 +2198,10 @@ ops.new_folder_name:
   fr: "Nouveau dossier"
   ko: "새 폴더"
   th: "โฟลเดอร์ใหม่"
+  vi: Thư mục mới
+  it: Nuova cartella
+  pl: Nowy folder
+  uk: Нова папка
 ops.new_text_file_name:
   en: New Text Document
   zh-TW: 新增文字文件
@@ -1569,6 +2214,10 @@ ops.new_text_file_name:
   fr: "Nouveau document texte"
   ko: "새 텍스트 문서"
   th: "เอกสารข้อความใหม่"
+  vi: Tài liệu văn bản mới
+  it: Nuovo documento di testo
+  pl: Nowy dokument tekstowy
+  uk: Новий текстовий документ
 ops.pasted_name:
   en: Pasted
   zh-TW: 貼上
@@ -1581,6 +2230,10 @@ ops.pasted_name:
   fr: "Collé"
   ko: "붙여넣기"
   th: "ที่วาง"
+  vi: Đã dán
+  it: Incollato
+  pl: Wklejone
+  uk: Вставлено
 ops.new_shortcut_name:
   en: New Shortcut
   zh-TW: 新增捷徑
@@ -1593,6 +2246,10 @@ ops.new_shortcut_name:
   fr: "Nouveau raccourci"
   ko: "새 바로 가기"
   th: "ทางลัดใหม่"
+  vi: Lối tắt mới
+  it: Nuovo collegamento
+  pl: Nowy skrót
+  uk: Новий ярлик
 ops.new_file_of_type:
   en: New %{kind}
   zh-TW: 新增 %{kind}
@@ -1605,6 +2262,10 @@ ops.new_file_of_type:
   fr: "Nouveau %{kind}"
   ko: "새 %{kind}"
   th: "%{kind} ใหม่"
+  vi: "%{kind} mới"
+  it: Nuovo %{kind}
+  pl: "Nowy: %{kind}"
+  uk: Новий елемент (%{kind})
 ops.failed:
   en: "%{op} failed: %{error}"
   zh-TW: "%{op}失敗：%{error}"
@@ -1617,6 +2278,10 @@ ops.failed:
   fr: "%{op} : échec (%{error})"
   ko: "%{op} 실패: %{error}"
   th: "%{op} ไม่สำเร็จ: %{error}"
+  vi: "%{op} không thành công: %{error}"
+  it: "Operazione non riuscita (%{op}): %{error}"
+  pl: "Operacja „%{op}” nie powiodła się: %{error}"
+  uk: "Помилка операції «%{op}»: %{error}"
 ops.cancelled:
   en: "%{op} cancelled"
   zh-TW: 已取消%{op}
@@ -1629,6 +2294,10 @@ ops.cancelled:
   fr: "%{op} : annulé"
   ko: "%{op} 취소됨"
   th: "ยกเลิก%{op}แล้ว"
+  vi: Đã hủy %{op}
+  it: "Operazione annullata: %{op}"
+  pl: Operacja „%{op}” została anulowana
+  uk: Операцію «%{op}» скасовано
 undo.nothing:
   en: "Nothing to undo"
   zh-TW: "沒有可以復原的操作"
@@ -1641,6 +2310,10 @@ undo.nothing:
   fr: "Rien à annuler"
   ko: "실행 취소할 작업이 없습니다"
   th: "ไม่มีสิ่งที่ต้องเลิกทำ"
+  vi: Không có gì để hoàn tác
+  it: Niente da annullare
+  pl: Nie ma czego cofnąć
+  uk: Немає що скасовувати
 undo.missing:
   en: "Can't undo: %{name} is no longer there"
   zh-TW: "找不到「%{name}」了，無法復原"
@@ -1653,6 +2326,10 @@ undo.missing:
   fr: "Impossible d'annuler : %{name} n'est plus là"
   ko: "실행 취소할 수 없습니다. %{name}이(가) 더 이상 없습니다"
   th: "เลิกทำไม่ได้: ไม่พบ %{name} อีกแล้ว"
+  vi: "Không thể hoàn tác: %{name} không còn ở đó"
+  it: "Impossibile annullare: %{name} non c’è più"
+  pl: "Nie można cofnąć: „%{name}” już tam nie ma"
+  uk: "Не вдалося скасувати: %{name} більше немає"
 undo.unsupported:
   en: "Undo isn't available here"
   zh-TW: "這裡不能復原"
@@ -1665,6 +2342,10 @@ undo.unsupported:
   fr: "L'annulation n'est pas disponible ici"
   ko: "여기에서는 실행 취소를 사용할 수 없습니다"
   th: "ไม่สามารถเลิกทำได้ที่นี่"
+  vi: Không thể hoàn tác tại đây
+  it: L’annullamento non è disponibile qui
+  pl: Cofanie nie jest tutaj dostępne
+  uk: Тут скасування недоступне
 # Ctrl+Z after something that can't be undone (an extraction among other files, an item restored
 # over another): nothing older is undone in its place.
 undo.blocked:
@@ -1679,6 +2360,10 @@ undo.blocked:
   fr: "La dernière opération ne peut pas être annulée, rien n'a donc été annulé"
   ko: "마지막 작업은 실행 취소할 수 없어 아무것도 실행 취소하지 않았습니다"
   th: "เลิกทำการดำเนินการล่าสุดไม่ได้ จึงไม่ได้เลิกทำสิ่งใด"
+  vi: Không thể hoàn tác thao tác cuối cùng, nên không có gì được hoàn tác
+  it: L’ultima operazione non può essere annullata, quindi non è stato annullato nulla
+  pl: Ostatniej operacji nie można cofnąć, więc niczego nie cofnięto
+  uk: Останню операцію не можна скасувати, тому нічого не скасовано
 undo.extract_changed:
   en: "%{name} has changed since it was extracted, so it was left alone"
   zh-TW: "「%{name}」在解壓縮之後有變動，所以保持原樣"
@@ -1691,6 +2376,10 @@ undo.extract_changed:
   fr: "%{name} a changé depuis son extraction et a donc été laissé tel quel"
   ko: "%{name}이(가) 압축을 푼 뒤 변경되어 그대로 두었습니다"
   th: "%{name} มีการเปลี่ยนแปลงหลังจากแตกไฟล์ จึงปล่อยไว้ตามเดิม"
+  vi: "%{name} đã thay đổi kể từ khi được giải nén, nên được để nguyên"
+  it: "%{name} è cambiato dopo l’estrazione, quindi è stato lasciato com’è"
+  pl: Element „%{name}” zmienił się po wypakowaniu, więc pozostawiono go bez zmian
+  uk: "%{name} змінився після видобування, тому його не чіпали"
 op.undo:
   en: Undo
   zh-TW: 復原
@@ -1703,6 +2392,10 @@ op.undo:
   fr: "Annuler"
   ko: "실행 취소"
   th: "เลิกทำ"
+  vi: Hoàn tác
+  it: Annulla
+  pl: Cofnij
+  uk: Скасувати
 toast.compressing:
   en: "Compressing %{name}"
   zh-TW: "正在壓縮 %{name}"
@@ -1715,6 +2408,10 @@ toast.compressing:
   fr: "Compression de %{name}"
   ko: "%{name} 압축하는 중"
   th: "กำลังบีบอัด %{name}"
+  vi: Đang nén %{name}
+  it: Compressione di %{name}
+  pl: "Kompresowanie: %{name}"
+  uk: Стиснення %{name}
 compress.done_one:
   en: "Compressed 1 file into “%{name}”"
   zh-TW: "已把 %{count} 個檔案壓縮成「%{name}」"
@@ -1727,6 +2424,10 @@ compress.done_one:
   fr: "1 fichier compressé dans « %{name} »"
   ko: "파일 1개를 “%{name}”(으)로 압축했습니다"
   th: "บีบอัด 1 ไฟล์เป็น “%{name}” แล้ว"
+  vi: Đã nén %{count} tệp thành “%{name}”
+  it: 1 file compresso in “%{name}”
+  pl: Skompresowano 1 plik do „%{name}”
+  uk: Стиснуто 1 файл до «%{name}»
 compress.done_other:
   en: "Compressed %{count} files into “%{name}”"
   zh-TW: "已把 %{count} 個檔案壓縮成「%{name}」"
@@ -1739,6 +2440,10 @@ compress.done_other:
   fr: "%{count} fichiers compressés dans « %{name} »"
   ko: "파일 %{count}개를 “%{name}”(으)로 압축했습니다"
   th: "บีบอัด %{count} ไฟล์เป็น “%{name}” แล้ว"
+  vi: Đã nén %{count} tệp thành “%{name}”
+  it: "%{count} file compressi in “%{name}”"
+  pl: "Skompresowane pliki: %{count} — do „%{name}”"
+  uk: "До «%{name}» стиснуто файлів: %{count}"
 compress.cancelled:
   en: "Compression cancelled; the partial file was removed"
   zh-TW: "已取消壓縮，未完成的檔案已刪除"
@@ -1751,6 +2456,10 @@ compress.cancelled:
   fr: "Compression annulée ; le fichier partiel a été supprimé"
   ko: "압축이 취소되었습니다. 만들던 파일은 삭제되었습니다"
   th: "ยกเลิกการบีบอัดแล้ว ลบไฟล์ที่ทำค้างไว้แล้ว"
+  vi: Đã hủy nén; tệp chưa hoàn tất đã được xóa
+  it: "Compressione annullata: il file parziale è stato rimosso"
+  pl: Anulowano kompresję; niedokończony plik został usunięty
+  uk: Стиснення скасовано; незавершений файл видалено
 compress.skipped:
   en: " (skipped %{count}: links or unreadable)"
   zh-TW: "（略過 %{count} 項：連結或讀不到）"
@@ -1763,6 +2472,10 @@ compress.skipped:
   fr: " (%{count} ignoré(s) : liens ou illisibles)"
   ko: " (%{count}개 건너뜀: 링크이거나 읽을 수 없음)"
   th: " (ข้าม %{count}: เป็นลิงก์หรืออ่านไม่ได้)"
+  vi: " (đã bỏ qua %{count}: liên kết hoặc không đọc được)"
+  it: " (saltati %{count}: collegamenti o non leggibili)"
+  pl: " (pominięto: %{count} — łącza lub nieczytelne)"
+  uk: " (пропущено: %{count} — посилання або нечитабельні)"
 compress.failed:
   en: "Couldn't compress %{name}: %{error}"
   zh-TW: "無法壓縮 %{name}：%{error}"
@@ -1775,6 +2488,10 @@ compress.failed:
   fr: "Impossible de compresser %{name} : %{error}"
   ko: "%{name}을(를) 압축할 수 없습니다: %{error}"
   th: "บีบอัด %{name} ไม่สำเร็จ: %{error}"
+  vi: "Không thể nén %{name}: %{error}"
+  it: "Impossibile comprimere %{name}: %{error}"
+  pl: "Nie można skompresować: %{name}: %{error}"
+  uk: "Не вдалося стиснути %{name}: %{error}"
 op.extract:
   en: "Extract"
   zh-TW: "解壓縮"
@@ -1787,6 +2504,10 @@ op.extract:
   fr: "Extraire"
   ko: "압축 풀기"
   th: "แตกไฟล์"
+  vi: Giải nén
+  it: Estrai
+  pl: Wypakuj
+  uk: Видобути
 op.compress:
   en: "Compress"
   zh-TW: "壓縮"
@@ -1799,6 +2520,10 @@ op.compress:
   fr: "Compresser"
   ko: "압축"
   th: "บีบอัด"
+  vi: Nén
+  it: Comprimi
+  pl: Skompresuj
+  uk: Стиснути
 op.copy:
   en: Copy
   zh-TW: 複製
@@ -1811,6 +2536,10 @@ op.copy:
   fr: "Copier"
   ko: "복사"
   th: "คัดลอก"
+  vi: Sao chép
+  it: Copia
+  pl: Kopiuj
+  uk: Копіювати
 op.move:
   en: Move
   zh-TW: 移動
@@ -1823,6 +2552,10 @@ op.move:
   fr: "Déplacer"
   ko: "이동"
   th: "ย้าย"
+  vi: Di chuyển
+  it: Sposta
+  pl: Przenieś
+  uk: Перемістити
 op.recycle:
   en: "Move to Recycle Bin"
   zh-TW: "移到資源回收筒"
@@ -1835,6 +2568,10 @@ op.recycle:
   fr: "Déplacer vers la Corbeille"
   ko: "휴지통으로 이동"
   th: "ย้ายไปยังถังรีไซเคิล"
+  vi: Di chuyển vào Thùng rác
+  it: Sposta nel Cestino
+  pl: Przenieś do Kosza
+  uk: Перемістити до кошика
 op.delete_permanently:
   en: Permanent delete
   zh-TW: 永久刪除
@@ -1847,6 +2584,10 @@ op.delete_permanently:
   fr: "Suppression définitive"
   ko: "영구 삭제"
   th: "ลบถาวร"
+  vi: Xóa vĩnh viễn
+  it: Eliminazione permanente
+  pl: Usuń na stałe
+  uk: Безповоротне видалення
 op.rename:
   en: Rename
   zh-TW: 重新命名
@@ -1859,6 +2600,10 @@ op.rename:
   fr: "Renommer"
   ko: "이름 바꾸기"
   th: "เปลี่ยนชื่อ"
+  vi: Đổi tên
+  it: Rinomina
+  pl: Zmień nazwę
+  uk: Перейменувати
 op.new_folder:
   en: New folder
   zh-TW: 新增資料夾
@@ -1871,6 +2616,10 @@ op.new_folder:
   fr: "Nouveau dossier"
   ko: "새 폴더"
   th: "โฟลเดอร์ใหม่"
+  vi: Thư mục mới
+  it: Nuova cartella
+  pl: Nowy folder
+  uk: Нова папка
 op.new_file:
   en: New file
   zh-TW: 新增檔案
@@ -1883,6 +2632,10 @@ op.new_file:
   fr: "Nouveau fichier"
   ko: "새 파일"
   th: "ไฟล์ใหม่"
+  vi: Tệp mới
+  it: Nuovo file
+  pl: Nowy plik
+  uk: Новий файл
 op.paste:
   en: Paste
   zh-TW: 貼上
@@ -1895,6 +2648,10 @@ op.paste:
   fr: "Coller"
   ko: "붙여넣기"
   th: "วาง"
+  vi: Dán
+  it: Incolla
+  pl: Wklej
+  uk: Вставити
 eject.done:
   en: "%{name} can be safely removed"
   zh-TW: 可以安全地移除 %{name} 了
@@ -1907,6 +2664,10 @@ eject.done:
   fr: "%{name} peut être retiré en toute sécurité"
   ko: "%{name}을(를) 안전하게 제거할 수 있습니다"
   th: "ถอด %{name} ได้อย่างปลอดภัยแล้ว"
+  vi: Có thể gỡ %{name} một cách an toàn
+  it: "%{name} può essere rimosso in sicurezza"
+  pl: Urządzenie %{name} można bezpiecznie usunąć
+  uk: Пристрій %{name} можна безпечно вилучити
 eject.failed:
   en: "Couldn't eject %{name}: %{error}"
   zh-TW: 無法退出 %{name}：%{error}
@@ -1919,6 +2680,10 @@ eject.failed:
   fr: "Impossible d'éjecter %{name} : %{error}"
   ko: "%{name}을(를) 꺼낼 수 없습니다: %{error}"
   th: "ถอด %{name} ไม่สำเร็จ: %{error}"
+  vi: "Không thể gỡ %{name}: %{error}"
+  it: "Impossibile espellere %{name}: %{error}"
+  pl: "Nie można wysunąć: %{name}: %{error}"
+  uk: "Не вдалося вилучити %{name}: %{error}"
 eject.busy:
   en: it's in use; close the programs using it and try again
   zh-TW: "裝置正在使用中，請關閉使用它的程式後再試一次"
@@ -1931,6 +2696,10 @@ eject.busy:
   fr: "il est utilisé ; fermez les programmes qui l'utilisent et réessayez"
   ko: "사용 중입니다. 사용 중인 프로그램을 닫고 다시 시도하세요"
   th: "กำลังถูกใช้งานอยู่ ปิดโปรแกรมที่ใช้อยู่แล้วลองอีกครั้ง"
+  vi: đang được sử dụng; hãy đóng các chương trình đang dùng nó rồi thử lại
+  it: "è in uso: chiudi i programmi che lo usano e riprova"
+  pl: jest w użyciu; zamknij programy, które z niego korzystają, i spróbuj ponownie
+  uk: він використовується; закрийте програми, що його використовують, і повторіть спробу
 eject.busy_by:
   en: "%{name} is using it"
   zh-TW: 「%{name}」正在使用它
@@ -1943,6 +2712,10 @@ eject.busy_by:
   fr: "%{name} l'utilise"
   ko: "%{name}에서 사용 중입니다"
   th: "%{name} กำลังใช้งานอยู่"
+  vi: "%{name} đang sử dụng nó"
+  it: "%{name} lo sta usando"
+  pl: "Używa go: %{name}"
+  uk: його використовує %{name}
 eject.with_windows:
   en: "Eject with Windows…"
   zh-TW: 改用 Windows 退出…
@@ -1955,6 +2728,10 @@ eject.with_windows:
   fr: "Éjecter avec Windows…"
   ko: "Windows로 꺼내기…"
   th: "นำออกด้วย Windows…"
+  vi: Gỡ bằng Windows…
+  it: Espelli con Windows…
+  pl: Wysuń za pomocą systemu Windows…
+  uk: Вилучити засобами Windows…
 eject.not_found:
   en: couldn't find the device for this drive
   zh-TW: "找不到這個磁碟機對應的裝置"
@@ -1967,6 +2744,10 @@ eject.not_found:
   fr: "impossible de trouver le périphérique de ce lecteur"
   ko: "이 드라이브의 장치를 찾을 수 없습니다"
   th: "ไม่พบอุปกรณ์ของไดรฟ์นี้"
+  vi: không tìm thấy thiết bị của ổ đĩa này
+  it: impossibile trovare il dispositivo di questa unità
+  pl: nie znaleziono urządzenia dla tego dysku
+  uk: не вдалося знайти пристрій для цього диска
 eject.not_drive:
   en: only drives can be ejected
   zh-TW: 只能退出磁碟
@@ -1979,6 +2760,10 @@ eject.not_drive:
   fr: "seuls les lecteurs peuvent être éjectés"
   ko: "드라이브만 꺼낼 수 있습니다"
   th: "นำออกได้เฉพาะไดรฟ์เท่านั้น"
+  vi: chỉ có thể gỡ ổ đĩa
+  it: si possono espellere solo le unità
+  pl: wysunąć można tylko dyski
+  uk: вилучити можна лише диски
 toast.retry:
   en: Retry
   zh-TW: 重試
@@ -1991,6 +2776,10 @@ toast.retry:
   fr: "Réessayer"
   ko: "다시 시도"
   th: "ลองอีกครั้ง"
+  vi: Thử lại
+  it: Riprova
+  pl: Spróbuj ponownie
+  uk: Повторити
 toast.failures_show:
   en: "Show all %{count}"
   zh-TW: "顯示全部 %{count} 項"
@@ -2003,6 +2792,10 @@ toast.failures_show:
   fr: "Tout afficher (%{count})"
   ko: "%{count}개 모두 표시"
   th: "แสดงทั้งหมด %{count} รายการ"
+  vi: Hiển thị tất cả %{count}
+  it: Mostra tutti (%{count})
+  pl: "Pokaż wszystkie: %{count}"
+  uk: "Показати все: %{count}"
 toast.failures_hide:
   en: Hide list
   zh-TW: 收合清單
@@ -2015,6 +2808,10 @@ toast.failures_hide:
   fr: "Masquer la liste"
   ko: "목록 숨기기"
   th: "ซ่อนรายการ"
+  vi: Ẩn danh sách
+  it: Nascondi elenco
+  pl: Zwiń listę
+  uk: Згорнути список
 toast.open_default:
   en: Open with default app
   zh-TW: 用預設應用程式開啟
@@ -2027,6 +2824,10 @@ toast.open_default:
   fr: "Ouvrir avec l'application par défaut"
   ko: "기본 앱으로 열기"
   th: "เปิดด้วยแอปเริ่มต้น"
+  vi: Mở bằng ứng dụng mặc định
+  it: Apri con l’app predefinita
+  pl: Otwórz w aplikacji domyślnej
+  uk: Відкрити в програмі за замовчуванням
 toast.login:
   en: Sign in…
   zh-TW: 登入…
@@ -2039,6 +2840,10 @@ toast.login:
   fr: "Se connecter…"
   ko: "로그인…"
   th: "ลงชื่อเข้าใช้…"
+  vi: Đăng nhập…
+  it: Accedi…
+  pl: Zaloguj się…
+  uk: Увійти…
 toast.unlock:
   en: Unlock…
   zh-TW: 解除鎖定…
@@ -2051,6 +2856,10 @@ toast.unlock:
   fr: "Déverrouiller…"
   ko: "잠금 해제…"
   th: "ปลดล็อก…"
+  vi: Mở khóa…
+  it: Sblocca…
+  pl: Odblokuj…
+  uk: Розблокувати…
 error.drive_locked:
   en: "This drive is locked by BitLocker. Unlock it to see what is on it."
   zh-TW: 這個磁碟機已被 BitLocker 鎖定。解除鎖定後才能看到裡面的內容。
@@ -2063,20 +2872,61 @@ error.drive_locked:
   fr: "Ce lecteur est verrouillé par BitLocker. Déverrouillez-le pour voir son contenu."
   ko: "이 드라이브는 BitLocker로 잠겨 있습니다. 잠금을 해제하면 내용을 볼 수 있습니다."
   th: "ไดรฟ์นี้ถูกล็อกด้วย BitLocker ปลดล็อกเพื่อดูสิ่งที่อยู่ในไดรฟ์"
+  vi: Ổ đĩa này bị BitLocker khóa. Hãy mở khóa để xem nội dung bên trong.
+  it: Questa unità è bloccata da BitLocker. Sbloccala per vederne il contenuto.
+  pl: Ten dysk jest zablokowany przez funkcję BitLocker. Odblokuj go, aby zobaczyć jego zawartość.
+  uk: Цей диск заблоковано BitLocker. Розблокуйте його, щоб побачити вміст.
+# A drive Windows can't read, with the reason on its page (#1516).
+error.drive_unformatted:
+  en: "Windows can't read this drive: it isn't formatted, or its file system is one Windows doesn't know. Formatting it makes it usable, and erases everything on it."
+  zh-TW: Windows 讀不到這個磁碟機：它還沒格式化，或檔案系統是 Windows 不認得的。格式化後就能使用，但會清除上面所有資料。
+  zh-CN: Windows 无法读取此驱动器：它尚未格式化，或文件系统是 Windows 不认识的。格式化后即可使用，但会清除其上的所有数据。
+  de: "Windows kann dieses Laufwerk nicht lesen: Es ist nicht formatiert, oder sein Dateisystem ist Windows unbekannt. Durch Formatieren wird es nutzbar, dabei wird alles darauf gelöscht."
+  es: "Windows no puede leer esta unidad: no está formateada o su sistema de archivos no es uno que Windows conozca. Al formatearla se puede usar, pero se borra todo su contenido."
+  pt-BR: "O Windows não consegue ler esta unidade: ela não está formatada ou seu sistema de arquivos é desconhecido para o Windows. Formatá-la a torna utilizável, mas apaga tudo o que há nela."
+  ja: "Windows はこのドライブを読み取れません。フォーマットされていないか、Windows が認識できないファイルシステムです。フォーマットすると使えるようになりますが、中身はすべて消去されます。"
+  ru: "Windows не может прочитать этот диск: он не отформатирован или его файловая система неизвестна Windows. После форматирования диск станет пригодным, но все данные на нём будут стёрты."
+  fr: "Windows ne peut pas lire ce lecteur : il n'est pas formaté, ou son système de fichiers est inconnu de Windows. Le formater le rend utilisable, mais efface tout ce qu'il contient."
+  ko: "Windows에서 이 드라이브를 읽을 수 없습니다. 포맷되지 않았거나 Windows가 모르는 파일 시스템입니다. 포맷하면 사용할 수 있지만 안에 있는 모든 내용이 지워집니다."
+  th: "Windows อ่านไดรฟ์นี้ไม่ได้ เพราะยังไม่ได้ฟอร์แมต หรือระบบไฟล์ที่ Windows ไม่รู้จัก การฟอร์แมตจะทำให้ใช้งานได้ แต่จะลบทุกอย่างในไดรฟ์"
+  vi: "Windows không thể đọc ổ đĩa này: nó chưa được định dạng, hoặc hệ thống tệp của nó là loại Windows không nhận ra. Định dạng sẽ giúp dùng được ổ đĩa và xóa mọi thứ trên đó."
+  it: "Windows non riesce a leggere questa unità: non è formattata oppure ha un file system che Windows non conosce. Formattandola diventa utilizzabile, ma tutto ciò che contiene viene cancellato."
+  pl: "System Windows nie może odczytać tego dysku: nie jest sformatowany lub ma system plików, którego Windows nie rozpoznaje. Formatowanie sprawi, że będzie można go używać, i usunie wszystko, co na nim jest."
+  uk: "Windows не може прочитати цей диск: його не відформатовано, або його файлова система невідома Windows. Форматування зробить його придатним до використання, але знищить усі дані на ньому."
+error.drive_unreadable:
+  en: "Windows can't read this drive. It may be damaged, or not connected well. (%{error})"
+  zh-TW: Windows 讀不到這個磁碟機。它可能已損壞，或沒有接好。(%{error})
+  zh-CN: Windows 无法读取此驱动器。它可能已损坏，或没有连接好。(%{error})
+  de: "Windows kann dieses Laufwerk nicht lesen. Es ist möglicherweise beschädigt oder nicht richtig angeschlossen. (%{error})"
+  es: "Windows no puede leer esta unidad. Puede estar dañada o mal conectada. (%{error})"
+  pt-BR: "O Windows não consegue ler esta unidade. Ela pode estar danificada ou mal conectada. (%{error})"
+  ja: "Windows はこのドライブを読み取れません。破損しているか、正しく接続されていない可能性があります。(%{error})"
+  ru: "Windows не может прочитать этот диск. Возможно, он повреждён или плохо подключён. (%{error})"
+  fr: "Windows ne peut pas lire ce lecteur. Il est peut-être endommagé ou mal connecté. (%{error})"
+  ko: "Windows에서 이 드라이브를 읽을 수 없습니다. 손상되었거나 제대로 연결되지 않았을 수 있습니다. (%{error})"
+  th: "Windows อ่านไดรฟ์นี้ไม่ได้ ไดรฟ์อาจเสียหายหรือเชื่อมต่อไม่แน่น (%{error})"
+  vi: Windows không thể đọc ổ đĩa này. Có thể nó bị hỏng hoặc kết nối chưa tốt. (%{error})
+  it: Windows non riesce a leggere questa unità. Potrebbe essere danneggiata o collegata male. (%{error})
+  pl: System Windows nie może odczytać tego dysku. Może być uszkodzony lub źle podłączony. (%{error})
+  uk: Windows не може прочитати цей диск. Він може бути пошкоджений або погано підключений. (%{error})
 # A folder Windows keeps for itself, whose permissions refuse the user (System Volume
 # Information, WindowsApps, the Windows folder...): no access is offered (#1085).
 error.folder_protected:
-  en: "Windows doesn't allow opening this folder. File Explorer can't open it either."
-  zh-TW: "Windows 不允許開啟這個資料夾，檔案總管也無法開啟。"
-  zh-CN: "Windows 不允许打开此文件夹，文件资源管理器也无法打开。"
-  de: "Windows lässt das Öffnen dieses Ordners nicht zu. Auch der Datei-Explorer kann ihn nicht öffnen."
-  es: "Windows no permite abrir esta carpeta. El Explorador de archivos tampoco puede abrirla."
-  pt-BR: "O Windows não permite abrir esta pasta. O Explorador de Arquivos também não consegue abri-la."
-  ja: "Windows はこのフォルダーを開くことを許可していません。エクスプローラーでも開けません。"
-  ru: "Windows не позволяет открыть эту папку. Проводник тоже не может её открыть."
-  fr: "Windows ne permet pas d'ouvrir ce dossier. L'Explorateur de fichiers ne peut pas l'ouvrir non plus."
-  ko: "Windows에서 이 폴더를 열 수 없게 되어 있습니다. 파일 탐색기에서도 열 수 없습니다."
-  th: "Windows ไม่อนุญาตให้เปิดโฟลเดอร์นี้ และ File Explorer ก็เปิดไม่ได้เช่นกัน"
+  en: "This folder is one of Windows' own, and your account has no permission to open it."
+  zh-TW: "這是 Windows 自己的資料夾，你的帳號沒有權限開啟。"
+  zh-CN: "这是 Windows 自己的文件夹，你的帐户没有权限打开。"
+  de: "Dieser Ordner gehört zu Windows, und Ihr Konto hat keine Berechtigung, ihn zu öffnen."
+  es: "Esta carpeta es propia de Windows y tu cuenta no tiene permiso para abrirla."
+  pt-BR: "Esta pasta é do próprio Windows, e sua conta não tem permissão para abri-la."
+  ja: "これは Windows 自身のフォルダーで、お使いのアカウントには開くアクセス許可がありません。"
+  ru: "Это собственная папка Windows, и у вашей учётной записи нет разрешения её открыть."
+  fr: "Ce dossier appartient à Windows, et votre compte n'a pas l'autorisation de l'ouvrir."
+  ko: "Windows 자체 폴더이며, 사용 중인 계정에는 이 폴더를 열 권한이 없습니다."
+  th: "โฟลเดอร์นี้เป็นของ Windows เอง และบัญชีของคุณไม่มีสิทธิ์เปิด"
+  vi: Đây là một thư mục của chính Windows và tài khoản của bạn không có quyền mở nó.
+  it: Questa è una cartella di Windows e il tuo account non ha l’autorizzazione per aprirla.
+  pl: To jeden z folderów systemu Windows, a Twoje konto nie ma uprawnień do jego otwarcia.
+  uk: Це одна з власних папок Windows, і ваш обліковий запис не має дозволу її відкривати.
 # "Get access permanently" failed for another reason than a "no" at the prompt (#1085).
 error.get_access_failed:
   en: "Couldn't get access to %{name}: %{error}"
@@ -2090,6 +2940,10 @@ error.get_access_failed:
   fr: "Impossible d'obtenir l'accès à %{name} : %{error}"
   ko: "%{name}에 대한 액세스 권한을 얻을 수 없습니다: %{error}"
   th: "รับสิทธิ์เข้าถึง %{name} ไม่สำเร็จ: %{error}"
+  vi: "Không thể lấy quyền truy cập vào %{name}: %{error}"
+  it: "Impossibile ottenere l’accesso a %{name}: %{error}"
+  pl: "Nie można uzyskać dostępu do „%{name}”: %{error}"
+  uk: "Не вдалося отримати доступ до %{name}: %{error}"
 error.auto_retry:
   en: " · Opens automatically when the server is back"
   zh-TW: " · 伺服器恢復連線後會自動開啟"
@@ -2102,6 +2956,10 @@ error.auto_retry:
   fr: " · S'ouvre automatiquement au retour du serveur"
   ko: " · 서버가 다시 연결되면 자동으로 열립니다"
   th: " · จะเปิดอัตโนมัติเมื่อเซิร์ฟเวอร์กลับมาใช้งานได้"
+  vi: " · Sẽ tự động mở khi máy chủ hoạt động trở lại"
+  it: " · Si apre automaticamente quando il server torna disponibile"
+  pl: " · Otworzy się automatycznie, gdy serwer wróci"
+  uk: " · Відкриється автоматично, коли сервер знову буде доступний"
 recycle.title:
   en: "Recycle Bin"
   zh-TW: "資源回收筒"
@@ -2114,18 +2972,26 @@ recycle.title:
   fr: "Corbeille"
   ko: "휴지통"
   th: "ถังรีไซเคิล"
+  vi: Thùng rác
+  it: Cestino
+  pl: Kosz
+  uk: Кошик
 recycle.search_placeholder:
-  en: "Search Recycle Bin (Ctrl+F)"
-  zh-TW: "搜尋資源回收筒（Ctrl+F）"
-  zh-CN: "搜索回收站（Ctrl+F）"
-  de: "Papierkorb durchsuchen (Strg+F)"
-  es: "Buscar en la Papelera de reciclaje (Ctrl+F)"
-  pt-BR: "Pesquisar na Lixeira (Ctrl+F)"
-  ja: "ごみ箱を検索 (Ctrl+F)"
-  ru: "Поиск в корзине (Ctrl+F)"
-  fr: "Rechercher dans la Corbeille (Ctrl+F)"
-  ko: "휴지통 검색 (Ctrl+F)"
-  th: "ค้นหาในถังรีไซเคิล (Ctrl+F)"
+  en: "Search Recycle Bin"
+  zh-TW: "搜尋資源回收筒"
+  zh-CN: "搜索回收站"
+  de: "Papierkorb durchsuchen"
+  es: "Buscar en la Papelera de reciclaje"
+  pt-BR: "Pesquisar na Lixeira"
+  ja: "ごみ箱を検索"
+  ru: "Поиск в корзине"
+  fr: "Rechercher dans la Corbeille"
+  ko: "휴지통 검색"
+  th: "ค้นหาในถังรีไซเคิล"
+  vi: Tìm kiếm trong Thùng rác
+  it: Cerca nel Cestino
+  pl: Szukaj w Koszu
+  uk: Пошук у кошику
 recycle.loading:
   en: "Loading…"
   zh-TW: "載入中…"
@@ -2138,6 +3004,10 @@ recycle.loading:
   fr: "Chargement…"
   ko: "로드하는 중…"
   th: "กำลังโหลด…"
+  vi: Đang tải…
+  it: Caricamento…
+  pl: Wczytywanie…
+  uk: Завантаження…
 recycle.empty:
   en: "The Recycle Bin is empty"
   zh-TW: "資源回收筒是空的"
@@ -2150,6 +3020,10 @@ recycle.empty:
   fr: "La Corbeille est vide"
   ko: "휴지통이 비어 있습니다"
   th: "ถังรีไซเคิลว่างเปล่า"
+  vi: Thùng rác trống
+  it: Il Cestino è vuoto
+  pl: Kosz jest pusty
+  uk: Кошик порожній
 recycle.empty_hint:
   en: "Deleted files stay here until you restore them or delete them permanently"
   zh-TW: "刪除的檔案會先放在這裡，可以還原，也可以永久刪除"
@@ -2162,6 +3036,10 @@ recycle.empty_hint:
   fr: "Les fichiers supprimés restent ici jusqu'à ce que vous les restauriez ou les supprimiez définitivement"
   ko: "삭제한 파일은 복원하거나 영구적으로 삭제할 때까지 여기에 남아 있습니다"
   th: "ไฟล์ที่ลบจะอยู่ที่นี่จนกว่าคุณจะกู้คืนหรือลบถาวร"
+  vi: Các tệp đã xóa sẽ nằm ở đây cho đến khi bạn khôi phục hoặc xóa vĩnh viễn chúng
+  it: I file eliminati restano qui finché non li ripristini o li elimini permanentemente
+  pl: Usunięte pliki pozostają tutaj, dopóki ich nie przywrócisz lub nie usuniesz na stałe
+  uk: Видалені файли лишаються тут, доки ви не відновите їх або не видалите безповоротно
 recycle.summary_one:
   en: "1 item, %{size}"
   zh-TW: "%{count} 個項目，共 %{size}"
@@ -2174,6 +3052,10 @@ recycle.summary_one:
   fr: "1 élément, %{size}"
   ko: "항목 1개, %{size}"
   th: "1 รายการ, %{size}"
+  vi: "%{count} mục, %{size}"
+  it: 1 elemento, %{size}
+  pl: 1 element, %{size}
+  uk: 1 елемент, %{size}
 recycle.summary_other:
   en: "%{count} items, %{size}"
   zh-TW: "%{count} 個項目，共 %{size}"
@@ -2186,6 +3068,10 @@ recycle.summary_other:
   fr: "%{count} éléments, %{size}"
   ko: "항목 %{count}개, %{size}"
   th: "%{count} รายการ, %{size}"
+  vi: "%{count} mục, %{size}"
+  it: "%{count} elementi, %{size}"
+  pl: "Elementy: %{count}, %{size}"
+  uk: "Елементи: %{count}, %{size}"
 recycle.listing_one:
   en: "Loading… 1 item so far"
   zh-TW: "載入中… 目前 %{count} 個項目"
@@ -2198,6 +3084,10 @@ recycle.listing_one:
   fr: "Chargement… 1 élément pour l'instant"
   ko: "로드하는 중… 지금까지 항목 1개"
   th: "กำลังโหลด… ได้ 1 รายการแล้ว"
+  vi: Đang tải… hiện có %{count} mục
+  it: Caricamento… finora 1 elemento
+  pl: Wczytywanie… dotychczas 1 element
+  uk: Завантаження… поки що 1 елемент
 recycle.listing_other:
   en: "Loading… %{count} items so far"
   zh-TW: "載入中… 目前 %{count} 個項目"
@@ -2210,6 +3100,10 @@ recycle.listing_other:
   fr: "Chargement… %{count} éléments pour l'instant"
   ko: "로드하는 중… 지금까지 항목 %{count}개"
   th: "กำลังโหลด… ได้ %{count} รายการแล้ว"
+  vi: Đang tải… hiện có %{count} mục
+  it: Caricamento… finora %{count} elementi
+  pl: "Wczytywanie… dotychczas elementów: %{count}"
+  uk: "Завантаження… поки що елементів: %{count}"
 recycle.selected:
   en: "%{count} selected, %{size}"
   zh-TW: "已選取 %{count} 個，共 %{size}"
@@ -2222,6 +3116,10 @@ recycle.selected:
   fr: "%{count} sélectionné(s), %{size}"
   ko: "%{count}개 선택됨, %{size}"
   th: "เลือกแล้ว %{count} รายการ, %{size}"
+  vi: Đã chọn %{count}, %{size}
+  it: "%{count} selezionati, %{size}"
+  pl: "Zaznaczono: %{count}, %{size}"
+  uk: "Вибрано: %{count}, %{size}"
 recycle.restore:
   en: "Restore"
   zh-TW: "還原"
@@ -2234,6 +3132,10 @@ recycle.restore:
   fr: "Restaurer"
   ko: "복원"
   th: "กู้คืน"
+  vi: Khôi phục
+  it: Ripristina
+  pl: Przywróć
+  uk: Відновити
 recycle.purge:
   en: "Delete permanently"
   zh-TW: "永久刪除"
@@ -2246,6 +3148,10 @@ recycle.purge:
   fr: "Supprimer définitivement"
   ko: "영구 삭제"
   th: "ลบถาวร"
+  vi: Xóa vĩnh viễn
+  it: Elimina permanentemente
+  pl: Usuń na stałe
+  uk: Видалити безповоротно
 recycle.restore_all:
   en: "Restore all"
   zh-TW: "全部還原"
@@ -2258,6 +3164,10 @@ recycle.restore_all:
   fr: "Tout restaurer"
   ko: "모두 복원"
   th: "กู้คืนทั้งหมด"
+  vi: Khôi phục tất cả
+  it: Ripristina tutto
+  pl: Przywróć wszystko
+  uk: Відновити все
 recycle.empty_bin:
   en: "Empty Recycle Bin"
   zh-TW: "清空資源回收筒"
@@ -2270,6 +3180,10 @@ recycle.empty_bin:
   fr: "Vider la Corbeille"
   ko: "휴지통 비우기"
   th: "ล้างถังรีไซเคิล"
+  vi: Dọn sạch thùng rác
+  it: Svuota il Cestino
+  pl: Opróżnij Kosz
+  uk: Очистити кошик
 recycle.open_from:
   en: "Open original location"
   zh-TW: "開啟原來的位置"
@@ -2282,6 +3196,10 @@ recycle.open_from:
   fr: "Ouvrir l'emplacement d'origine"
   ko: "원래 위치 열기"
   th: "เปิดตำแหน่งเดิม"
+  vi: Mở vị trí ban đầu
+  it: Apri percorso originale
+  pl: Otwórz oryginalną lokalizację
+  uk: Відкрити початкове розташування
 recycle.col_from:
   en: "Original location"
   zh-TW: "原來的位置"
@@ -2294,6 +3212,10 @@ recycle.col_from:
   fr: "Emplacement d'origine"
   ko: "원래 위치"
   th: "ตำแหน่งเดิม"
+  vi: Vị trí ban đầu
+  it: Percorso originale
+  pl: Oryginalna lokalizacja
+  uk: Початкове розташування
 recycle.col_deleted:
   en: "Date deleted"
   zh-TW: "刪除日期"
@@ -2306,6 +3228,10 @@ recycle.col_deleted:
   fr: "Date de suppression"
   ko: "삭제한 날짜"
   th: "วันที่ลบ"
+  vi: Ngày xóa
+  it: Data di eliminazione
+  pl: Data usunięcia
+  uk: Дата видалення
 recycle.restoring:
   en: "Restoring…"
   zh-TW: "正在還原…"
@@ -2318,6 +3244,10 @@ recycle.restoring:
   fr: "Restauration…"
   ko: "복원하는 중…"
   th: "กำลังกู้คืน…"
+  vi: Đang khôi phục…
+  it: Ripristino in corso…
+  pl: Przywracanie…
+  uk: Відновлення…
 recycle.purging:
   en: "Deleting permanently…"
   zh-TW: "正在永久刪除…"
@@ -2330,6 +3260,10 @@ recycle.purging:
   fr: "Suppression définitive…"
   ko: "영구적으로 삭제하는 중…"
   th: "กำลังลบถาวร…"
+  vi: Đang xóa vĩnh viễn…
+  it: Eliminazione permanente in corso…
+  pl: Usuwanie na stałe…
+  uk: Безповоротне видалення…
 recycle.restored_one:
   en: "Restored 1 item"
   zh-TW: "已還原 %{count} 個項目"
@@ -2342,6 +3276,10 @@ recycle.restored_one:
   fr: "1 élément restauré"
   ko: "항목 1개를 복원했습니다"
   th: "กู้คืน 1 รายการแล้ว"
+  vi: Đã khôi phục %{count} mục
+  it: 1 elemento ripristinato
+  pl: Przywrócono 1 element
+  uk: Відновлено 1 елемент
 recycle.restored_other:
   en: "Restored %{count} items"
   zh-TW: "已還原 %{count} 個項目"
@@ -2354,6 +3292,10 @@ recycle.restored_other:
   fr: "%{count} éléments restaurés"
   ko: "항목 %{count}개를 복원했습니다"
   th: "กู้คืน %{count} รายการแล้ว"
+  vi: Đã khôi phục %{count} mục
+  it: "%{count} elementi ripristinati"
+  pl: "Przywrócone elementy: %{count}"
+  uk: "Відновлено елементів: %{count}"
 recycle.purged_one:
   en: "Permanently deleted 1 item"
   zh-TW: "已永久刪除 %{count} 個項目"
@@ -2366,6 +3308,10 @@ recycle.purged_one:
   fr: "1 élément supprimé définitivement"
   ko: "항목 1개를 영구적으로 삭제했습니다"
   th: "ลบถาวร 1 รายการแล้ว"
+  vi: Đã xóa vĩnh viễn %{count} mục
+  it: 1 elemento eliminato permanentemente
+  pl: Usunięto na stałe 1 element
+  uk: Безповоротно видалено 1 елемент
 recycle.purged_other:
   en: "Permanently deleted %{count} items"
   zh-TW: "已永久刪除 %{count} 個項目"
@@ -2378,6 +3324,10 @@ recycle.purged_other:
   fr: "%{count} éléments supprimés définitivement"
   ko: "항목 %{count}개를 영구적으로 삭제했습니다"
   th: "ลบถาวร %{count} รายการแล้ว"
+  vi: Đã xóa vĩnh viễn %{count} mục
+  it: "%{count} elementi eliminati permanentemente"
+  pl: "Elementy usunięte na stałe: %{count}"
+  uk: "Безповоротно видалено елементів: %{count}"
 recycle.purged_partial_one:
   en: "Permanently deleted 1 item; %{failed} couldn't be deleted"
   zh-TW: "已永久刪除 %{count} 個項目；%{failed} 個無法刪除"
@@ -2390,6 +3340,10 @@ recycle.purged_partial_one:
   fr: "1 élément supprimé définitivement ; %{failed} n'ont pas pu être supprimés"
   ko: "항목 1개를 영구적으로 삭제했습니다. %{failed}개는 삭제하지 못했습니다"
   th: "ลบถาวร 1 รายการแล้ว; ลบ %{failed} รายการไม่สำเร็จ"
+  vi: Đã xóa vĩnh viễn %{count} mục; không thể xóa %{failed} mục
+  it: 1 elemento eliminato permanentemente; non è stato possibile eliminarne %{failed}
+  pl: "Usunięto na stałe 1 element; nie można usunąć: %{failed}"
+  uk: "Безповоротно видалено 1 елемент; не вдалося видалити: %{failed}"
 recycle.purged_partial_other:
   en: "Permanently deleted %{count} items; %{failed} couldn't be deleted"
   zh-TW: "已永久刪除 %{count} 個項目；%{failed} 個無法刪除"
@@ -2402,6 +3356,10 @@ recycle.purged_partial_other:
   fr: "%{count} éléments supprimés définitivement ; %{failed} n'ont pas pu être supprimés"
   ko: "항목 %{count}개를 영구적으로 삭제했습니다. %{failed}개는 삭제하지 못했습니다"
   th: "ลบถาวร %{count} รายการแล้ว; ลบ %{failed} รายการไม่สำเร็จ"
+  vi: Đã xóa vĩnh viễn %{count} mục; không thể xóa %{failed} mục
+  it: "%{count} elementi eliminati permanentemente; non è stato possibile eliminarne %{failed}"
+  pl: "Elementy usunięte na stałe: %{count}; nie można usunąć: %{failed}"
+  uk: "Безповоротно видалено елементів: %{count}; не вдалося видалити: %{failed}"
 recycle.confirm_purge_title:
   en: "Delete permanently?"
   zh-TW: "永久刪除？"
@@ -2414,6 +3372,10 @@ recycle.confirm_purge_title:
   fr: "Supprimer définitivement ?"
   ko: "영구적으로 삭제하시겠습니까?"
   th: "ลบถาวรหรือไม่"
+  vi: Xóa vĩnh viễn?
+  it: Eliminare permanentemente?
+  pl: Usunąć na stałe?
+  uk: Видалити безповоротно?
 recycle.confirm_purge_one:
   en: "“%{name}” will be permanently deleted. This can't be undone."
   zh-TW: "「%{name}」會永久刪除，無法復原。"
@@ -2426,6 +3388,10 @@ recycle.confirm_purge_one:
   fr: "« %{name} » sera supprimé définitivement. Cette action est irréversible."
   ko: "“%{name}”을(를) 영구적으로 삭제합니다. 이 작업은 되돌릴 수 없습니다."
   th: "“%{name}” จะถูกลบถาวร การดำเนินการนี้เลิกทำไม่ได้"
+  vi: "“%{name}” sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: "“%{name}” verrà eliminato permanentemente. L’operazione non può essere annullata."
+  pl: Element „%{name}” zostanie usunięty na stałe. Tej operacji nie można cofnąć.
+  uk: "«%{name}» буде видалено безповоротно. Скасувати це неможливо."
 recycle.confirm_purge_many:
   en: "%{count} items will be permanently deleted. This can't be undone."
   zh-TW: "%{count} 個項目會永久刪除，無法復原。"
@@ -2438,6 +3404,10 @@ recycle.confirm_purge_many:
   fr: "%{count} éléments seront supprimés définitivement. Cette action est irréversible."
   ko: "항목 %{count}개를 영구적으로 삭제합니다. 이 작업은 되돌릴 수 없습니다."
   th: "%{count} รายการจะถูกลบถาวร การดำเนินการนี้เลิกทำไม่ได้"
+  vi: "%{count} mục sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: "%{count} elementi verranno eliminati permanentemente. L’operazione non può essere annullata."
+  pl: "Elementy zostaną usunięte na stałe (liczba: %{count}). Tej operacji nie można cofnąć."
+  uk: "Елементи буде видалено безповоротно: %{count}. Скасувати це неможливо."
 recycle.confirm_empty_title:
   en: "Empty the Recycle Bin?"
   zh-TW: "清空資源回收筒？"
@@ -2450,6 +3420,10 @@ recycle.confirm_empty_title:
   fr: "Vider la Corbeille ?"
   ko: "휴지통을 비우시겠습니까?"
   th: "ล้างถังรีไซเคิลหรือไม่"
+  vi: Dọn sạch Thùng rác?
+  it: Svuotare il Cestino?
+  pl: Opróżnić Kosz?
+  uk: Очистити кошик?
 recycle.confirm_empty_one:
   en: "1 item will be permanently deleted. This can't be undone."
   zh-TW: "裡面的 %{count} 個項目會永久刪除，無法復原。"
@@ -2462,6 +3436,10 @@ recycle.confirm_empty_one:
   fr: "1 élément sera supprimé définitivement. Cette action est irréversible."
   ko: "항목 1개를 영구적으로 삭제합니다. 이 작업은 되돌릴 수 없습니다."
   th: "1 รายการจะถูกลบถาวร การดำเนินการนี้เลิกทำไม่ได้"
+  vi: "%{count} mục sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: 1 elemento verrà eliminato permanentemente. L’operazione non può essere annullata.
+  pl: 1 element zostanie usunięty na stałe. Tej operacji nie można cofnąć.
+  uk: 1 елемент буде видалено безповоротно. Скасувати це неможливо.
 recycle.confirm_empty_other:
   en: "All %{count} items will be permanently deleted. This can't be undone."
   zh-TW: "裡面的 %{count} 個項目會永久刪除，無法復原。"
@@ -2474,6 +3452,10 @@ recycle.confirm_empty_other:
   fr: "Les %{count} éléments seront supprimés définitivement. Cette action est irréversible."
   ko: "항목 %{count}개를 모두 영구적으로 삭제합니다. 이 작업은 되돌릴 수 없습니다."
   th: "ทั้ง %{count} รายการจะถูกลบถาวร การดำเนินการนี้เลิกทำไม่ได้"
+  vi: "%{count} mục sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
+  it: Tutti i %{count} elementi verranno eliminati permanentemente. L’operazione non può essere annullata.
+  pl: "Wszystkie elementy zostaną usunięte na stałe (liczba: %{count}). Tej operacji nie można cofnąć."
+  uk: "Усі елементи буде видалено безповоротно: %{count}. Скасувати це неможливо."
 recycle.confirm_restore_all_title:
   en: "Restore everything?"
   zh-TW: "全部還原？"
@@ -2486,6 +3468,10 @@ recycle.confirm_restore_all_title:
   fr: "Tout restaurer ?"
   ko: "모두 복원하시겠습니까?"
   th: "กู้คืนทั้งหมดหรือไม่"
+  vi: Khôi phục tất cả?
+  it: Ripristinare tutto?
+  pl: Przywrócić wszystko?
+  uk: Відновити все?
 recycle.confirm_restore_all_one:
   en: "1 item will go back to where it was."
   zh-TW: "%{count} 個項目會放回原來的位置。"
@@ -2498,6 +3484,10 @@ recycle.confirm_restore_all_one:
   fr: "1 élément retournera à son emplacement d'origine."
   ko: "항목 1개가 원래 위치로 돌아갑니다."
   th: "1 รายการจะกลับไปยังตำแหน่งเดิม"
+  vi: "%{count} mục sẽ được trả về vị trí ban đầu."
+  it: 1 elemento tornerà dov’era.
+  pl: 1 element wróci na swoje miejsce.
+  uk: 1 елемент повернеться на своє місце.
 recycle.confirm_restore_all_other:
   en: "%{count} items will go back to where they were."
   zh-TW: "%{count} 個項目會放回原來的位置。"
@@ -2510,6 +3500,10 @@ recycle.confirm_restore_all_other:
   fr: "%{count} éléments retourneront à leur emplacement d'origine."
   ko: "항목 %{count}개가 원래 위치로 돌아갑니다."
   th: "%{count} รายการจะกลับไปยังตำแหน่งเดิม"
+  vi: "%{count} mục sẽ được trả về vị trí ban đầu."
+  it: "%{count} elementi torneranno dov’erano."
+  pl: "Elementy wrócą na swoje miejsce (liczba: %{count})."
+  uk: "Елементи повернуться на своє місце: %{count}."
 title.admin:
   en: "Running as administrator: folders opened by other programs each get their own window. Start Arke normally to avoid this."
   zh-TW: "正以系統管理員身分執行：其他程式打開的資料夾會各開一個視窗。以一般方式啟動 Arke 就不會這樣。"
@@ -2522,6 +3516,10 @@ title.admin:
   fr: "Exécuté en tant qu'administrateur : chaque dossier ouvert par un autre programme a sa propre fenêtre. Démarrez Arke normalement pour l'éviter."
   ko: "관리자 권한으로 실행 중: 다른 프로그램이 여는 폴더마다 창이 따로 열립니다. Arke를 일반 모드로 시작하면 이런 일이 없습니다."
   th: "กำลังทำงานในฐานะผู้ดูแลระบบ: โฟลเดอร์ที่เปิดจากโปรแกรมอื่นจะเปิดในหน้าต่างของตัวเอง เริ่ม Arke แบบปกติเพื่อหลีกเลี่ยงปัญหานี้"
+  vi: "Đang chạy với quyền quản trị viên: các thư mục do chương trình khác mở sẽ mỗi thư mục một cửa sổ. Hãy khởi động Arke theo cách thông thường để tránh điều này."
+  it: "In esecuzione come amministratore: le cartelle aperte da altri programmi si aprono ciascuna in una finestra propria. Avvia Arke normalmente per evitarlo."
+  pl: "Uruchomiono jako administrator: foldery otwierane przez inne programy otwierają się każdy w osobnym oknie. Uruchom Arke normalnie, aby tego uniknąć."
+  uk: "Запущено від імені адміністратора: папки, які відкривають інші програми, відкриваються кожна у власному вікні. Щоб цього уникнути, запускайте Arke звичайним способом."
 ops.center_title:
   en: "File operations"
   zh-TW: "檔案操作"
@@ -2534,6 +3532,10 @@ ops.center_title:
   fr: "Opérations sur les fichiers"
   ko: "파일 작업"
   th: "การดำเนินการกับไฟล์"
+  vi: Thao tác với tệp
+  it: Operazioni sui file
+  pl: Operacje na plikach
+  uk: Файлові операції
 ops.center_running:
   en: "File operations (%{count} running)"
   zh-TW: "檔案操作（%{count} 個進行中）"
@@ -2546,6 +3548,10 @@ ops.center_running:
   fr: "Opérations sur les fichiers (%{count} en cours)"
   ko: "파일 작업(%{count}개 실행 중)"
   th: "การดำเนินการกับไฟล์ (กำลังทำงาน %{count})"
+  vi: "Thao tác với tệp (đang chạy: %{count})"
+  it: "Operazioni sui file (in corso: %{count})"
+  pl: "Operacje na plikach (w toku: %{count})"
+  uk: "Файлові операції (виконується: %{count})"
 ops.center_clear:
   en: "Clear finished"
   zh-TW: "清除已完成"
@@ -2558,6 +3564,10 @@ ops.center_clear:
   fr: "Effacer les terminées"
   ko: "완료된 항목 지우기"
   th: "ล้างรายการที่เสร็จแล้ว"
+  vi: Xóa các mục đã xong
+  it: Cancella completate
+  pl: Wyczyść ukończone
+  uk: Очистити завершені
 ops.subject_one:
   en: "%{op} “%{name}”"
   zh-TW: "%{op}「%{name}」"
@@ -2570,6 +3580,10 @@ ops.subject_one:
   fr: "%{op} « %{name} »"
   ko: "“%{name}” %{op}"
   th: "%{op} “%{name}”"
+  vi: "%{op} “%{name}”"
+  it: "%{op} “%{name}”"
+  pl: "%{op} „%{name}”"
+  uk: "%{op} «%{name}»"
 ops.subject_many:
   en: "%{op} “%{name}” and others (%{count} items)"
   zh-TW: "%{op}「%{name}」等 %{count} 項"
@@ -2582,6 +3596,10 @@ ops.subject_many:
   fr: "%{op} « %{name} » et autres (%{count} éléments)"
   ko: "“%{name}” 외 %{op}(항목 %{count}개)"
   th: "%{op} “%{name}” และอื่นๆ (%{count} รายการ)"
+  vi: "%{op} “%{name}” và các mục khác (%{count} mục)"
+  it: "%{op} “%{name}” e altri (%{count} elementi)"
+  pl: "%{op} „%{name}” i inne (elementy: %{count})"
+  uk: "%{op} «%{name}» та інші (елементів: %{count})"
 ops.recycle_one:
   en: "Move “%{name}” to Recycle Bin"
   zh-TW: "將「%{name}」移到資源回收筒"
@@ -2594,6 +3612,10 @@ ops.recycle_one:
   fr: "Déplacer « %{name} » vers la Corbeille"
   ko: "“%{name}”을(를) 휴지통으로 이동"
   th: "ย้าย “%{name}” ไปยังถังรีไซเคิล"
+  vi: Di chuyển “%{name}” vào Thùng rác
+  it: Sposta “%{name}” nel Cestino
+  pl: Przenieś „%{name}” do Kosza
+  uk: Перемістити «%{name}» до кошика
 ops.recycle_many:
   en: "Move “%{name}” and others to Recycle Bin (%{count} items)"
   zh-TW: "將「%{name}」等 %{count} 項移到資源回收筒"
@@ -2606,6 +3628,10 @@ ops.recycle_many:
   fr: "Déplacer « %{name} » et autres vers la Corbeille (%{count} éléments)"
   ko: "“%{name}” 외 항목을 휴지통으로 이동(항목 %{count}개)"
   th: "ย้าย “%{name}” และอื่นๆ ไปยังถังรีไซเคิล (%{count} รายการ)"
+  vi: Di chuyển “%{name}” và các mục khác vào Thùng rác (%{count} mục)
+  it: Sposta “%{name}” e altri nel Cestino (%{count} elementi)
+  pl: "Przenieś „%{name}” i inne do Kosza (elementy: %{count})"
+  uk: "Перемістити «%{name}» та інші до кошика (елементів: %{count})"
 ops.state_percent:
   en: "%{percent}% done"
   zh-TW: 已完成 %{percent}%
@@ -2618,6 +3644,10 @@ ops.state_percent:
   fr: "%{percent} % effectué"
   ko: "%{percent}% 완료"
   th: "เสร็จแล้ว %{percent}%"
+  vi: Đã xong %{percent}%
+  it: "%{percent}% completato"
+  pl: Ukończono %{percent}%
+  uk: "Виконано: %{percent}%"
 ops.state_received:
   en: "%{size} received"
   zh-TW: 已收到 %{size}
@@ -2630,6 +3660,10 @@ ops.state_received:
   fr: "%{size} reçus"
   ko: "%{size} 받음"
   th: "ได้รับแล้ว %{size}"
+  vi: Đã nhận %{size}
+  it: "%{size} ricevuti"
+  pl: Odebrano %{size}
+  uk: "Отримано: %{size}"
 ops.state_preparing:
   en: "Getting ready…"
   zh-TW: "準備中…"
@@ -2642,6 +3676,10 @@ ops.state_preparing:
   fr: "Préparation…"
   ko: "준비하는 중…"
   th: "กำลังเตรียมการ…"
+  vi: Đang chuẩn bị…
+  it: Preparazione…
+  pl: Przygotowywanie…
+  uk: Підготовка…
 ops.state_preparing_items_one:
   en: "Getting 1 item ready…"
   zh-TW: "正在準備 %{count} 個項目…"
@@ -2654,6 +3692,10 @@ ops.state_preparing_items_one:
   fr: "Préparation de 1 élément…"
   ko: "항목 1개를 준비하는 중…"
   th: "กำลังเตรียม 1 รายการ…"
+  vi: Đang chuẩn bị %{count} mục…
+  it: Preparazione di 1 elemento…
+  pl: Przygotowywanie 1 elementu…
+  uk: Підготовка 1 елемента…
 ops.state_preparing_items_other:
   en: "Getting %{count} items ready…"
   zh-TW: "正在準備 %{count} 個項目…"
@@ -2666,6 +3708,10 @@ ops.state_preparing_items_other:
   fr: "Préparation de %{count} éléments…"
   ko: "항목 %{count}개를 준비하는 중…"
   th: "กำลังเตรียม %{count} รายการ…"
+  vi: Đang chuẩn bị %{count} mục…
+  it: Preparazione di %{count} elementi…
+  pl: "Przygotowywanie elementów: %{count}…"
+  uk: "Підготовка елементів: %{count}…"
 ops.state_stopping:
   en: "Stopping…"
   zh-TW: "正在停止…"
@@ -2678,6 +3724,10 @@ ops.state_stopping:
   fr: "Arrêt…"
   ko: "중지하는 중…"
   th: "กำลังหยุด…"
+  vi: Đang dừng…
+  it: Interruzione…
+  pl: Zatrzymywanie…
+  uk: Зупинка…
 ops.state_running_one:
   en: "1 item done"
   zh-TW: "已處理 %{count} 項"
@@ -2690,6 +3740,10 @@ ops.state_running_one:
   fr: "1 élément effectué"
   ko: "항목 1개 완료"
   th: "เสร็จแล้ว 1 รายการ"
+  vi: Đã xong %{count} mục
+  it: 1 elemento completato
+  pl: Gotowy 1 element
+  uk: Опрацьовано 1 елемент
 ops.state_running_other:
   en: "%{count} items done"
   zh-TW: "已處理 %{count} 項"
@@ -2702,6 +3756,10 @@ ops.state_running_other:
   fr: "%{count} éléments effectués"
   ko: "항목 %{count}개 완료"
   th: "เสร็จแล้ว %{count} รายการ"
+  vi: Đã xong %{count} mục
+  it: "%{count} elementi completati"
+  pl: "Gotowe elementy: %{count}"
+  uk: "Опрацьовано: %{count}"
 ops.rate_bytes:
   en: "%{size}/s"
   zh-TW: 每秒 %{size}
@@ -2714,6 +3772,10 @@ ops.rate_bytes:
   fr: "%{size}/s"
   ko: "%{size}/초"
   th: "%{size}/วินาที"
+  vi: "%{size}/giây"
+  it: "%{size}/s"
+  pl: "%{size}/s"
+  uk: "%{size}/с"
 ops.rate_one:
   en: "1 item/s"
   zh-TW: "每秒 %{count} 項"
@@ -2726,6 +3788,10 @@ ops.rate_one:
   fr: "1 élément/s"
   ko: "1개/초"
   th: "1 รายการ/วินาที"
+  vi: "%{count} mục/giây"
+  it: 1 elemento/s
+  pl: 1 element/s
+  uk: 1 елемент/с
 ops.rate_other:
   en: "%{count} items/s"
   zh-TW: "每秒 %{count} 項"
@@ -2738,6 +3804,10 @@ ops.rate_other:
   fr: "%{count} éléments/s"
   ko: "%{count}개/초"
   th: "%{count} รายการ/วินาที"
+  vi: "%{count} mục/giây"
+  it: "%{count} elementi/s"
+  pl: "Elementy/s: %{count}"
+  uk: "%{count} ел./с"
 ops.eta:
   en: "about %{time} left"
   zh-TW: "約剩 %{time}"
@@ -2750,6 +3820,10 @@ ops.eta:
   fr: "encore env. %{time}"
   ko: "약 %{time} 남음"
   th: "เหลือ %{time}"
+  vi: còn khoảng %{time}
+  it: circa %{time} rimanenti
+  pl: pozostało ok. %{time}
+  uk: залишилося приблизно %{time}
 ops.separator:
   en: " · "
   zh-TW: " · "
@@ -2762,6 +3836,10 @@ ops.separator:
   fr: " · "
   ko: " · "
   th: " ·"
+  vi: " · "
+  it: " · "
+  pl: " · "
+  uk: " · "
 ops.state_done_one:
   en: "Done · 1 item · %{time}"
   zh-TW: "已完成 · %{count} 項 · %{time}"
@@ -2774,6 +3852,10 @@ ops.state_done_one:
   fr: "Terminé · 1 élément · %{time}"
   ko: "완료 · 항목 1개 · %{time}"
   th: "เสร็จสิ้น · 1 รายการ · %{time}"
+  vi: Đã xong · %{count} mục · %{time}
+  it: Completato · 1 elemento · %{time}
+  pl: Ukończono · 1 element · %{time}
+  uk: Готово · 1 елемент · %{time}
 ops.state_done_other:
   en: "Done · %{count} items · %{time}"
   zh-TW: "已完成 · %{count} 項 · %{time}"
@@ -2786,6 +3868,10 @@ ops.state_done_other:
   fr: "Terminé · %{count} éléments · %{time}"
   ko: "완료 · 항목 %{count}개 · %{time}"
   th: "เสร็จสิ้น · %{count} รายการ · %{time}"
+  vi: Đã xong · %{count} mục · %{time}
+  it: Completato · %{count} elementi · %{time}
+  pl: "Ukończono · elementy: %{count} · %{time}"
+  uk: "Готово · елементів: %{count} · %{time}"
 ops.state_cancelled_one:
   en: "Cancelled · 1 item done"
   zh-TW: "已取消 · 已完成 %{count} 項"
@@ -2798,6 +3884,10 @@ ops.state_cancelled_one:
   fr: "Annulé · 1 élément effectué"
   ko: "취소됨 · 항목 1개 완료"
   th: "ยกเลิกแล้ว · เสร็จแล้ว 1 รายการ"
+  vi: Đã hủy · đã xong %{count} mục
+  it: Annullato · 1 elemento completato
+  pl: Anulowano · gotowy 1 element
+  uk: Скасовано · опрацьовано 1 елемент
 ops.state_cancelled_other:
   en: "Cancelled · %{count} items done"
   zh-TW: "已取消 · 已完成 %{count} 項"
@@ -2810,6 +3900,10 @@ ops.state_cancelled_other:
   fr: "Annulé · %{count} éléments effectués"
   ko: "취소됨 · 항목 %{count}개 완료"
   th: "ยกเลิกแล้ว · เสร็จแล้ว %{count} รายการ"
+  vi: Đã hủy · đã xong %{count} mục
+  it: Annullato · %{count} elementi completati
+  pl: "Anulowano · gotowe elementy: %{count}"
+  uk: "Скасовано · опрацьовано елементів: %{count}"
 ops.state_failed:
   en: "Failed: %{error}"
   zh-TW: "失敗：%{error}"
@@ -2822,6 +3916,10 @@ ops.state_failed:
   fr: "Échec : %{error}"
   ko: "실패: %{error}"
   th: "ไม่สำเร็จ: %{error}"
+  vi: "Không thành công: %{error}"
+  it: "Non riuscito: %{error}"
+  pl: "Niepowodzenie: %{error}"
+  uk: "Помилка: %{error}"
 ops.seconds:
   en: "%{s} s"
   zh-TW: "%{s} 秒"
@@ -2834,6 +3932,10 @@ ops.seconds:
   fr: "%{s} s"
   ko: "%{s}초"
   th: "%{s} วินาที"
+  vi: "%{s} giây"
+  it: "%{s} s"
+  pl: "%{s} s"
+  uk: "%{s} с"
 ops.minutes:
   en: "%{m} min"
   zh-TW: "%{m} 分鐘"
@@ -2846,6 +3948,10 @@ ops.minutes:
   fr: "%{m} min"
   ko: "%{m}분"
   th: "%{m} นาที"
+  vi: "%{m} phút"
+  it: "%{m} min"
+  pl: "%{m} min"
+  uk: "%{m} хв"
 ops.minutes_seconds:
   en: "%{m} min %{s} s"
   zh-TW: "%{m} 分 %{s} 秒"
@@ -2858,6 +3964,10 @@ ops.minutes_seconds:
   fr: "%{m} min %{s} s"
   ko: "%{m}분 %{s}초"
   th: "%{m} นาที %{s} วินาที"
+  vi: "%{m} phút %{s} giây"
+  it: "%{m} min %{s} s"
+  pl: "%{m} min %{s} s"
+  uk: "%{m} хв %{s} с"
 ops.hours_minutes:
   en: "%{h} h %{m} min"
   zh-TW: "%{h} 小時 %{m} 分"
@@ -2870,6 +3980,10 @@ ops.hours_minutes:
   fr: "%{h} h %{m} min"
   ko: "%{h}시간 %{m}분"
   th: "%{h} ชม. %{m} นาที"
+  vi: "%{h} giờ %{m} phút"
+  it: "%{h} h %{m} min"
+  pl: "%{h} godz. %{m} min"
+  uk: "%{h} год %{m} хв"
 # ─── Redo, operation queue, verify after copy, external copy program
 toast.redo:
   en: "Redo"
@@ -2883,6 +3997,10 @@ toast.redo:
   fr: "Rétablir"
   ko: "다시 실행"
   th: "ทำซ้ำ"
+  vi: Làm lại
+  it: Ripeti
+  pl: Przywróć
+  uk: Повторити
 redo.nothing:
   en: "Nothing to redo"
   zh-TW: "沒有可以重做的操作"
@@ -2895,6 +4013,10 @@ redo.nothing:
   fr: "Rien à rétablir"
   ko: "다시 실행할 작업이 없습니다"
   th: "ไม่มีสิ่งที่ต้องทำซ้ำ"
+  vi: Không có gì để làm lại
+  it: Niente da ripetere
+  pl: Nie ma czego ponowić
+  uk: Немає що повторювати
 ops.state_queued:
   en: "Queued"
   zh-TW: "排隊中"
@@ -2907,6 +4029,10 @@ ops.state_queued:
   fr: "En attente"
   ko: "대기 중"
   th: "อยู่ในคิว"
+  vi: Đang chờ
+  it: In coda
+  pl: W kolejce
+  uk: У черзі
 ops.state_queued_at:
   en: "Queued (%{place} of %{total})"
   zh-TW: "排隊中（第 %{place} / %{total}）"
@@ -2919,6 +4045,10 @@ ops.state_queued_at:
   fr: "En attente (%{place} sur %{total})"
   ko: "대기 중(%{total}개 중 %{place}번째)"
   th: "อยู่ในคิว (%{place} จาก %{total})"
+  vi: Đang chờ (%{place} trong %{total})
+  it: In coda (%{place} di %{total})
+  pl: W kolejce (%{place} z %{total})
+  uk: У черзі (%{place} із %{total})
 ops.state_queued_paused_at:
   en: "Queued (%{place} of %{total}), queue paused"
   zh-TW: "排隊中（第 %{place} / %{total}），佇列已暫停"
@@ -2931,6 +4061,10 @@ ops.state_queued_paused_at:
   fr: "En attente (%{place} sur %{total}), file suspendue"
   ko: "대기 중(%{total}개 중 %{place}번째), 대기열 일시 중지됨"
   th: "อยู่ในคิว (%{place} จาก %{total}) คิวหยุดชั่วคราว"
+  vi: Đang chờ (%{place} trong %{total}), hàng đợi đã tạm dừng
+  it: In coda (%{place} di %{total}), coda in pausa
+  pl: W kolejce (%{place} z %{total}), kolejka wstrzymana
+  uk: У черзі (%{place} із %{total}), чергу призупинено
 ops.state_queued_paused:
   en: "Queued, queue paused"
   zh-TW: "排隊中，佇列已暫停"
@@ -2943,6 +4077,10 @@ ops.state_queued_paused:
   fr: "En attente, file suspendue"
   ko: "대기 중, 대기열 일시 중지됨"
   th: "อยู่ในคิว คิวหยุดชั่วคราว"
+  vi: Đang chờ, hàng đợi đã tạm dừng
+  it: In coda, coda in pausa
+  pl: W kolejce, kolejka wstrzymana
+  uk: У черзі, чергу призупинено
 ops.state_checking:
   en: "Checking names…"
   zh-TW: "正在檢查名稱…"
@@ -2955,6 +4093,10 @@ ops.state_checking:
   fr: "Vérification des noms…"
   ko: "이름을 확인하는 중…"
   th: "กำลังตรวจสอบชื่อ…"
+  vi: Đang kiểm tra tên…
+  it: Controllo dei nomi…
+  pl: Sprawdzanie nazw…
+  uk: Перевірка імен…
 ops.state_asking:
   en: "Waiting for your choice"
   zh-TW: "等待你的選擇"
@@ -2967,6 +4109,10 @@ ops.state_asking:
   fr: "En attente de votre choix"
   ko: "선택을 기다리는 중"
   th: "กำลังรอการเลือกของคุณ"
+  vi: Đang chờ lựa chọn của bạn
+  it: In attesa della tua scelta
+  pl: Oczekiwanie na Twój wybór
+  uk: Очікування вашого вибору
 ops.state_finishing:
   en: "Finishing…"
   zh-TW: "正在完成…"
@@ -2979,6 +4125,10 @@ ops.state_finishing:
   fr: "Finalisation…"
   ko: "마무리하는 중…"
   th: "กำลังจบการทำงาน…"
+  vi: Đang hoàn tất…
+  it: Completamento…
+  pl: Kończenie…
+  uk: Завершення…
 ops.state_verifying:
   en: "Verifying…"
   zh-TW: "正在驗證…"
@@ -2991,6 +4141,10 @@ ops.state_verifying:
   fr: "Vérification…"
   ko: "확인하는 중…"
   th: "กำลังตรวจสอบ…"
+  vi: Đang xác minh…
+  it: Verifica…
+  pl: Weryfikowanie…
+  uk: Перевірка…
 ops.state_verifying_percent:
   en: "Verifying, %{percent}% done"
   zh-TW: "正在驗證，已完成 %{percent}%"
@@ -3003,6 +4157,10 @@ ops.state_verifying_percent:
   fr: "Vérification, %{percent} % effectué"
   ko: "확인하는 중, %{percent}% 완료"
   th: "กำลังตรวจสอบ เสร็จแล้ว %{percent}%"
+  vi: Đang xác minh, đã xong %{percent}%
+  it: Verifica, %{percent}% completato
+  pl: Weryfikowanie, ukończono %{percent}%
+  uk: Перевірка, виконано %{percent}%
 ops.queue_pause:
   en: "Pause queue"
   zh-TW: "暫停佇列"
@@ -3015,6 +4173,10 @@ ops.queue_pause:
   fr: "Suspendre la file"
   ko: "대기열 일시 중지"
   th: "หยุดคิวชั่วคราว"
+  vi: Tạm dừng hàng đợi
+  it: Sospendi coda
+  pl: Wstrzymaj kolejkę
+  uk: Призупинити чергу
 ops.queue_resume:
   en: "Resume queue"
   zh-TW: "繼續佇列"
@@ -3027,6 +4189,10 @@ ops.queue_resume:
   fr: "Reprendre la file"
   ko: "대기열 다시 시작"
   th: "ทำคิวต่อ"
+  vi: Tiếp tục hàng đợi
+  it: Riprendi coda
+  pl: Wznów kolejkę
+  uk: Відновити чергу
 ops.queue_pause_tip:
   en: "Jobs that haven't started wait. A running job finishes first."
   zh-TW: "尚未開始的工作會等候，進行中的工作會先做完"
@@ -3039,6 +4205,10 @@ ops.queue_pause_tip:
   fr: "Les tâches qui n'ont pas démarré attendent. Une tâche en cours se termine d'abord."
   ko: "시작하지 않은 작업은 대기합니다. 실행 중인 작업은 먼저 끝납니다."
   th: "งานที่ยังไม่เริ่มจะรอ งานที่กำลังทำงานจะเสร็จก่อน"
+  vi: Các tác vụ chưa bắt đầu sẽ chờ. Tác vụ đang chạy sẽ hoàn tất trước.
+  it: I processi non ancora avviati restano in attesa. Un processo in corso termina prima.
+  pl: Zadania, które się jeszcze nie rozpoczęły, czekają. Uruchomione zadanie najpierw się kończy.
+  uk: Завдання, що не розпочалися, чекають. Завдання, що виконується, завершиться першим.
 ops.pause:
   en: "Pause"
   zh-TW: "暫停"
@@ -3051,6 +4221,10 @@ ops.pause:
   fr: "Suspendre"
   ko: "일시 중지"
   th: "หยุดชั่วคราว"
+  vi: Tạm dừng
+  it: Pausa
+  pl: Wstrzymaj
+  uk: Pause
 ops.resume:
   en: "Resume"
   zh-TW: "繼續"
@@ -3063,6 +4237,10 @@ ops.resume:
   fr: "Reprendre"
   ko: "다시 시작"
   th: "ทำต่อ"
+  vi: Tiếp tục
+  it: Riprendi
+  pl: Wznów
+  uk: Продовжити
 ops.state_paused:
   en: "Paused"
   zh-TW: "已暫停"
@@ -3075,6 +4253,10 @@ ops.state_paused:
   fr: "Suspendu"
   ko: "일시 중지됨"
   th: "หยุดชั่วคราวแล้ว"
+  vi: Đã tạm dừng
+  it: In pausa
+  pl: Wstrzymano
+  uk: Призупинено
 verify.failed_one:
   en: "1 copy doesn't match its original: %{names}"
   zh-TW: "%{count} 個複本與原檔不符：%{names}"
@@ -3087,6 +4269,10 @@ verify.failed_one:
   fr: "1 copie ne correspond pas à son original : %{names}"
   ko: "복사본 1개가 원본과 일치하지 않습니다: %{names}"
   th: "สำเนา 1 รายการไม่ตรงกับต้นฉบับ: %{names}"
+  vi: "%{count} bản sao không khớp với bản gốc: %{names}"
+  it: "1 copia non corrisponde all’originale: %{names}"
+  pl: "1 kopia nie zgadza się z oryginałem: %{names}"
+  uk: "1 копія не збігається з оригіналом: %{names}"
 verify.failed_other:
   en: "%{count} copies don't match their originals: %{names}"
   zh-TW: "%{count} 個複本與原檔不符：%{names}"
@@ -3099,6 +4285,10 @@ verify.failed_other:
   fr: "%{count} copies ne correspondent pas à leurs originaux : %{names}"
   ko: "복사본 %{count}개가 원본과 일치하지 않습니다: %{names}"
   th: "สำเนา %{count} รายการไม่ตรงกับต้นฉบับ: %{names}"
+  vi: "%{count} bản sao không khớp với bản gốc: %{names}"
+  it: "%{count} copie non corrispondono agli originali: %{names}"
+  pl: "Kopie niezgodne z oryginałami: %{count}: %{names}"
+  uk: "Копії, що не збігаються з оригіналами (%{count}): %{names}"
 verify.more:
   en: " and %{count} more"
   zh-TW: "，另有 %{count} 項"
@@ -3111,6 +4301,10 @@ verify.more:
   fr: " et %{count} autre(s)"
   ko: " 외 %{count}개"
   th: " และอีก %{count} รายการ"
+  vi: " và %{count} mục khác"
+  it: " e altri %{count}"
+  pl: ", i inne: %{count}"
+  uk: " і ще %{count}"
 verify.reason_missing:
   en: "%{name} (missing)"
   zh-TW: "%{name}（不見了）"
@@ -3123,6 +4317,10 @@ verify.reason_missing:
   fr: "%{name} (manquant)"
   ko: "%{name}(없음)"
   th: "%{name} (หายไป)"
+  vi: "%{name} (bị thiếu)"
+  it: "%{name} (mancante)"
+  pl: "%{name} (brak)"
+  uk: "%{name} (відсутній)"
 verify.reason_size:
   en: "%{name} (different size)"
   zh-TW: "%{name}（大小不同）"
@@ -3135,6 +4333,10 @@ verify.reason_size:
   fr: "%{name} (taille différente)"
   ko: "%{name}(크기가 다름)"
   th: "%{name} (ขนาดต่างกัน)"
+  vi: "%{name} (kích cỡ khác nhau)"
+  it: "%{name} (dimensione diversa)"
+  pl: "%{name} (inny rozmiar)"
+  uk: "%{name} (інший розмір)"
 verify.reason_content:
   en: "%{name} (different content)"
   zh-TW: "%{name}（內容不同）"
@@ -3147,6 +4349,10 @@ verify.reason_content:
   fr: "%{name} (contenu différent)"
   ko: "%{name}(내용이 다름)"
   th: "%{name} (เนื้อหาต่างกัน)"
+  vi: "%{name} (nội dung khác nhau)"
+  it: "%{name} (contenuto diverso)"
+  pl: "%{name} (inna zawartość)"
+  uk: "%{name} (інший вміст)"
 verify.reason_unreadable:
   en: "%{name} (can't read: %{error})"
   zh-TW: "%{name}（無法讀取：%{error}）"
@@ -3159,6 +4365,10 @@ verify.reason_unreadable:
   fr: "%{name} (illisible : %{error})"
   ko: "%{name}(읽을 수 없음: %{error})"
   th: "%{name} (อ่านไม่ได้: %{error})"
+  vi: "%{name} (không đọc được: %{error})"
+  it: "%{name} (impossibile leggere: %{error})"
+  pl: "%{name} (nie można odczytać: %{error})"
+  uk: "%{name} (не вдалося прочитати: %{error})"
 # ─── Cloud file states (badge tooltips)
 cloud.online_only:
   en: "Online-only"
@@ -3172,6 +4382,10 @@ cloud.online_only:
   fr: "En ligne uniquement"
   ko: "온라인 전용"
   th: "ออนไลน์เท่านั้น"
+  vi: Chỉ trực tuyến
+  it: Solo online
+  pl: Tylko online
+  uk: Лише онлайн
 cloud.local:
   en: "Available on this device"
   zh-TW: "可在此裝置上使用"
@@ -3184,6 +4398,10 @@ cloud.local:
   fr: "Disponible sur cet appareil"
   ko: "이 장치에서 사용 가능"
   th: "พร้อมใช้งานบนอุปกรณ์นี้"
+  vi: Khả dụng trên thiết bị này
+  it: Disponibile su questo dispositivo
+  pl: Dostępne na tym urządzeniu
+  uk: Доступно на цьому пристрої
 cloud.pinned:
   en: "Always available on this device"
   zh-TW: "一律可在此裝置上使用"
@@ -3196,6 +4414,10 @@ cloud.pinned:
   fr: "Toujours disponible sur cet appareil"
   ko: "항상 이 장치에서 사용 가능"
   th: "พร้อมใช้งานบนอุปกรณ์นี้เสมอ"
+  vi: Luôn khả dụng trên thiết bị này
+  it: Sempre disponibile su questo dispositivo
+  pl: Zawsze dostępne na tym urządzeniu
+  uk: Завжди доступно на цьому пристрої
 cloud.syncing:
   en: "Syncing"
   zh-TW: "正在同步"
@@ -3208,6 +4430,10 @@ cloud.syncing:
   fr: "Synchronisation"
   ko: "동기화하는 중"
   th: "กำลังซิงค์"
+  vi: Đang đồng bộ hóa
+  it: In sincronizzazione
+  pl: Synchronizowanie
+  uk: Синхронізація…
 cloud.not_synced:
   en: "Not synced yet, or the sync client reported a problem"
   zh-TW: "尚未同步，或同步用戶端回報了問題"
@@ -3220,6 +4446,10 @@ cloud.not_synced:
   fr: "Pas encore synchronisé, ou le client de synchronisation a signalé un problème"
   ko: "아직 동기화되지 않았거나 동기화 클라이언트에서 문제가 보고되었습니다"
   th: "ยังไม่ได้ซิงค์ หรือไคลเอนต์ซิงค์รายงานปัญหา"
+  vi: Chưa đồng bộ, hoặc ứng dụng đồng bộ đã báo có sự cố
+  it: Non ancora sincronizzato oppure il client di sincronizzazione ha segnalato un problema
+  pl: Jeszcze nie zsynchronizowano lub klient synchronizacji zgłosił problem
+  uk: Ще не синхронізовано, або клієнт синхронізації повідомив про проблему
 shelf.title:
   en: Shelf
   zh-TW: 暫存架
@@ -3232,18 +4462,42 @@ shelf.title:
   fr: "Étagère"
   ko: "임시 보관함"
   th: "ชั้นวาง"
+  vi: Ngăn tạm
+  it: Scaffale
+  pl: Półka
+  uk: Полиця
 shelf.tip:
-  en: "Collect files from different folders here, then copy or move them together. Drop files here or press Ctrl+Shift+A."
-  zh-TW: "把不同資料夾的檔案先收集到這裡，再一起複製或移動。把檔案拖到這裡，或按 Ctrl+Shift+A。"
-  zh-CN: "把不同文件夹的文件先收集到这里，再一起复制或移动。把文件拖到这里，或按 Ctrl+Shift+A。"
-  de: Sammeln Sie hier Dateien aus verschiedenen Ordnern und kopieren oder verschieben Sie sie gemeinsam. Dateien hierher ziehen oder Strg+Umschalt+A drücken.
-  es: Reúna aquí archivos de distintas carpetas y cópielos o muévalos juntos. Suelte archivos aquí o presione Ctrl+Shift+A.
-  pt-BR: Reúna aqui arquivos de pastas diferentes e depois copie ou mova todos juntos. Solte arquivos aqui ou pressione Ctrl+Shift+A.
-  ja: 別々のフォルダーのファイルをここに集めて、まとめてコピーや移動ができます。ここにファイルをドロップするか、Ctrl+Shift+A を押してください。
-  ru: "Собирайте здесь файлы из разных папок, а затем копируйте или перемещайте их вместе. Перетащите файлы сюда или нажмите Ctrl+Shift+A."
-  fr: "Rassemblez ici des fichiers de différents dossiers, puis copiez-les ou déplacez-les ensemble. Déposez des fichiers ici ou appuyez sur Ctrl+Shift+A."
-  ko: "서로 다른 폴더의 파일을 여기에 모아 한꺼번에 복사하거나 이동할 수 있습니다. 여기에 파일을 놓거나 Ctrl+Shift+A를 누르세요."
-  th: "รวบรวมไฟล์จากโฟลเดอร์ต่างๆ ไว้ที่นี่ แล้วคัดลอกหรือย้ายพร้อมกัน ลากไฟล์มาวางที่นี่หรือกด Ctrl+Shift+A"
+  en: "Collect files from different folders here, then copy or move them together. Drop files here"
+  zh-TW: "把不同資料夾的檔案先收集到這裡，再一起複製或移動。把檔案拖到這裡"
+  zh-CN: "把不同文件夹的文件先收集到这里，再一起复制或移动。把文件拖到这里"
+  de: Sammeln Sie hier Dateien aus verschiedenen Ordnern und kopieren oder verschieben Sie sie gemeinsam. Dateien hierher ziehen
+  es: Reúna aquí archivos de distintas carpetas y cópielos o muévalos juntos. Suelte archivos aquí
+  pt-BR: Reúna aqui arquivos de pastas diferentes e depois copie ou mova todos juntos. Solte arquivos aqui
+  ja: 別々のフォルダーのファイルをここに集めて、まとめてコピーや移動ができます。ここにファイルをドロップしてください
+  ru: "Собирайте здесь файлы из разных папок, а затем копируйте или перемещайте их вместе. Перетащите файлы сюда"
+  fr: "Rassemblez ici des fichiers de différents dossiers, puis copiez-les ou déplacez-les ensemble. Déposez des fichiers ici"
+  ko: "서로 다른 폴더의 파일을 여기에 모아 한꺼번에 복사하거나 이동할 수 있습니다. 여기에 파일을 놓으세요"
+  th: "รวบรวมไฟล์จากโฟลเดอร์ต่างๆ ไว้ที่นี่ แล้วคัดลอกหรือย้ายพร้อมกัน ลากไฟล์มาวางที่นี่"
+  vi: Gom các tệp từ nhiều thư mục khác nhau vào đây, rồi sao chép hoặc di chuyển chúng cùng lúc. Thả tệp vào đây
+  it: Raccogli qui i file di cartelle diverse, poi copiali o spostali insieme. Trascina qui i file
+  pl: Zbieraj tutaj pliki z różnych folderów, a potem skopiuj je lub przenieś razem. Upuść pliki tutaj
+  uk: Збирайте тут файли з різних папок, а потім копіюйте чи переміщуйте їх разом. Перетягніть файли сюди
+shelf.tip_key:
+  en: "Or press %{shortcut}."
+  zh-TW: "或按 %{shortcut}。"
+  zh-CN: "或按 %{shortcut}。"
+  de: "Oder %{shortcut} drücken."
+  es: "O presione %{shortcut}."
+  pt-BR: "Ou pressione %{shortcut}."
+  ja: "または %{shortcut} を押してください。"
+  ru: "Или нажмите %{shortcut}."
+  fr: "Ou appuyez sur %{shortcut}."
+  ko: "또는 %{shortcut} 키를 누르세요."
+  th: " หรือกด %{shortcut}"
+  vi: Hoặc nhấn %{shortcut}.
+  it: Oppure premi %{shortcut}.
+  pl: Lub naciśnij %{shortcut}.
+  uk: Або натисніть %{shortcut}.
 shelf.empty:
   en: "Drop files here"
   zh-TW: "把檔案拖到這裡"
@@ -3256,6 +4510,10 @@ shelf.empty:
   fr: "Déposez des fichiers ici"
   ko: "여기에 파일을 놓으세요"
   th: "ลากไฟล์มาวางที่นี่"
+  vi: Thả tệp vào đây
+  it: Trascina qui i file
+  pl: Upuść pliki tutaj
+  uk: Перетягніть файли сюди
 shelf.copy_here:
   en: Copy here
   zh-TW: 複製到這裡
@@ -3268,6 +4526,10 @@ shelf.copy_here:
   fr: "Copier ici"
   ko: "여기에 복사"
   th: "คัดลอกมาที่นี่"
+  vi: Sao chép vào đây
+  it: Copia qui
+  pl: Kopiuj tutaj
+  uk: Копіювати сюди
 shelf.move_here:
   en: Move here
   zh-TW: 移動到這裡
@@ -3280,6 +4542,10 @@ shelf.move_here:
   fr: "Déplacer ici"
   ko: "여기로 이동"
   th: "ย้ายมาที่นี่"
+  vi: Di chuyển đến đây
+  it: Sposta qui
+  pl: Przenieś tutaj
+  uk: Перемістити
 shelf.copy_to:
   en: "Copy the items to %{name}"
   zh-TW: "把項目複製到 %{name}"
@@ -3292,6 +4558,10 @@ shelf.copy_to:
   fr: "Copier les éléments vers %{name}"
   ko: "항목을 %{name}(으)로 복사"
   th: "คัดลอกรายการไปยัง %{name}"
+  vi: Sao chép các mục đến %{name}
+  it: Copia gli elementi in %{name}
+  pl: "Kopiuj elementy do: %{name}"
+  uk: "Копіювати елементи до: %{name}"
 shelf.move_to:
   en: "Move the items to %{name}; they leave the shelf"
   zh-TW: "把項目移動到 %{name}，並從暫存架移除"
@@ -3304,6 +4574,10 @@ shelf.move_to:
   fr: "Déplacer les éléments vers %{name} ; ils quittent l'étagère"
   ko: "항목을 %{name}(으)로 이동합니다. 임시 보관함에서는 사라집니다"
   th: "ย้ายรายการไปยัง %{name} รายการจะออกจากชั้นวาง"
+  vi: Di chuyển các mục đến %{name}; chúng sẽ rời khỏi ngăn tạm
+  it: Sposta gli elementi in %{name}; lasciano lo scaffale
+  pl: "Przenieś elementy do: %{name}; znikną z półki"
+  uk: "Перемістити елементи до: %{name}; вони зникнуть з полиці"
 shelf.no_folder:
   en: "Open a folder first"
   zh-TW: "請先開啟一個資料夾"
@@ -3316,6 +4590,10 @@ shelf.no_folder:
   fr: "Ouvrez d'abord un dossier"
   ko: "먼저 폴더를 여세요"
   th: "เปิดโฟลเดอร์ก่อน"
+  vi: Hãy mở một thư mục trước
+  it: Apri prima una cartella
+  pl: Najpierw otwórz folder
+  uk: Спершу відкрийте папку
 shelf.clear:
   en: Clear shelf
   zh-TW: 清空暫存架
@@ -3328,6 +4606,10 @@ shelf.clear:
   fr: "Vider l'étagère"
   ko: "임시 보관함 비우기"
   th: "ล้างชั้นวาง"
+  vi: Xóa ngăn tạm
+  it: Svuota scaffale
+  pl: Wyczyść półkę
+  uk: Очистити полицю
 shelf.clear_short:
   en: Clear
   zh-TW: 清空
@@ -3340,6 +4622,10 @@ shelf.clear_short:
   fr: "Vider"
   ko: "비우기"
   th: "ล้าง"
+  vi: Xóa
+  it: Cancella
+  pl: Wyczyść
+  uk: Очистити
 shelf.remove:
   en: Remove from shelf
   zh-TW: 從暫存架移除
@@ -3352,6 +4638,10 @@ shelf.remove:
   fr: "Retirer de l'étagère"
   ko: "임시 보관함에서 제거"
   th: "นำออกจากชั้นวาง"
+  vi: Loại bỏ khỏi ngăn tạm
+  it: Rimuovi dallo scaffale
+  pl: Usuń z półki
+  uk: Вилучити з полиці
 shelf.show_in_folder:
   en: Show in folder
   zh-TW: 在資料夾中顯示
@@ -3364,6 +4654,10 @@ shelf.show_in_folder:
   fr: "Afficher dans le dossier"
   ko: "폴더에서 표시"
   th: "แสดงในโฟลเดอร์"
+  vi: Hiển thị trong thư mục
+  it: Mostra nella cartella
+  pl: Pokaż w folderze
+  uk: Показати в папці
 shelf.missing:
   en: "No longer at %{path}"
   zh-TW: "已不在 %{path}"
@@ -3376,6 +4670,10 @@ shelf.missing:
   fr: "Ne se trouve plus dans %{path}"
   ko: "%{path}에 더 이상 없습니다"
   th: "ไม่อยู่ที่ %{path} แล้ว"
+  vi: Không còn ở %{path}
+  it: Non più in %{path}
+  pl: "Już nie ma w: %{path}"
+  uk: Його більше немає в %{path}
 shelf.missing_short:
   en: Missing
   zh-TW: 找不到
@@ -3388,6 +4686,10 @@ shelf.missing_short:
   fr: "Manquant"
   ko: "없음"
   th: "หายไป"
+  vi: Bị thiếu
+  it: Mancante
+  pl: Brak
+  uk: Не знайдено
 shelf.added_one:
   en: "Added 1 item to the shelf"
   zh-TW: "已將 %{count} 個項目加到暫存架"
@@ -3400,6 +4702,10 @@ shelf.added_one:
   fr: "1 élément ajouté à l'étagère"
   ko: "항목 1개를 임시 보관함에 추가했습니다"
   th: "เพิ่ม 1 รายการลงในชั้นวางแล้ว"
+  vi: Đã thêm %{count} mục vào ngăn tạm
+  it: 1 elemento aggiunto allo scaffale
+  pl: Dodano 1 element do półki
+  uk: На полицю додано 1 елемент
 shelf.added_other:
   en: "Added %{count} items to the shelf"
   zh-TW: "已將 %{count} 個項目加到暫存架"
@@ -3412,6 +4718,10 @@ shelf.added_other:
   fr: "%{count} éléments ajoutés à l'étagère"
   ko: "항목 %{count}개를 임시 보관함에 추가했습니다"
   th: "เพิ่ม %{count} รายการลงในชั้นวางแล้ว"
+  vi: Đã thêm %{count} mục vào ngăn tạm
+  it: "%{count} elementi aggiunti allo scaffale"
+  pl: "Elementy dodane do półki: %{count}"
+  uk: "На полицю додано елементів: %{count}"
 shelf.already_one:
   en: "Already on the shelf"
   zh-TW: "已在暫存架上"
@@ -3424,6 +4734,10 @@ shelf.already_one:
   fr: "Déjà sur l'étagère"
   ko: "이미 임시 보관함에 있습니다"
   th: "อยู่ในชั้นวางแล้ว"
+  vi: Đã có trong ngăn tạm
+  it: Già nello scaffale
+  pl: Już jest na półce
+  uk: Уже на полиці
 shelf.already_other:
   en: "All %{count} are already on the shelf"
   zh-TW: "這 %{count} 個項目都已在暫存架上"
@@ -3436,6 +4750,10 @@ shelf.already_other:
   fr: "Les %{count} sont déjà sur l'étagère"
   ko: "%{count}개 모두 이미 임시 보관함에 있습니다"
   th: "ทั้ง %{count} รายการอยู่ในชั้นวางแล้ว"
+  vi: Cả %{count} mục đã có trong ngăn tạm
+  it: Tutti i %{count} sono già nello scaffale
+  pl: "Wszystkie są już na półce (liczba: %{count})"
+  uk: "Уже на полиці: %{count}"
 shelf.nothing_to_do:
   en: "The shelf's items are already in this folder"
   zh-TW: "暫存架上的項目已在這個資料夾中"
@@ -3448,6 +4766,10 @@ shelf.nothing_to_do:
   fr: "Les éléments de l'étagère sont déjà dans ce dossier"
   ko: "임시 보관함의 항목이 이미 이 폴더에 있습니다"
   th: "รายการในชั้นวางอยู่ในโฟลเดอร์นี้แล้ว"
+  vi: Các mục trong ngăn tạm đã nằm trong thư mục này
+  it: Gli elementi dello scaffale sono già in questa cartella
+  pl: Elementy z półki są już w tym folderze
+  uk: Елементи полиці вже в цій папці
 conflict.title:
   en: "Some names are already taken"
   zh-TW: "有些名稱已被使用"
@@ -3460,6 +4782,10 @@ conflict.title:
   fr: "Certains noms sont déjà pris"
   ko: "이름이 같은 항목이 있습니다"
   th: "บางชื่อซ้ำกัน"
+  vi: Một số tên đã được sử dụng
+  it: Alcuni nomi sono già in uso
+  pl: Niektóre nazwy są już zajęte
+  uk: Деякі імена вже зайняті
 conflict.one:
   en: "“%{dest}” already has an item named “%{name}”."
   zh-TW: "「%{dest}」裡已經有名為「%{name}」的項目。"
@@ -3472,6 +4798,10 @@ conflict.one:
   fr: "« %{dest} » contient déjà un élément nommé « %{name} »."
   ko: "“%{dest}”에 “%{name}”(이)라는 이름의 항목이 이미 있습니다."
   th: "“%{dest}” มีรายการชื่อ “%{name}” อยู่แล้ว"
+  vi: "“%{dest}” đã có một mục tên “%{name}”."
+  it: In “%{dest}” esiste già un elemento chiamato “%{name}”.
+  pl: W „%{dest}” istnieje już element o nazwie „%{name}”.
+  uk: У «%{dest}» уже є елемент з іменем «%{name}».
 conflict.many:
   en: "%{count} items have names already taken in “%{dest}”."
   zh-TW: "有 %{count} 個項目的名稱在「%{dest}」裡已被使用。"
@@ -3484,6 +4814,10 @@ conflict.many:
   fr: "%{count} éléments ont des noms déjà pris dans « %{dest} »."
   ko: "항목 %{count}개와 같은 이름이 “%{dest}”에 이미 있습니다."
   th: "%{count} รายการมีชื่อซ้ำกับรายการใน “%{dest}”"
+  vi: "%{count} mục có tên đã được sử dụng trong “%{dest}”."
+  it: "%{count} elementi hanno nomi già in uso in “%{dest}”."
+  pl: "Nazwy są już zajęte w „%{dest}” (elementy: %{count})."
+  uk: "Елементів, імена яких уже зайняті в «%{dest}»: %{count}."
 conflict.merged:
   en: "Folders with the same name are merged, and same-named items inside them are listed too."
   zh-TW: "同名的資料夾會合併，其中同名的項目也列在下面。"
@@ -3496,6 +4830,10 @@ conflict.merged:
   fr: "Les dossiers du même nom sont fusionnés, et les éléments du même nom qu'ils contiennent sont aussi listés."
   ko: "이름이 같은 폴더는 병합되며, 그 안에서 이름이 겹치는 항목도 여기에 표시됩니다."
   th: "โฟลเดอร์ที่ชื่อเหมือนกันจะถูกรวมเข้าด้วยกัน และรายการที่ชื่อซ้ำกันภายในโฟลเดอร์เหล่านั้นจะแสดงในรายการด้วย"
+  vi: Các thư mục cùng tên sẽ được gộp lại, và các mục cùng tên bên trong chúng cũng được liệt kê.
+  it: Le cartelle con lo stesso nome vengono unite e anche gli elementi con lo stesso nome al loro interno sono elencati.
+  pl: Foldery o tej samej nazwie są scalane, a elementy o tych samych nazwach w nich są również wymienione.
+  uk: Папки з однаковими іменами об’єднуються, а елементи всередині них з однаковими іменами теж наведено.
 conflict.for_all:
   en: "For all:"
   zh-TW: "全部："
@@ -3508,6 +4846,10 @@ conflict.for_all:
   fr: "Pour tous :"
   ko: "모두:"
   th: "สำหรับทั้งหมด:"
+  vi: "Cho tất cả:"
+  it: "Per tutti:"
+  pl: "Dla wszystkich:"
+  uk: "Для всіх:"
 conflict.all_keep_both:
   en: "Keep both"
   zh-TW: "全部保留兩者"
@@ -3520,6 +4862,10 @@ conflict.all_keep_both:
   fr: "Conserver les deux"
   ko: "모두 둘 다 유지"
   th: "เก็บทั้งสอง"
+  vi: Giữ cả hai
+  it: Mantieni entrambi
+  pl: Zachowaj oba
+  uk: Залишити обидва
 conflict.all_replace:
   en: "Replace all"
   zh-TW: "全部取代"
@@ -3532,6 +4878,10 @@ conflict.all_replace:
   fr: "Tout remplacer"
   ko: "모두 바꾸기"
   th: "แทนที่ทั้งหมด"
+  vi: Thay thế tất cả
+  it: Sostituisci tutti
+  pl: Zamień wszystkie
+  uk: Замінити все
 conflict.all_skip:
   en: "Skip all"
   zh-TW: "全部略過"
@@ -3544,6 +4894,10 @@ conflict.all_skip:
   fr: "Tout ignorer"
   ko: "모두 건너뛰기"
   th: "ข้ามทั้งหมด"
+  vi: Bỏ qua tất cả
+  it: Salta tutti
+  pl: Pomiń wszystkie
+  uk: Пропустити все
 conflict.keep_both:
   en: "Keep both"
   zh-TW: "兩者都保留"
@@ -3556,6 +4910,10 @@ conflict.keep_both:
   fr: "Conserver les deux"
   ko: "둘 다 유지"
   th: "เก็บทั้งสอง"
+  vi: Giữ cả hai
+  it: Mantieni entrambi
+  pl: Zachowaj oba
+  uk: Залишити обидва
 conflict.replace:
   en: "Replace"
   zh-TW: "取代"
@@ -3568,6 +4926,10 @@ conflict.replace:
   fr: "Remplacer"
   ko: "바꾸기"
   th: "แทนที่"
+  vi: Thay thế
+  it: Sostituisci
+  pl: Zamień
+  uk: Замінити
 conflict.skip:
   en: "Skip"
   zh-TW: "略過"
@@ -3580,6 +4942,10 @@ conflict.skip:
   fr: "Ignorer"
   ko: "건너뛰기"
   th: "ข้าม"
+  vi: Bỏ qua
+  it: Salta
+  pl: Pomiń
+  uk: Пропустити
 conflict.go:
   en: "Continue"
   zh-TW: "繼續"
@@ -3592,6 +4958,10 @@ conflict.go:
   fr: "Continuer"
   ko: "계속"
   th: "ดำเนินการต่อ"
+  vi: Tiếp tục
+  it: Continua
+  pl: Kontynuuj
+  uk: Продовжити
 conflict.said_all:
   en: "Set to %{choice}: %{count}. Press %{go} to start"
   zh-TW: "%{count} 項已設為「%{choice}」，按「%{go}」開始"
@@ -3604,6 +4974,10 @@ conflict.said_all:
   fr: "Réglé sur « %{choice} » : %{count}. Appuyez sur « %{go} » pour commencer"
   ko: "%{count}개 항목을 '%{choice}'(으)로 설정했습니다. '%{go}'을(를) 누르면 시작합니다"
   th: "ตั้งเป็น %{choice}: %{count} รายการ กด %{go} เพื่อเริ่ม"
+  vi: Đã đặt %{count} mục thành “%{choice}”. Nhấn %{go} để bắt đầu
+  it: "Impostati su “%{choice}”: %{count}. Premi %{go} per iniziare"
+  pl: "Ustawiono „%{choice}”: %{count}. Naciśnij „%{go}”, aby rozpocząć"
+  uk: "Вибрано «%{choice}»: %{count}. Натисніть «%{go}», щоб почати"
 conflict.list:
   en: "Items whose names are taken"
   zh-TW: "名稱已被使用的項目"
@@ -3616,6 +4990,10 @@ conflict.list:
   fr: "Éléments dont les noms sont pris"
   ko: "이름이 겹치는 항목"
   th: "รายการที่ชื่อซ้ำ"
+  vi: Các mục có tên đã được sử dụng
+  it: Elementi i cui nomi sono già in uso
+  pl: Elementy, których nazwy są zajęte
+  uk: Елементи із зайнятими іменами
 conflict.incoming:
   en: "This item: %{details}"
   zh-TW: "這個項目：%{details}"
@@ -3628,6 +5006,10 @@ conflict.incoming:
   fr: "Cet élément : %{details}"
   ko: "이 항목: %{details}"
   th: "รายการนี้: %{details}"
+  vi: "Mục này: %{details}"
+  it: "Questo elemento: %{details}"
+  pl: "Ten element: %{details}"
+  uk: "Цей елемент: %{details}"
 conflict.existing:
   en: "Already there: %{details}"
   zh-TW: "已有的：%{details}"
@@ -3640,6 +5022,10 @@ conflict.existing:
   fr: "Déjà présent : %{details}"
   ko: "이미 있음: %{details}"
   th: "ที่มีอยู่แล้ว: %{details}"
+  vi: "Đã có ở đó: %{details}"
+  it: "Già presente: %{details}"
+  pl: "Już tam jest: %{details}"
+  uk: "Уже там: %{details}"
 conflict.folder:
   en: "Folder"
   zh-TW: "資料夾"
@@ -3652,6 +5038,10 @@ conflict.folder:
   fr: "Dossier"
   ko: "폴더"
   th: "โฟลเดอร์"
+  vi: Thư mục
+  it: Cartella
+  pl: Folder
+  uk: Папка
 conflict.newer:
   en: "Newer"
   zh-TW: "較新"
@@ -3664,6 +5054,10 @@ conflict.newer:
   fr: "Plus récent"
   ko: "더 최신"
   th: "ใหม่กว่า"
+  vi: Mới hơn
+  it: Più recente
+  pl: Nowszy
+  uk: Новіший
 elevate.title_copy:
   en: "Copying to “%{place}” needs administrator permission"
   zh-TW: "複製到「%{place}」需要系統管理員權限"
@@ -3676,6 +5070,10 @@ elevate.title_copy:
   fr: "La copie vers « %{place} » nécessite des autorisations d'administrateur"
   ko: "“%{place}”(으)로 복사하려면 관리자 권한이 필요합니다"
   th: "การคัดลอกไปยัง “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Sao chép đến “%{place}” cần quyền quản trị viên
+  it: La copia in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Kopiowanie do „%{place}” wymaga uprawnień administratora
+  uk: Для копіювання до «%{place}» потрібен дозвіл адміністратора
 elevate.title_move:
   en: "Moving to “%{place}” needs administrator permission"
   zh-TW: "移動到「%{place}」需要系統管理員權限"
@@ -3688,6 +5086,10 @@ elevate.title_move:
   fr: "Le déplacement vers « %{place} » nécessite des autorisations d'administrateur"
   ko: "“%{place}”(으)로 이동하려면 관리자 권한이 필요합니다"
   th: "การย้ายไปยัง “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Di chuyển đến “%{place}” cần quyền quản trị viên
+  it: Lo spostamento in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Przenoszenie do „%{place}” wymaga uprawnień administratora
+  uk: Для переміщення до «%{place}» потрібен дозвіл адміністратора
 elevate.title_delete:
   en: "Deleting “%{name}” needs administrator permission"
   zh-TW: "刪除「%{name}」需要系統管理員權限"
@@ -3700,6 +5102,10 @@ elevate.title_delete:
   fr: "La suppression de « %{name} » nécessite des autorisations d'administrateur"
   ko: "“%{name}”을(를) 삭제하려면 관리자 권한이 필요합니다"
   th: "การลบ “%{name}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Xóa “%{name}” cần quyền quản trị viên
+  it: L’eliminazione di “%{name}” richiede l’autorizzazione di un amministratore
+  pl: Usunięcie „%{name}” wymaga uprawnień administratora
+  uk: Для видалення «%{name}» потрібен дозвіл адміністратора
 elevate.title_delete_many:
   en: "Deleting %{count} items needs administrator permission"
   zh-TW: "刪除 %{count} 個項目需要系統管理員權限"
@@ -3712,6 +5118,10 @@ elevate.title_delete_many:
   fr: "La suppression de %{count} éléments nécessite des autorisations d'administrateur"
   ko: "항목 %{count}개를 삭제하려면 관리자 권한이 필요합니다"
   th: "การลบ %{count} รายการต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Xóa %{count} mục cần quyền quản trị viên
+  it: L’eliminazione di %{count} elementi richiede l’autorizzazione di un amministratore
+  pl: "Usunięcie elementów wymaga uprawnień administratora (liczba: %{count})"
+  uk: Для видалення елементів (%{count}) потрібен дозвіл адміністратора
 elevate.title_rename:
   en: "Renaming “%{name}” needs administrator permission"
   zh-TW: "重新命名「%{name}」需要系統管理員權限"
@@ -3724,6 +5134,10 @@ elevate.title_rename:
   fr: "Le renommage de « %{name} » nécessite des autorisations d'administrateur"
   ko: "“%{name}”의 이름을 바꾸려면 관리자 권한이 필요합니다"
   th: "การเปลี่ยนชื่อ “%{name}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Đổi tên “%{name}” cần quyền quản trị viên
+  it: La ridenominazione di “%{name}” richiede l’autorizzazione di un amministratore
+  pl: Zmiana nazwy „%{name}” wymaga uprawnień administratora
+  uk: Для перейменування «%{name}» потрібен дозвіл адміністратора
 elevate.title_rename_many:
   en: "Renaming %{count} items needs administrator permission"
   zh-TW: "重新命名 %{count} 個項目需要系統管理員權限"
@@ -3736,6 +5150,10 @@ elevate.title_rename_many:
   fr: "Le renommage de %{count} éléments nécessite des autorisations d'administrateur"
   ko: "항목 %{count}개의 이름을 바꾸려면 관리자 권한이 필요합니다"
   th: "การเปลี่ยนชื่อ %{count} รายการต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Đổi tên %{count} mục cần quyền quản trị viên
+  it: La ridenominazione di %{count} elementi richiede l’autorizzazione di un amministratore
+  pl: "Zmiana nazw elementów wymaga uprawnień administratora (liczba: %{count})"
+  uk: Для перейменування елементів (%{count}) потрібен дозвіл адміністратора
 elevate.title_new_folder:
   en: "Creating a folder in “%{place}” needs administrator permission"
   zh-TW: "在「%{place}」中新增資料夾需要系統管理員權限"
@@ -3748,6 +5166,10 @@ elevate.title_new_folder:
   fr: "La création d'un dossier dans « %{place} » nécessite des autorisations d'administrateur"
   ko: "“%{place}”에 폴더를 만들려면 관리자 권한이 필요합니다"
   th: "การสร้างโฟลเดอร์ใน “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Tạo thư mục trong “%{place}” cần quyền quản trị viên
+  it: La creazione di una cartella in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Utworzenie folderu w „%{place}” wymaga uprawnień administratora
+  uk: Для створення папки в «%{place}» потрібен дозвіл адміністратора
 elevate.title_new_file:
   en: "Creating a file in “%{place}” needs administrator permission"
   zh-TW: "在「%{place}」中新增檔案需要系統管理員權限"
@@ -3760,6 +5182,10 @@ elevate.title_new_file:
   fr: "La création d'un fichier dans « %{place} » nécessite des autorisations d'administrateur"
   ko: "“%{place}”에 파일을 만들려면 관리자 권한이 필요합니다"
   th: "การสร้างไฟล์ใน “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Tạo tệp trong “%{place}” cần quyền quản trị viên
+  it: La creazione di un file in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Utworzenie pliku w „%{place}” wymaga uprawnień administratora
+  uk: Для створення файлу в «%{place}» потрібен дозвіл адміністратора
 elevate.waiting_one:
   en: "1 item waiting · %{done} done"
   zh-TW: "%{count} 個項目等待中 · 已完成 %{done} 個"
@@ -3772,6 +5198,10 @@ elevate.waiting_one:
   fr: "1 élément en attente · %{done} effectués"
   ko: "항목 1개 대기 중 · %{done}개 완료"
   th: "รออยู่ 1 รายการ · เสร็จแล้ว %{done}"
+  vi: "%{count} mục đang chờ · đã xong %{done}"
+  it: 1 elemento in attesa · %{done} completati
+  pl: "1 element oczekuje · gotowe: %{done}"
+  uk: "1 елемент очікує · виконано: %{done}"
 elevate.waiting_other:
   en: "%{count} items waiting · %{done} done"
   zh-TW: "%{count} 個項目等待中 · 已完成 %{done} 個"
@@ -3784,6 +5214,10 @@ elevate.waiting_other:
   fr: "%{count} éléments en attente · %{done} effectués"
   ko: "항목 %{count}개 대기 중 · %{done}개 완료"
   th: "รออยู่ %{count} รายการ · เสร็จแล้ว %{done}"
+  vi: "%{count} mục đang chờ · đã xong %{done}"
+  it: "%{count} elementi in attesa · %{done} completati"
+  pl: "Elementy oczekujące: %{count} · gotowe: %{done}"
+  uk: "Очікує елементів: %{count} · виконано: %{done}"
 elevate.items_waiting_one:
   en: "1 item waiting"
   zh-TW: "%{count} 個項目等待中"
@@ -3796,6 +5230,10 @@ elevate.items_waiting_one:
   fr: "1 élément en attente"
   ko: "항목 1개 대기 중"
   th: "รออยู่ 1 รายการ"
+  vi: "%{count} mục đang chờ"
+  it: 1 elemento in attesa
+  pl: 1 element oczekuje
+  uk: 1 елемент очікує
 elevate.items_waiting_other:
   en: "%{count} items waiting"
   zh-TW: "%{count} 個項目等待中"
@@ -3808,6 +5246,10 @@ elevate.items_waiting_other:
   fr: "%{count} éléments en attente"
   ko: "항목 %{count}개 대기 중"
   th: "รออยู่ %{count} รายการ"
+  vi: "%{count} mục đang chờ"
+  it: "%{count} elementi in attesa"
+  pl: "Elementy oczekujące: %{count}"
+  uk: "Очікує елементів: %{count}"
 elevate.not_approved:
   en: "Not approved. Nothing was changed."
   zh-TW: "未獲同意，沒有做任何變更。"
@@ -3820,6 +5262,10 @@ elevate.not_approved:
   fr: "Non approuvé. Rien n'a été modifié."
   ko: "승인되지 않았습니다. 아무것도 변경되지 않았습니다."
   th: "ไม่ได้รับการอนุมัติ ไม่มีการเปลี่ยนแปลงใดๆ"
+  vi: Chưa được phê duyệt. Không có gì bị thay đổi.
+  it: Non approvato. Non è stato modificato nulla.
+  pl: Nie zatwierdzono. Nic nie zostało zmienione.
+  uk: Не схвалено. Нічого не змінено.
 elevate.skip:
   en: "Skip"
   zh-TW: "略過"
@@ -3832,6 +5278,10 @@ elevate.skip:
   fr: "Ignorer"
   ko: "건너뛰기"
   th: "ข้าม"
+  vi: Bỏ qua
+  it: Salta
+  pl: Pomiń
+  uk: Пропустити
 elevate.continue:
   en: "Continue"
   zh-TW: "繼續"
@@ -3844,6 +5294,10 @@ elevate.continue:
   fr: "Continuer"
   ko: "계속"
   th: "ดำเนินการต่อ"
+  vi: Tiếp tục
+  it: Continua
+  pl: Kontynuuj
+  uk: Продовжити
 elevate.no_prompt:
   en: "This system can't ask for administrator permission (pkexec or a polkit authentication agent is missing)"
   zh-TW: "這個系統無法要求系統管理員權限（缺少 pkexec 或 polkit 驗證代理程式）"
@@ -3856,6 +5310,10 @@ elevate.no_prompt:
   fr: "Ce système ne peut pas demander l'autorisation d'administrateur (pkexec ou un agent d'authentification polkit manque)"
   ko: "이 시스템에서는 관리자 권한을 요청할 수 없습니다 (pkexec 또는 polkit 인증 에이전트가 없음)"
   th: "ระบบนี้ขอสิทธิ์ผู้ดูแลระบบไม่ได้ (ไม่มี pkexec หรือเอเจนต์ยืนยันตัวตนของ polkit)"
+  vi: Hệ thống này không thể yêu cầu quyền quản trị viên (thiếu pkexec hoặc tác nhân xác thực polkit)
+  it: Questo sistema non può richiedere l’autorizzazione di un amministratore (manca pkexec o un agente di autenticazione polkit)
+  pl: Ten system nie może poprosić o uprawnienia administratora (brakuje pkexec lub agenta uwierzytelniania polkit)
+  uk: Ця система не може запитати дозвіл адміністратора (бракує pkexec або агента автентифікації polkit)
 elevate.not_here:
   en: "Administrator permission doesn't reach here: it is on a network share or a mounted remote place, or one is mounted inside it"
   zh-TW: "系統管理員權限無法用在這裡：它位於網路共用資料夾或掛載的遠端位置，或其中掛載了這類位置"
@@ -3868,6 +5326,10 @@ elevate.not_here:
   fr: "L'autorisation d'administrateur ne s'applique pas ici : c'est sur un partage réseau ou un emplacement distant monté, ou l'un d'eux y est monté"
   ko: "관리자 권한이 여기에는 적용되지 않습니다. 네트워크 공유나 마운트된 원격 위치에 있거나, 그 안에 마운트되어 있습니다"
   th: "สิทธิ์ผู้ดูแลระบบใช้กับที่นี่ไม่ได้: อยู่บนการแชร์เครือข่ายหรือตำแหน่งระยะไกลที่เมานต์ไว้ หรือมีตำแหน่งดังกล่าวเมานต์อยู่ภายใน"
+  vi: "Quyền quản trị viên không áp dụng được ở đây: nó nằm trên thư mục chia sẻ mạng hoặc vị trí từ xa đã gắn kết, hoặc có một vị trí như vậy được gắn kết bên trong nó"
+  it: "L’autorizzazione di amministratore non vale qui: si tratta di una condivisione di rete o di una posizione remota montata, oppure ne contiene una"
+  pl: "Uprawnienia administratora nie sięgają tutaj: to udział sieciowy lub zamontowana lokalizacja zdalna albo jest taka zamontowana w środku"
+  uk: "Дозвіл адміністратора сюди не поширюється: це мережева спільна папка, підключене віддалене розташування або в ньому підключено таке розташування"
 elevate.abandoned:
   en: "The operation running as administrator didn't stop when cancelled; Arke stopped waiting for it, and it may still finish"
   zh-TW: "以系統管理員身分執行的作業在取消後沒有停止；Arke 已不再等待，它仍可能完成"
@@ -3880,6 +5342,10 @@ elevate.abandoned:
   fr: "L'opération exécutée en tant qu'administrateur ne s'est pas arrêtée à l'annulation ; Arke a cessé de l'attendre, et elle peut encore se terminer"
   ko: "관리자로 실행 중인 작업이 취소 후에도 멈추지 않았습니다. Arke는 더 이상 기다리지 않지만 작업은 아직 완료될 수 있습니다"
   th: "การดำเนินการที่ทำงานในฐานะผู้ดูแลระบบไม่หยุดเมื่อยกเลิก Arke เลิกรอแล้ว และการดำเนินการอาจยังเสร็จสิ้นได้"
+  vi: Thao tác đang chạy với quyền quản trị viên không dừng khi bị hủy; Arke đã ngừng chờ nó, và nó vẫn có thể hoàn tất
+  it: L’operazione eseguita come amministratore non si è fermata dopo l’annullamento; Arke ha smesso di attenderla e potrebbe comunque terminare
+  pl: Operacja uruchomiona jako administrator nie zatrzymała się po anulowaniu; Arke przestał na nią czekać, a ona może jeszcze się zakończyć
+  uk: Операція, що виконувалася від імені адміністратора, не зупинилася після скасування; Arke більше не чекає на неї, і вона ще може завершитися
 elevate.polkit_description:
   en: "Change files as administrator in Arke"
   zh-TW: "在 Arke 中以系統管理員身分變更檔案"
@@ -3892,6 +5358,10 @@ elevate.polkit_description:
   fr: "Modifier des fichiers en tant qu'administrateur dans Arke"
   ko: "Arke에서 관리자로 파일 변경"
   th: "เปลี่ยนแปลงไฟล์ในฐานะผู้ดูแลระบบใน Arke"
+  vi: Thay đổi tệp với quyền quản trị viên trong Arke
+  it: Modifica file come amministratore in Arke
+  pl: Zmieniaj pliki jako administrator w Arke
+  uk: Змінювати файли від імені адміністратора в Arke
 elevate.polkit_message:
   en: "Arke needs administrator permission to change files that only an administrator may change"
   zh-TW: "Arke 需要系統管理員權限，才能變更只有系統管理員可以變更的檔案"
@@ -3904,3 +5374,7 @@ elevate.polkit_message:
   fr: "Arke a besoin de l'autorisation d'administrateur pour modifier des fichiers que seul un administrateur peut modifier"
   ko: "관리자만 변경할 수 있는 파일을 변경하려면 Arke에 관리자 권한이 필요합니다"
   th: "Arke ต้องใช้สิทธิ์ผู้ดูแลระบบเพื่อเปลี่ยนแปลงไฟล์ที่มีเพียงผู้ดูแลระบบเท่านั้นที่เปลี่ยนแปลงได้"
+  vi: Arke cần quyền quản trị viên để thay đổi các tệp mà chỉ quản trị viên mới được phép thay đổi
+  it: Arke richiede l’autorizzazione di un amministratore per modificare file che solo un amministratore può modificare
+  pl: Arke potrzebuje uprawnień administratora, aby zmieniać pliki, które może zmieniać tylko administrator
+  uk: Arke потрібен дозвіл адміністратора, щоб змінювати файли, які може змінювати лише адміністратор

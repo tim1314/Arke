@@ -463,6 +463,9 @@ scaled!(col_attributes, 64.);
 scaled!(col_permissions, 90.);
 scaled!(col_link_target, 240.);
 scaled!(col_dimensions, 110.);
+scaled!(col_length, 84.);
+scaled!(col_packed, 112.);
+scaled!(col_ratio, 64.);
 scaled!(col_location, 260.);
 /// One icon size of the grid: cell size, the area a thumbnail fills, and the kind icon drawn when
 /// there is no thumbnail.
@@ -694,6 +697,8 @@ pub(crate) struct Palette {
     a_wash: f32,
     a_wash_strong: f32,
     a_signal_wash: f32,
+    /// The accent over the selected rows of a list that has the keyboard ([`list_selection`]).
+    a_selected: f32,
     /// Ink over the paper for a filled control that can't be used ([`fill_disabled`]).
     a_fill_disabled: f32,
     /// OKLCH lightness and chroma for file type colors.
@@ -735,6 +740,7 @@ pub(crate) const LIGHT: Palette = Palette {
     a_wash: 0.045,
     a_wash_strong: 0.08,
     a_signal_wash: 0.12,
+    a_selected: 0.12,
     a_fill_disabled: 0.12,
     kind_l: 0.60,
     kind_c: 0.15,
@@ -769,6 +775,8 @@ pub(crate) const DARK: Palette = Palette {
     a_wash_strong: 0.08,
     // The signal is bright, so its wash stays low (text on it stays above 9.5:1).
     a_signal_wash: 0.10,
+    // Twice the wash: at 0.10 a selected row was hard to find on the dark paper (#1308).
+    a_selected: 0.20,
     a_fill_disabled: 0.10,
     kind_l: 0.74,
     kind_c: 0.12,
@@ -791,6 +799,7 @@ pub(crate) const GRAY: Palette = Palette {
     a_wash: 0.05,
     a_wash_strong: 0.09,
     a_signal_wash: 0.15,
+    a_selected: 0.20,
     a_fill_disabled: 0.11,
     ..DARK
 };
@@ -856,6 +865,9 @@ static ACCENT: [AtomicU32; 4] = [
 /// palette's own.
 static ACCENT_WASH: [AtomicU32; 2] = [AtomicU32::new(NO_ACCENT), AtomicU32::new(NO_ACCENT)];
 
+/// [`ACCENT_WASH`] for the selected rows of a list ([`Palette::a_selected`]).
+static ACCENT_SELECTED: [AtomicU32; 2] = [AtomicU32::new(NO_ACCENT), AtomicU32::new(NO_ACCENT)];
+
 /// Minimum contrast of the signal color against the background when used for text or icons.
 const ACCENT_CONTRAST: f32 = 4.5;
 /// Max OKLCH lightness of the dark theme signal; brighter and text on the wash drops below 10:1.
@@ -890,15 +902,18 @@ pub fn set_accent(color: Option<u32>) -> bool {
             [pack(light), pack(on_light), pack(dark), pack(on_dark)]
         }
     };
-    let washes = match color {
+    let strengths = |of: fn(&Palette) -> f32| match color {
         None => [NO_ACCENT; 2],
-        Some(_) => [
-            wash_strength(hex(values[0]), &LIGHT).to_bits(),
-            wash_strength(hex(values[2]), dark_palette()).to_bits(),
-        ],
+        Some(_) => [(values[0], &LIGHT), (values[2], dark_palette())]
+            .map(|(signal, palette)| wash_strength(hex(signal), palette, of(palette)).to_bits()),
     };
-    for (slot, value) in ACCENT_WASH.iter().zip(washes) {
-        slot.store(value, Ordering::Relaxed);
+    for (slots, of) in [
+        (&ACCENT_WASH, (|p| p.a_signal_wash) as fn(&Palette) -> f32),
+        (&ACCENT_SELECTED, |p| p.a_selected),
+    ] {
+        for (slot, value) in slots.iter().zip(strengths(of)) {
+            slot.store(value, Ordering::Relaxed);
+        }
     }
     let mut changed = false;
     for (slot, value) in ACCENT.iter().zip(values) {
@@ -970,13 +985,11 @@ fn pack(c: Rgba) -> u32 {
 
 /// How strongly `signal` washes selected rows so they stand out from the paper as much as with Arke
 /// orange: a fixed alpha leaves dark accents (blue, red) fainter than light ones (orange, amber).
-/// Same contrast against the paper also means text on the wash reads the same.
-fn wash_strength(signal: Rgba, palette: &Palette) -> f32 {
-    let target = contrast(
-        mix(palette.surface, palette.signal, palette.a_signal_wash),
-        palette.surface,
-    );
-    let (mut low, mut high) = (palette.a_signal_wash * 0.5, palette.a_signal_wash * 2.);
+/// Same contrast against the paper also means text on the wash reads the same. `arke` is the
+/// strength Arke orange has there.
+fn wash_strength(signal: Rgba, palette: &Palette, arke: f32) -> f32 {
+    let target = contrast(mix(palette.surface, palette.signal, arke), palette.surface);
+    let (mut low, mut high) = (arke * 0.5, arke * 2.);
     for _ in 0..16 {
         let mid = f32::midpoint(low, high);
         if contrast(mix(palette.surface, signal, mid), palette.surface) < target {
@@ -1454,10 +1467,11 @@ pub fn selection() -> Rgba {
 
 /// Selected rows in the file list and keyboard-driven pickers: the accent wash while the list
 /// has keyboard focus (like Files and File Explorer), a neutral one once focus moves elsewhere,
-/// so the active pane stands out in split view.
+/// so the active pane stands out in split view. Stronger than [`signal_wash`] in the dark theme
+/// (#1308).
 pub fn list_selection(focused: bool) -> Rgba {
     if focused {
-        signal_wash()
+        accent_over(&ACCENT_SELECTED, p().a_selected)
     } else {
         wash_strong()
     }
@@ -1641,11 +1655,17 @@ pub fn wash_strong() -> Rgba {
 pub fn signal() -> Rgba {
     accent(0).unwrap_or_else(|| p().signal)
 }
-/// Selected row.
+/// What is chosen or marked outside lists: a place a drag is over, a filter that is set, the
+/// active pane's tab.
 pub fn signal_wash() -> Rgba {
-    let value = ACCENT_WASH[usize::from(is_dark())].load(Ordering::Relaxed);
+    accent_over(&ACCENT_WASH, p().a_signal_wash)
+}
+
+/// The accent as a wash: as strong as `slots` has it for the custom accent, else `arke`.
+fn accent_over(slots: &[AtomicU32; 2], arke: f32) -> Rgba {
+    let value = slots[usize::from(is_dark())].load(Ordering::Relaxed);
     let strength = if value == NO_ACCENT {
-        p().a_signal_wash
+        arke
     } else {
         f32::from_bits(value)
     };
@@ -1686,6 +1706,12 @@ pub fn danger_line() -> Rgba {
 pub fn text_selection() -> Rgba {
     alpha(signal(), 0.28)
 }
+/// Behind the words a search found, in the names it lists: well above a selected row's wash, so
+/// they show on one too, and below [`text_selection`], which they aren't.
+pub fn found_wash() -> Rgba {
+    alpha(signal(), FOUND_WASH)
+}
+const FOUND_WASH: f32 = 0.24;
 /// Text on the signal color.
 pub fn on_signal() -> Rgba {
     accent(1).unwrap_or_else(|| p().on_signal)
@@ -1723,6 +1749,19 @@ pub fn uac_blue() -> Rgba {
 /// The UAC shield's gold quarters.
 pub fn uac_gold() -> Rgba {
     hex(0xf9c21b)
+}
+/// The shortcut arrow's plate. Its three colors are those of the shell's own overlay, the same in
+/// every theme and accent: it is drawn beside shortcuts whose icons have that overlay in them.
+pub fn link_plate() -> Rgba {
+    hex(0xffffff)
+}
+/// The shortcut arrow's edge.
+pub fn link_edge() -> Rgba {
+    hex(0xd6dce6)
+}
+/// The shortcut arrow itself.
+pub fn link_arrow() -> Rgba {
+    hex(0x0f8bdb)
 }
 /// Cloud file available on this device (status icon, always paired with an icon).
 pub fn synced() -> Rgba {
@@ -2301,8 +2340,14 @@ mod tests {
                 );
                 assert!(contrast(p.signal, bg) >= 4.5, "signal dark={dark}");
             }
-            // Selected rows: far above AAA (7:1) even with the dark theme's softer text.
             assert!(contrast(p.ink, mix(p.surface, p.signal, p.a_signal_wash)) >= 9.5);
+            // Selected rows: above AAA (7:1) with the dark theme's softer text too, and in the dark
+            // theme plain to see on the paper (#1308).
+            let selected = mix(p.surface, p.signal, p.a_selected);
+            assert!(contrast(p.ink, selected) >= 7.5);
+            assert!(!dark || contrast(selected, p.surface) >= 1.4);
+            // A word found by a search, on a selected row.
+            assert!(contrast(p.ink, mix(selected, p.signal, FOUND_WASH)) >= 4.5);
             // The neutral selection is deliberately strong (it has to show on gray paper), which
             // costs a little contrast in the dark theme: still far above AAA's 7:1.
             assert!(
@@ -2372,12 +2417,18 @@ mod tests {
                     "{rgb:06x} text on it is too faint: {:.2}",
                     contrast(on, signal)
                 );
-                let washed = mix(palette.surface, signal, wash_strength(signal, palette));
-                assert!(
-                    contrast(palette.ink, washed) >= 9.5,
-                    "{rgb:06x} text on its wash is below 9.5:1: {:.2}",
-                    contrast(palette.ink, washed)
-                );
+                for (arke, least) in [(palette.a_signal_wash, 9.5), (palette.a_selected, 7.5)] {
+                    let washed = mix(
+                        palette.surface,
+                        signal,
+                        wash_strength(signal, palette, arke),
+                    );
+                    assert!(
+                        contrast(palette.ink, washed) >= least,
+                        "{rgb:06x} text on its wash is below {least}:1: {:.2}",
+                        contrast(palette.ink, washed)
+                    );
+                }
             }
         }
     }
@@ -2386,18 +2437,20 @@ mod tests {
     #[test]
     fn accent_washes_stand_out_alike() {
         for palette in [&LIGHT, &DARK, &GRAY] {
-            let arke = contrast(
-                mix(palette.surface, palette.signal, palette.a_signal_wash),
-                palette.surface,
-            );
-            for &(name, rgb) in &ACCENT_PRESETS {
-                let (signal, _) = accent_for(hex(rgb), palette);
-                let washed = mix(palette.surface, signal, wash_strength(signal, palette));
-                let ratio = contrast(washed, palette.surface);
-                assert!(
-                    (ratio - arke).abs() < 0.01,
-                    "{name}: {ratio:.3} vs {arke:.3}"
+            for strength in [palette.a_signal_wash, palette.a_selected] {
+                let arke = contrast(
+                    mix(palette.surface, palette.signal, strength),
+                    palette.surface,
                 );
+                for &(name, rgb) in &ACCENT_PRESETS {
+                    let (signal, _) = accent_for(hex(rgb), palette);
+                    let wash = wash_strength(signal, palette, strength);
+                    let ratio = contrast(mix(palette.surface, signal, wash), palette.surface);
+                    assert!(
+                        (ratio - arke).abs() < 0.01,
+                        "{name}: {ratio:.3} vs {arke:.3}"
+                    );
+                }
             }
         }
     }

@@ -279,6 +279,178 @@ fn home_follows_hidden_favorites(cx: &mut TestAppContext) {
     assert!(card_drawn(cx), "collapsed is not hidden: the card stays");
 }
 
+/// Each part of Home hides on its own (#1551): a hidden part draws nothing and reads nothing. With
+/// nothing to show (the only part left is the list Windows turned off) the page says so, and its
+/// button opens Settings.
+#[gpui::test]
+fn home_parts_hide_on_their_own(cx: &mut TestAppContext) {
+    use crate::settings::HomePart;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![dir("a")]);
+    fs.insert_dir(p("a"), Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .recent_off
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a")]);
+        st.set_home_shows(HomePart::Drives, false);
+        st.set_home_shows(HomePart::Recent, false);
+    });
+    screen::connect(cx);
+    open_home(cx, false);
+    refresh(cx);
+    let headings = |cx: &mut VisualTestContext| -> Vec<String> {
+        screen::Screen::read(cx)
+            .with_role("Heading")
+            .map(|n| n.label().to_owned())
+            // The sidebar's.
+            .filter(|label| *label != t!("sidebar.tabs"))
+            .collect()
+    };
+    assert_eq!(headings(cx), [t!("sidebar.favorites").into_owned()]);
+    assert_eq!(
+        *shell.recent_limit.lock(),
+        None,
+        "the recent files weren't read"
+    );
+    assert!(cx.debug_bounds("home-open-settings").is_none());
+
+    change(cx, |st| {
+        st.set_home_shows(HomePart::Recent, true);
+        st.set_home_shows(HomePart::Favorites, false);
+        st.set_home_shows(HomePart::Network, false);
+    });
+    // The list is asked for, and goes once Windows' answer is there.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while cx.debug_bounds("home-open-settings").is_none() {
+        assert!(Instant::now() < deadline, "the page never said it is empty");
+        std::thread::sleep(Duration::from_millis(10));
+        refresh(cx);
+    }
+    assert!(headings(cx).is_empty(), "no part is left");
+    click_drawn(cx, "home-open-settings");
+    assert_eq!(shown_page(cx), Some(t!("settings.title").into_owned()));
+}
+
+/// A right click on a part's heading hides that part, as its switch in Settings does, or goes to
+/// that switch.
+#[gpui::test]
+fn a_heading_s_menu_hides_its_part(cx: &mut TestAppContext) {
+    use crate::settings::HomePart;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, shell, r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    open_home(cx, false);
+    refresh(cx);
+    let right_click = |cx: &mut VisualTestContext, heading: &'static str| {
+        let at = cx.debug_bounds(heading).expect("the heading").center();
+        let none = gpui::Modifiers::none();
+        cx.simulate_mouse_down(at, gpui::MouseButton::Right, none);
+        cx.simulate_mouse_up(at, gpui::MouseButton::Right, none);
+        cx.run_until_parked();
+    };
+
+    right_click(cx, "home-section-recent");
+    let hide = t!("layout.hide_item", name = t!("home.recent")).into_owned();
+    side_menus::pick(cx, &hide);
+    refresh(cx);
+    let shows = |cx: &mut VisualTestContext, part| {
+        cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.home_shows(part))
+    };
+    assert!(!shows(cx, HomePart::Recent));
+    assert!(shows(cx, HomePart::Drives), "only that one");
+    assert!(cx.debug_bounds("home-section-recent").is_none());
+
+    right_click(cx, "home-section-drives");
+    side_menus::pick(cx, &t!("cmd.open_settings"));
+    refresh(cx);
+    assert_eq!(shown_page(cx), Some(t!("settings.title").into_owned()));
+}
+
+/// Home turned off, by its own switch or with its last part (they are the same to everything
+/// here): the page that is open closes onto its folder, Back doesn't lead to it, and what would
+/// open it opens the user folder.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn home_that_is_off_opens_nowhere(cx: &mut TestAppContext) {
+    use crate::settings::{HomePart, NewTabAction, SidebarSection};
+    let user = crate::app_windows::home_folder();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\", vec![dir("w")]);
+    fs.insert_dir(r"C:\w", vec![dir("a")]);
+    fs.insert_dir(p("a"), Vec::new());
+    fs.insert_dir(user.clone(), Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, shell, r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    let folder = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| {
+            let shown = ws.active_view().read(cx).display_path();
+            shown.map(Path::to_path_buf)
+        })
+    };
+
+    // By its last part, with the page open.
+    open_home(cx, false);
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    change(cx, |st| {
+        st.new_tab = NewTabAction::Home;
+        for part in [
+            HomePart::Favorites,
+            HomePart::Drives,
+            HomePart::Network,
+            HomePart::Recent,
+        ] {
+            st.set_home_shows(part, false);
+        }
+    });
+    refresh(cx);
+    assert_eq!(shown_page(cx), None, "the page is closed");
+    assert_eq!(folder(cx), Some(PathBuf::from(r"C:\w")));
+    assert!(cx.debug_bounds("open-home").is_none(), "nor is its row");
+    let back = view.update(cx, |v, _| v.history_menu(true));
+    assert_eq!(back, [], "Back has nowhere to go");
+
+    // The command and Ctrl+T open the user folder.
+    cx.dispatch_action(crate::workspace::GoHome);
+    refresh(cx);
+    assert_eq!(shown_page(cx), None);
+    assert_eq!(folder(cx), Some(user.clone()));
+    let tabs = tab_names(cx).len();
+    cx.dispatch_action(crate::workspace::OpenPalette);
+    refresh(cx);
+    assert_eq!(tab_names(cx).len(), tabs + 1);
+    assert_eq!(folder(cx), Some(user));
+
+    // Up from a drive's root stays there.
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\"), arke_core::NavKind::New, cx);
+    });
+    wait_until(cx, &view, "the drive", loaded(r"C:\"));
+    cx.dispatch_action(crate::explorer::GoUp);
+    refresh(cx);
+    assert_eq!(shown_page(cx), None);
+    assert_eq!(folder(cx), Some(PathBuf::from(r"C:\")));
+
+    // Shown in the sidebar again, it is back with all its parts; hidden there, it is off.
+    change(cx, |st| st.set_hidden(SidebarSection::Home, false));
+    refresh(cx);
+    open_home(cx, false);
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    change(cx, |st| st.set_hidden(SidebarSection::Home, true));
+    refresh(cx);
+    assert_eq!(shown_page(cx), None);
+}
+
 /// Home's cards drag with the sidebar tiles' reorder (`arke_ui::reorder`): the card taken leaves
 /// its cell empty, the card it passes slides over into its new cell, and let go, it glides from
 /// under the pointer into its own.

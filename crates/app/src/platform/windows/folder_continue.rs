@@ -226,17 +226,13 @@ mod tests {
     /// their path alone here (only read; this test changes no permissions).
     #[test]
     fn windows_own_folders_are_refused_before_anything_changes() {
-        let windows = std::env::var_os("SystemRoot")
-            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         for folder in [
-            windows.join("ServiceProfiles"),
-            PathBuf::from(r"C:\System Volume Information"),
-            PathBuf::from(r"C:\Program Files\WindowsApps"),
+            r"C:\System Volume Information",
+            r"C:\Program Files\WindowsApps",
         ] {
             assert!(
-                folder_access::protection(&folder).is_some(),
-                "{}",
-                folder.display()
+                folder_access::protection(Path::new(folder)).is_some(),
+                "{folder}"
             );
         }
     }

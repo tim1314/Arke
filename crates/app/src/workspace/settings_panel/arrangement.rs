@@ -7,7 +7,7 @@
 use gpui::{AnyElement, ClickEvent, Context, SharedString, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{icon_col, set, sub_row, sub_row_with};
+use super::rows::{icon_col, set, sub_row, sub_row_with, two_controls};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::components::Button;
@@ -35,13 +35,7 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
     .disabled(layout::is_all_builtin(p.s))
     .track_focus(&panel.layout_reset_focus)
     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_layout(window, cx)));
-    let buttons = div()
-        .flex()
-        .items_center()
-        .gap(theme::s_8())
-        .child(edit)
-        .child(reset)
-        .into_any_element();
+    let buttons = two_controls(edit, theme::s_8(), reset);
 
     let undo = panel.layout_undo.is_some().then(|| undo_line(panel, cx));
     let hidden: Vec<Item> = AREAS

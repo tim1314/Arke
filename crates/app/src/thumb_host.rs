@@ -22,6 +22,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use arke_core::media_info::MediaDetails;
@@ -89,7 +90,14 @@ struct Reply {
     /// [`Kind::Cloud`]: the picture is on its way ([`CloudThumb::pending`]).
     #[serde(default)]
     pending: bool,
+    /// [`Kind::Pdf`]: no picture because Windows has no PDF component, not because of the file.
+    #[serde(default)]
+    pdf_missing: bool,
 }
+
+/// What the host says in `why` of a PDF it couldn't draw because Windows has no PDF component
+/// (`pdf_missing` is set from it, host side).
+const PDF_MISSING_WHY: &str = "Windows has no PDF component (class not registered)";
 
 /// Why no answer came about the file itself.
 #[derive(Debug, thiserror::Error)]
@@ -141,12 +149,15 @@ pub(crate) fn run() {
                 Err(why) => (None, None, Some(why)),
             },
         };
+        let pdf_missing =
+            matches!(request.kind, Kind::Pdf) && why.as_deref() == Some(PDF_MISSING_WHY);
         let reply = Reply {
             id: request.id,
             picture,
             details,
             why,
             pending,
+            pdf_missing,
         };
         let Ok(line) = serde_json::to_string(&reply) else {
             continue;
@@ -163,7 +174,12 @@ fn make(kind: Kind, path: &Path, max_side: u32) -> Result<Thumbnail, String> {
         Kind::Video => crate::platform::sys::make_video_thumbnail(path, max_side),
         Kind::Pdf => crate::platform::sys::render_pdf_page(path, 0, (max_side, max_side))
             .map(|r| r.image)
-            .map_err(|e| format!("the PDF renderer failed: {e}")),
+            .map_err(|e| match &e {
+                crate::shell::PlatformError::Os(os) if os.is_class_not_registered() => {
+                    PDF_MISSING_WHY.to_owned()
+                }
+                _ => format!("the PDF renderer failed: {e}"),
+            }),
         Kind::Details | Kind::Cached | Kind::Cloud => Err("not a picture request".to_owned()),
     }
 }
@@ -229,6 +245,10 @@ fn make(_kind: Kind, path: &Path, max_side: u32) -> Result<Thumbnail, String> {
     }
     if name.starts_with("none") {
         return Err("no provider made a picture (test)".to_owned());
+    }
+    // A Windows with no PDF component, as the real renderer fails there.
+    if name.starts_with("nopdf") {
+        return Err(PDF_MISSING_WHY.to_owned());
     }
     if name.starts_with("slow") {
         std::thread::sleep(Duration::from_millis(300));
@@ -320,6 +340,10 @@ fn picture_of(hex: &str) -> Option<Thumbnail> {
 /// First page of a PDF fitted within `max_side`, rendered in a host process: a malformed file
 /// that stalls or crashes the renderer costs only that file. `Ok(None)` when it has none.
 pub(crate) fn pdf_thumbnail(path: &Path, max_side: u32) -> Result<Option<Thumbnail>, HostError> {
+    // Windows has no PDF component: nothing to ask the host, for this file or the next.
+    if PDF_MISSING.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     // A free host if there is one, else wait for one of them in turn.
     for state in &PDF_STATES {
         if let Some(mut state) = state.get_or_init(Mutex::default).try_lock() {
@@ -357,6 +381,10 @@ fn ask(
 ) -> Result<Option<Thumbnail>, HostError> {
     let reply = exchange(state, kind, path, max_side)?;
     let why = reply.as_ref().and_then(|r| r.why.clone());
+    if reply.as_ref().is_some_and(|r| r.pdf_missing) {
+        note_pdf_missing();
+        return Ok(None);
+    }
     let picture = reply
         .and_then(|reply| reply.picture)
         .and_then(|hex| picture_of(&hex));
@@ -364,6 +392,23 @@ fn ask(
         note_gave_up(kind, path, why.as_deref());
     }
     Ok(picture)
+}
+
+/// Whether Windows is known to have no PDF component in this run: it is asked for no more PDFs.
+static PDF_MISSING: AtomicBool = AtomicBool::new(false);
+
+/// Windows has no PDF component (a slimmed-down one): from now on no PDF is asked of a host, and
+/// the one line about it is logged here, not once per file (#1729).
+pub(crate) fn note_pdf_missing() {
+    if !PDF_MISSING.swap(true, Ordering::Relaxed) {
+        log::info!("Windows has no PDF component: PDFs get no thumbnail and no preview");
+    }
+}
+
+/// Tests: Windows has the PDF component again.
+#[cfg(test)]
+fn forget_pdf_missing() {
+    PDF_MISSING.store(false, Ordering::Relaxed);
 }
 
 /// Cases of [`gave_up_note`] already logged in this run.
@@ -658,6 +703,32 @@ pub(crate) mod tests {
         assert!(pdf("hang.pdf").unwrap().is_none());
         assert!(ask_for("holiday.mkv").unwrap().is_some());
         assert!(pdf("b.pdf").unwrap().is_some(), "a new PDF host starts");
+    }
+
+    /// A Windows without its PDF component is asked once: the first PDF finds out, the rest get no
+    /// request and no log line (#1729).
+    #[test]
+    fn a_windows_without_the_pdf_component_is_asked_once() {
+        let _serial = SERIAL.lock();
+        forget_pdf_missing();
+        let requests = || -> u64 {
+            PDF_STATES
+                .iter()
+                .filter_map(OnceLock::get)
+                .map(|state| state.lock().next_id)
+                .sum()
+        };
+        let pdf = |name: &str| pdf_thumbnail(&PathBuf::from(format!(r"C:\docs\{name}")), 16);
+        let before = requests();
+        for name in ["nopdf1.pdf", "nopdf2.pdf", "nopdf3.pdf"] {
+            assert!(pdf(name).unwrap().is_none());
+        }
+        assert_eq!(requests() - before, 1, "only the first PDF was asked");
+        forget_pdf_missing();
+        assert!(
+            pdf("a.pdf").unwrap().is_some(),
+            "and a Windows with it works"
+        );
     }
 
     /// Details come from the video host, a request of their own between thumbnails; a file with

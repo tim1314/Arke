@@ -161,6 +161,9 @@ fn a_split_zip_extracts_on_one_thread_and_on_several() {
 
     let listing = list_path(ArchiveKind::Zip, first, 100, &fake_big5).unwrap();
     assert_eq!((listing.files, listing.size), (40, 120_000));
+    let tree = super::tree::tree_of(first);
+    assert_eq!(tree.len(), 44);
+    assert_eq!(tree.totals(NodeId::ROOT).size, 120_000);
     for workers in [1, 4] {
         let out = sb.0.join(format!("out{workers}"));
         let summary = extract_set(first, &out, workers).unwrap();
@@ -265,6 +268,11 @@ fn a_zip_with_z01_parts_lists_and_extracts() {
         assert_eq!(kind_of(&zip), ArchiveKind::Zip);
         let listing = list_path(ArchiveKind::Zip, &zip, 10, &fake_big5).unwrap();
         assert_eq!((listing.files, listing.size), (3, 312));
+        let tree = super::tree::tree_of(&zip);
+        assert_eq!(
+            super::tree::paths(&tree),
+            ["a.txt", "c.txt", "dir/", "dir/b.bin"]
+        );
         let out = sb.0.join(format!("out-{stem}"));
         let summary = extract_set(&zip, &out, 1).unwrap();
         assert_eq!((summary.files, summary.cancelled), (3, false));
