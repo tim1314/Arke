@@ -374,12 +374,9 @@ pub(crate) fn follow_quick_search(services: &Services, cx: &mut App) {
     let Some(hook) = platform::DoubleCtrl::start(tx) else {
         return;
     };
-    // The hook runs until the app ends: a task that never finishes holds it.
-    cx.spawn(async move |_| {
-        let _hook = hook;
-        std::future::pending::<()>().await;
-    })
-    .detach();
+    // The hook runs until the app ends: kept for the life of the process (a spawned task
+    // holding it was dropped soon after startup, which stopped the hook).
+    std::mem::forget(hook);
 }
 
 /// Keep the taskbar jump list in sync with pinned and recent folders. One background thread handles
