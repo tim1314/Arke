@@ -181,7 +181,7 @@ impl QuickSearch {
             InputEvent::Changed => self.restart(cx),
             InputEvent::Confirm => {
                 if let Some(ix) = self.cursor.or_else(|| (!self.hits.is_empty()).then_some(0)) {
-                    self.open_hit(ix, cx);
+                    self.open_hit(ix, window, cx);
                 }
             }
             InputEvent::Cancel => self.close(window, cx),
@@ -218,8 +218,8 @@ impl QuickSearch {
         Some(self.root.join(&*self.hits.get(ix)?.rel))
     }
 
-    /// Opens hit `ix` with the shell, as the main window would.
-    fn open_hit(&mut self, ix: usize, cx: &mut Context<Self>) {
+    /// Opens hit `ix` with the shell, as the main window would, and closes the box.
+    fn open_hit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.path_of(ix) else {
             return;
         };
@@ -232,12 +232,12 @@ impl QuickSearch {
             }
         })
         .detach();
-        cx.notify();
+        self.close(window, cx);
     }
 
-    /// Opens the folder holding hit `ix`, with it selected, in the main window. The box stays
-    /// open, for another hit.
-    fn reveal_hit(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the folder holding hit `ix`, with it selected, in the main window, and closes the
+    /// box.
+    fn reveal_hit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.path_of(ix) else {
             return;
         };
@@ -252,6 +252,7 @@ impl QuickSearch {
             &[name],
             None,
         );
+        self.close(window, cx);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -307,8 +308,7 @@ impl QuickSearch {
                     return;
                 }
                 this.cursor = Some(ix);
-                this.open_hit(ix, cx);
-                let _ = window;
+                this.open_hit(ix, window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -377,7 +377,7 @@ impl QuickSearch {
                 "quick-menu-open",
                 Icon::ViewList,
                 t!("menu.open").into_owned(),
-                |this, ix, _, cx| this.open_hit(ix, cx),
+                |this, ix, window, cx| this.open_hit(ix, window, cx),
             ))
             .child(row(
                 "quick-menu-location",
