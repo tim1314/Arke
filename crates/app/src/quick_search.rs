@@ -68,6 +68,8 @@ pub(crate) fn open(
                 ..Default::default()
             }),
             focus: true,
+            // Above whatever program it was opened from, until it is closed.
+            kind: gpui::WindowKind::PopUp,
             window_background: if theme::mica() {
                 gpui::WindowBackgroundAppearance::MicaBackdrop
             } else {
