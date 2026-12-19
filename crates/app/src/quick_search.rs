@@ -235,8 +235,9 @@ impl QuickSearch {
         cx.notify();
     }
 
-    /// Opens the folder holding hit `ix`, with it selected, in the main window.
-    fn reveal_hit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the folder holding hit `ix`, with it selected, in the main window. The box stays
+    /// open, for another hit.
+    fn reveal_hit(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.path_of(ix) else {
             return;
         };
@@ -251,7 +252,6 @@ impl QuickSearch {
             &[name],
             None,
         );
-        self.close(window, cx);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
