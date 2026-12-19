@@ -434,7 +434,20 @@ impl gpui::Render for QuickSearch {
                     .rounded(theme::r_4())
                     .bg(theme::surface())
                     .child(icon_element(Icon::Search))
-                    .child(div().flex_1().min_w_0().child(self.input.clone())),
+                    .child(div().flex_1().min_w_0().child(self.input.clone()))
+                    .child(
+                        div()
+                            .id("quick-search-close")
+                            .flex_none()
+                            .cursor_pointer()
+                            .rounded(theme::r_4())
+                            .p(theme::s_4())
+                            .hover(|d| d.bg(theme::wash()))
+                            .child(icon_element(Icon::Close))
+                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
+                                this.close(window, cx);
+                            })),
+                    ),
             )
             .child(
                 div()
