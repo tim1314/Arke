@@ -410,6 +410,8 @@ impl gpui::Render for QuickSearch {
             .flex()
             .flex_col()
             .size_full()
+            // The menu is placed at the pointer in window coordinates: the window's root.
+            .relative()
             .bg(theme::paper())
             .text_color(theme::text())
             .on_action(cx.listener(|this, _: &QuickSearchClose, window, cx| this.close(window, cx)))
@@ -447,8 +449,8 @@ impl gpui::Render for QuickSearch {
                                 .child(t!("list.no_match").into_owned()),
                         )
                     })
-                    .when(count > 0, |d| d.child(list))
-                    .children(menu.map(|(ix, at)| Self::render_menu(ix, at, cx))),
+                    .when(count > 0, |d| d.child(list)),
             )
+            .children(menu.map(|(ix, at)| Self::render_menu(ix, at, cx)))
     }
 }
