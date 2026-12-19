@@ -223,9 +223,15 @@ impl QuickSearch {
         let Some(path) = self.path_of(ix) else {
             return;
         };
-        if let Err(err) = self.services.shell.open(&path, None) {
-            log::warn!("quick search: cannot open {}: {err}", path.display());
-        }
+        // The shell may take its time (a slow handler, a program starting): never on the UI
+        // thread, which would freeze the box.
+        let shell = Arc::clone(&self.services.shell);
+        cx.background_spawn(async move {
+            if let Err(err) = shell.open(&path, None) {
+                log::warn!("quick search: cannot open {}: {err}", path.display());
+            }
+        })
+        .detach();
         cx.notify();
     }
 
