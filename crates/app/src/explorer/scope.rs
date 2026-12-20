@@ -247,7 +247,7 @@ impl Scope {
 
 /// Convert index hits to search results: empty root, full path in `rel` (`root.join(rel)` is the
 /// path). Similar hits, when looked for, come after the exact ones (#396).
-fn to_results(found: Found, generation: arke_core::service::Gen) -> SearchResults {
+pub(crate) fn to_results(found: Found, generation: arke_core::service::Gen) -> SearchResults {
     let similar = found.similar.as_ref().map_or(0, Vec::len);
     let hits: Vec<Arc<SearchHit>> = found
         .exact

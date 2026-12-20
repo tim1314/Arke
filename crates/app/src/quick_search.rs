@@ -1,6 +1,6 @@
 //! The quick search box: Ctrl pressed twice opens a small window of its own, over whatever
-//! program has the foreground (see `platform::double_ctrl`), searching below the folder the main
-//! window shows (or the home folder).
+//! program has the foreground (see `platform::double_ctrl`), searching the whole computer
+//! through the index.
 //!
 //! Typing searches as it goes (`arke_core::SearchService`); the results are listed under the
 //! box. Enter or a click opens the hit, a right click its menu: open it, or open its folder with
@@ -9,9 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arke_core::index_query::Query;
+use arke_core::SearchHit;
 use arke_core::takeover::Target;
-use arke_core::{SearchHit, SearchResults, SearchService};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Point,
     Subscription, Task, UniformListScrollHandle, Window, WindowBounds, WindowHandle, WindowOptions,
@@ -32,6 +31,14 @@ actions!(
 const CONTEXT: &str = "QuickSearch";
 const WIDTH: f32 = 760.;
 const HEIGHT: f32 = 520.;
+/// Hits listed for one query (the index's best first).
+const MAX_QUICK_HITS: usize = 200;
+
+/// Height of the box with no hits: its search row alone (the list shows only when there are
+/// hits, and the box is as tall as what it shows).
+fn input_only_height() -> f32 {
+    f32::from(theme::h_ctl() + theme::s_12() * 2.)
+}
 
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -41,24 +48,20 @@ pub(crate) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Opens the box (or brings the open one forward) searching below `root`.
-pub(crate) fn open(
-    cx: &mut App,
-    services: Services,
-    root: PathBuf,
-) -> Option<WindowHandle<QuickSearch>> {
+/// Opens the box (or brings the open one forward), searching the whole computer.
+pub(crate) fn open(cx: &mut App, services: Services) -> Option<WindowHandle<QuickSearch>> {
     if let Some(handle) = cx
         .windows()
         .into_iter()
         .find_map(|w| w.downcast::<QuickSearch>())
     {
         let _ = handle.update(cx, |this, window, cx| {
-            this.reset(root, window, cx);
+            this.reset(window, cx);
             window.activate_window();
         });
         return Some(handle);
     }
-    let bounds = gpui::Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
+    let bounds = gpui::Bounds::centered(None, size(px(WIDTH), px(input_only_height())), cx);
     let opened = cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -77,7 +80,7 @@ pub(crate) fn open(
             },
             ..Default::default()
         },
-        move |window, cx| cx.new(|cx| QuickSearch::new(services, root, window, cx)),
+        move |window, cx| cx.new(|cx| QuickSearch::new(services, window, cx)),
     );
     match opened {
         Ok(handle) => Some(handle),
@@ -88,22 +91,21 @@ pub(crate) fn open(
     }
 }
 
-/// The open box: its input, the walk below `root`, and what it found.
+/// The open box: its input and what the index found for it.
 pub(crate) struct QuickSearch {
     services: Services,
-    root: PathBuf,
     input: Entity<TextInput>,
-    service: SearchService,
     hits: Arc<Vec<Arc<SearchHit>>>,
     cursor: Option<usize>,
     scroll: UniformListScrollHandle,
     /// The hit whose right-click menu is open, and where it was drawn.
     menu: Option<(usize, Point<gpui::Pixels>)>,
-    /// Whether a walk is running (a new query updates it instead of starting another).
-    walking: bool,
     focus: FocusHandle,
+    /// The height the window was last made, so it is resized only when what it shows changes.
+    shown_height: f32,
     _input: Subscription,
-    _results: Task<()>,
+    /// The query in flight: dropped (and so stopped) by the next one.
+    _search: Task<()>,
 }
 
 impl Focusable for QuickSearch {
@@ -113,7 +115,7 @@ impl Focusable for QuickSearch {
 }
 
 impl QuickSearch {
-    fn new(services: Services, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(services: Services, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
             input.set_placeholder(t!("quick_search.placeholder").into_owned(), cx);
@@ -121,47 +123,25 @@ impl QuickSearch {
         });
         let input_subscription = cx.subscribe_in(&input, window, Self::on_input);
         window.focus(&input.focus_handle(cx), cx);
-        let (tx, rx) = flume::unbounded::<SearchResults>();
-        let service = SearchService::new(
-            Arc::clone(&services.fs),
-            Arc::new(move |results| {
-                let _ = tx.send(results);
-            }),
-        );
-        let results_task = cx.spawn(async move |this, cx| {
-            while let Ok(results) = rx.recv_async().await {
-                let _ = this.update(cx, |this, cx| {
-                    if results.generation != this.service.current_gen() {
-                        return;
-                    }
-                    this.hits = results.hits;
-                    this.cursor = None;
-                    cx.notify();
-                });
-            }
-        });
+        // Opened from another program: take the foreground so the keys (Esc, typing) come here.
+        window.activate_window();
         let focus = cx.focus_handle();
         Self {
             services,
-            root,
             input,
-            service,
             hits: Arc::default(),
             cursor: None,
             scroll: UniformListScrollHandle::new(),
             menu: None,
-            walking: false,
             focus,
+            shown_height: input_only_height(),
             _input: input_subscription,
-            _results: results_task,
+            _search: Task::ready(()),
         }
     }
 
-    /// The box is opened again (maybe on another folder): empty it and search anew.
-    fn reset(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.root = root;
-        self.service.stop();
-        self.walking = false;
+    /// The box is opened again: empty it and search anew.
+    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hits = Arc::default();
         self.cursor = None;
         self.menu = None;
@@ -190,34 +170,41 @@ impl QuickSearch {
         }
     }
 
-    /// Searches the text again (a new walk when there was none, else the same one with a new
-    /// query).
+    /// Searches the text again, over the whole computer: the index's names, as the main
+    /// window's "This PC" search does.
     fn restart(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text().to_owned();
-        if text.trim().is_empty() {
-            self.service.stop();
-            self.walking = false;
-            self.hits = Arc::default();
-            self.cursor = None;
+        self.hits = Arc::default();
+        self.cursor = None;
+        // The index has names only: `content:` is left out.
+        let query = arke_core::index_query::without_content(&text)
+            .trim()
+            .to_string();
+        let search = (!query.is_empty())
+            .then(|| {
+                crate::global_search::GlobalSearch::global(cx)
+                    .and_then(|g| g.read(cx).search(query, MAX_QUICK_HITS, false, cx))
+            })
+            .flatten();
+        let Some(search) = search else {
+            self._search = Task::ready(());
             cx.notify();
             return;
-        }
-        let query = Query::parse(&text, crate::platform::sys::clock());
-        if self.walking {
-            self.service.set_parsed(query);
-        } else {
-            let show_hidden = crate::settings::SettingsStore::try_global(cx)
-                .is_none_or(|s| s.read(cx).settings.show_hidden);
-            self.service
-                .start_parsed(self.root.clone(), show_hidden, query);
-            self.walking = true;
-        }
+        };
+        self._search = cx.spawn(async move |this, cx| {
+            let found = search.await;
+            let _ = this.update(cx, |this, cx| {
+                this.hits = crate::explorer::scope::to_results(found, 0).hits;
+                this.cursor = None;
+                cx.notify();
+            });
+        });
         cx.notify();
     }
 
-    /// Full path of hit `ix`.
+    /// Full path of hit `ix`: an index hit's `rel` is its full path.
     fn path_of(&self, ix: usize) -> Option<PathBuf> {
-        Some(self.root.join(&*self.hits.get(ix)?.rel))
+        Some(PathBuf::from(&*self.hits.get(ix)?.rel))
     }
 
     /// Opens hit `ix` with the shell, as the main window would, and closes the box.
@@ -258,8 +245,6 @@ impl QuickSearch {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.service.stop();
-        self.walking = false;
         window.remove_window();
         cx.notify();
     }
@@ -398,9 +383,19 @@ fn icon_element(icon: Icon) -> impl IntoElement {
 }
 
 impl gpui::Render for QuickSearch {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let menu = self.menu;
         let count = self.hits.len();
+        // The list shows only when there are hits: the box is as tall as what it shows.
+        let height = if count > 0 {
+            HEIGHT
+        } else {
+            input_only_height()
+        };
+        if self.shown_height != height {
+            self.shown_height = height;
+            window.resize(size(px(WIDTH), px(height)));
+        }
         let list = uniform_list(
             "quick-hits",
             count,
@@ -415,6 +410,14 @@ impl gpui::Render for QuickSearch {
             .id("quick-search")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            // Esc closes the box wherever the keys are in it (the input's own handling may not
+            // reach the action binding).
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close(window, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -459,17 +462,6 @@ impl gpui::Render for QuickSearch {
                     .flex_1()
                     .min_h_0()
                     .px(theme::s_12())
-                    .when(count == 0, |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .py(theme::s_24())
-                                .text_color(theme::text_subtle())
-                                .child(t!("list.no_match").into_owned()),
-                        )
-                    })
                     .when(count > 0, |d| d.child(list)),
             )
             .children(menu.map(|(ix, at)| Self::render_menu(ix, at, cx)))
