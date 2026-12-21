@@ -175,26 +175,44 @@ const DOC_IMAGE_PIXELS: u64 = 48 * 1000 * 1000;
 
 /// A document's pictures, decoded: a `None` for one that can't be (a format the decoder doesn't
 /// know, a damaged part, or one past the pixels the preview decodes), which shows as a
-/// placeholder.
+/// placeholder. Decoded a few at a time on several threads (each picture is independent), the
+/// pixels counted in order so the bound still holds; the pictures are handed to the GPU on this
+/// thread, in order.
 fn decode_pictures(pictures: &[Vec<u8>]) -> Vec<Option<MdImage>> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8);
+    let mut decoded: Vec<Option<MdImage>> = (0..pictures.len()).map(|_| None).collect();
     let mut pixels = 0_u64;
-    pictures
-        .iter()
-        .map(|bytes| {
+    let mut start = 0;
+    while start < pictures.len() && pixels < DOC_IMAGE_PIXELS {
+        let end = (start + workers).min(pictures.len());
+        let wave: Vec<Option<arke_core::thumbs::Thumbnail>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = pictures[start..end]
+                .iter()
+                .map(|bytes| scope.spawn(move || decode_picture(bytes)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or(None))
+                .collect()
+        });
+        for (offset, picture) in wave.into_iter().enumerate() {
+            let Some(picture) = picture else { continue };
             if pixels >= DOC_IMAGE_PIXELS {
-                return None;
+                break;
             }
-            let picture = decode_picture(bytes)?;
             let (width, height) = (picture.width, picture.height);
             pixels += u64::from(width) * u64::from(height);
-            let image = crate::media::to_render_image(picture)?;
-            Some(MdImage {
+            decoded[start + offset] = crate::media::to_render_image(picture).map(|image| MdImage {
                 image,
                 width,
                 height,
-            })
-        })
-        .collect()
+            });
+        }
+        start = end;
+    }
+    decoded
 }
 
 /// One document picture, decoded at [`DOC_IMAGE_SIDE`]: the image decoder's own, or for a

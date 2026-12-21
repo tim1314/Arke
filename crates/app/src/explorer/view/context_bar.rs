@@ -824,7 +824,7 @@ impl Explorer {
                 .replace(Some(now))
                 .map(|_| px((room - now).max(0.)))
         };
-        self.path_bar.set_ahead(ahead);        // Once per change: the row draws on every hover.
+        self.path_bar.set_ahead(ahead); // Once per change: the row draws on every hover.
         let seen = (path, info, tools, share, layout);
         if log::log_enabled!(target: "arke::fold", log::Level::Debug)
             && self.row_slots.logged.replace(Some(seen)) != Some(seen)
