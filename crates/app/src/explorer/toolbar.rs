@@ -430,8 +430,6 @@ pub(super) enum ViewSwitch {
     GroupRows,
     /// The Details tree (Details only).
     DetailsTree,
-    /// Flat view: every file below the folder shown (Details only).
-    FlatView,
     /// Hidden items.
     ShowHidden,
     /// File name extensions.
@@ -444,7 +442,6 @@ impl ViewSwitch {
         match self {
             Self::GroupRows => grouped,
             Self::DetailsTree => s.details_tree,
-            Self::FlatView => s.flat_view_on(),
             Self::ShowHidden => s.show_hidden,
             Self::ShowExtensions => s.show_extensions,
         }
@@ -456,7 +453,6 @@ impl ViewSwitch {
         match self {
             Self::GroupRows => {}
             Self::DetailsTree => s.details_tree = !s.details_tree,
-            Self::FlatView => s.cycle_flat_view(),
             Self::ShowHidden => s.show_hidden = !s.show_hidden,
             Self::ShowExtensions => s.show_extensions = !s.show_extensions,
         }

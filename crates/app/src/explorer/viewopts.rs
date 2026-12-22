@@ -111,7 +111,6 @@ impl Explorer {
         }
         if mode == ViewMode::Details {
             choices.push(Choice::Switch(ViewSwitch::DetailsTree));
-            choices.push(Choice::Switch(ViewSwitch::FlatView));
         }
         choices.extend([
             Choice::Switch(ViewSwitch::ShowHidden),
@@ -337,7 +336,6 @@ impl Explorer {
                     switch.on(&settings, grouped),
                     this.clone(),
                     mark(choice),
-                    &settings,
                     cx,
                 )),
                 _ => None,
@@ -608,7 +606,6 @@ fn toggle_row(
     on: bool,
     this: gpui::WeakEntity<Explorer>,
     (claim, ring): Mark,
-    settings: &crate::settings::Settings,
     cx: &App,
 ) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
@@ -617,18 +614,6 @@ fn toggle_row(
             "vo-details-tree",
             t!("settings.details_tree"),
             Some(t!("view.tree_desc")),
-            None,
-        ),
-        ViewSwitch::FlatView => (
-            "vo-flat-view",
-            t!("settings.flat_view"),
-            Some(if settings.flat_view {
-                t!("view.flat_flat_desc")
-            } else if settings.expand_all {
-                t!("view.flat_expanded_desc")
-            } else {
-                t!("view.flat_desc")
-            }),
             None,
         ),
         ViewSwitch::ShowHidden => (

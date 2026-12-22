@@ -209,17 +209,6 @@ fn view_options_flyout(cx: &mut TestAppContext) {
     // The tree switch is there in Details, and it is the setting.
     click(cx, "vo-details-tree");
     assert!(cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.details_tree));
-    // Flat view cycles: every folder open in place, then all folders above all files, then off.
-    let flat = |cx: &mut VisualTestContext| {
-        let s = cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.clone());
-        (s.expand_all, s.flat_view)
-    };
-    click(cx, "vo-flat-view");
-    assert_eq!(flat(cx), (true, false));
-    click(cx, "vo-flat-view");
-    assert_eq!(flat(cx), (false, true));
-    click(cx, "vo-flat-view");
-    assert_eq!(flat(cx), (false, false));
     // Icons from the flyout, then a slider position between two of Explorer's sizes.
     click(cx, "vo-icons");
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGE));
