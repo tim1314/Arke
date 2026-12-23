@@ -1,5 +1,6 @@
 //! The resident Arke's notification area icon and its menu.
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::App;
@@ -48,22 +49,21 @@ pub(crate) fn install_tray(
             cx.update(|cx| match command {
                 platform::tray::TrayCommand::Open => {
                     platform::tray::apply_activation_token(cx);
-                    // Brings back the window used last (restored if minimized); a new window only
-                    // when none is open, so repeated or double clicks don't pile up windows.
-                    open_or_bring_back(cx, &services);
+                    // A window of its own every time, where the one in use shows (or where the
+                    // last one was): not the old window brought back.
+                    open_where_last(cx, &services);
                 }
                 platform::tray::TrayCommand::NewWindow => {
                     platform::tray::apply_activation_token(cx);
-                    // The setting can keep the menu bringing back the last window instead
-                    // (what a click on the icon does).
+                    // The setting can keep the menu bringing back the last window instead.
                     let new = settings::SettingsStore::global(cx)
                         .read(cx)
                         .settings
                         .new_window_opens_new;
-                    if !new {
+                    if new {
+                        open_where_last(cx, &services);
+                    } else {
                         open_or_bring_back(cx, &services);
-                    } else if open_explorer(cx, &services, None, None, Instant::now()) {
-                        cx.activate(true);
                     }
                 }
                 platform::tray::TrayCommand::ToggleTakeover => {
@@ -134,4 +134,43 @@ fn open_or_bring_back(cx: &mut App, services: &Services) {
             cx.activate(true);
         }
     }
+}
+
+/// Opens a new window where the window in use shows, or where the last closed one was.
+fn open_where_last(cx: &mut App, services: &Services) {
+    let shown = last_window(cx).and_then(|window| {
+        window
+            .update(cx, |workspace, _, cx| {
+                workspace
+                    .active_view()
+                    .read(cx)
+                    .current_path()
+                    .map(Path::to_path_buf)
+            })
+            .ok()
+            .flatten()
+    });
+    if open_explorer(
+        cx,
+        services,
+        shown.or_else(|| last_folder(cx)),
+        None,
+        Instant::now(),
+    ) {
+        cx.activate(true);
+    }
+}
+
+/// The folder of the last window closed (or the last one opened): the session keeps the folders
+/// used, newest first, and the last session's first folder.
+fn last_folder(cx: &App) -> Option<PathBuf> {
+    let store = settings::SettingsStore::try_global(cx)?;
+    let store = store.read(cx);
+    store
+        .state
+        .get()
+        .recent
+        .first()
+        .cloned()
+        .or_else(|| store.last_session_folder.clone())
 }

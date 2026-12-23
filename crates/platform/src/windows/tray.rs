@@ -2,9 +2,9 @@
 //!
 //! With its last window closed Arke keeps running in the background; without an icon there's no
 //! sign of it and no way to bring it back or quit.
-//! - Left click brings back the window used last (or opens one). Right click shows a small menu
-//!   (new window, quit Arke): "New window" opens another window, or brings the last one back as
-//!   the setting says.
+//! - Left click opens a new window, at the folder of the one in use (the last one closed when
+//!   none is open). Right click shows a small menu (new window, quit Arke): "New window" does
+//!   the same, or brings the last window back as the setting says.
 //! - The icon is the exe's own resource (id 1); no separate file.
 //! - Re-added automatically when Explorer restarts (taskbar recreated).
 //! - Windows notifications come from it ([`notify`]): unlike the toast API they need no Start menu
