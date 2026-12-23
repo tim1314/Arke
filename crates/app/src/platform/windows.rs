@@ -335,6 +335,10 @@ pub(crate) fn note_ui_thread() {
 
 /// The CPU time the UI thread has used so far (kernel plus user, ms), from any thread; `None`
 /// before [`note_ui_thread`] or when the system doesn't say. One system call.
+#[expect(
+    dead_code,
+    reason = "read by `ui_activity`, which gpui-fast has no message-level mark to feed"
+)]
 fn ui_thread_cpu_ms() -> Option<u64> {
     use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::HANDLE;
