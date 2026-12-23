@@ -958,6 +958,22 @@ fn name_cmp(a: &Entry, b: &Entry) -> Ordering {
     ord.then_with(|| a.name.cmp(&b.name))
 }
 
+/// Sorts `items` the way the list sorts names by the Name column: Windows' order for the user's
+/// language (numbers as numbers, case ignored), or [`natural_cmp`]'s where Windows has none.
+/// `name` is each item's name, made once per item for its key.
+pub fn sort_names<T>(items: &mut Vec<T>, name: impl Fn(&T) -> String) {
+    if !crate::collate::available() {
+        items.sort_by(|a, b| natural_cmp(&name(a).to_lowercase(), &name(b).to_lowercase()));
+        return;
+    }
+    let mut keyed: Vec<(Arc<[u8]>, T)> = items
+        .drain(..)
+        .map(|item| (crate::collate::key(&name(&item)), item))
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    items.extend(keyed.into_iter().map(|(_, item)| item));
+}
+
 /// Natural sort: digit runs compare numerically (file2 < file10), everything else per char, with
 /// spaces and ASCII symbols before digits and digits before letters, as in File Explorer
 /// (`_notes` before `01 notes`, #311). Inputs must already be lowercase.
@@ -1266,6 +1282,30 @@ mod tests {
                 SortSpec::by(SortColumn::Name, false, true).with_always_first(always_first);
             assert_eq!(mixed_down.compare(&d, &f), Ordering::Less);
         }
+    }
+
+    /// Names sorted by [`sort_names`] come out as the list has them (Windows' order for the
+    /// language, numbers as numbers): the same as sorting entries by the Name column.
+    #[test]
+    fn names_sort_as_the_list_has_them() {
+        let names = [
+            "光源",
+            "乖乖兔",
+            "格诺",
+            "供应商",
+            "a10",
+            "a2",
+            "Report.txt",
+            "zed",
+        ];
+        let mut entries: Vec<Entry> = names
+            .iter()
+            .map(|name| Entry::new(*name, EntryKind::File, 0, None, 0))
+            .collect();
+        SortSpec::by(SortColumn::Name, true, false).sort(&mut entries);
+        let mut texts: Vec<&str> = names.to_vec();
+        sort_names(&mut texts, |text| (*text).to_owned());
+        assert_eq!(texts, entries.iter().map(|e| &*e.name).collect::<Vec<_>>());
     }
 
     /// #177, #499: sorted by a date, folders stay a block: newest files first, then the folders

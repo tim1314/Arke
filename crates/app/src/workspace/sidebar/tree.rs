@@ -321,16 +321,10 @@ impl Tree {
             && list.len() < TREE_MAX_CHILDREN
             && !list.contains(&path)
         {
-            let key = |p: &Path| display_name(p).to_lowercase();
-            let name = key(&path);
-            let at = list
-                .iter()
-                .position(|d| {
-                    arke_core::sort::natural_cmp(&key(d), &name) == std::cmp::Ordering::Greater
-                })
-                .unwrap_or(list.len());
             let mut next: Vec<PathBuf> = list.to_vec();
-            next.insert(at, path);
+            next.push(path);
+            // In the tree's order (the file list's).
+            arke_core::sort::sort_names(&mut next, |p| display_name(p));
             *list = next.into();
             changed = true;
         }
@@ -1117,13 +1111,8 @@ fn list_subfolders(
         .map(|e| arke_core::site::canonical(dir.join(&*e.name)))
         .take(TREE_MAX_CHILDREN)
         .collect();
-    // Same case-insensitive natural order as the file list.
-    dirs.sort_by(|a, b| {
-        arke_core::sort::natural_cmp(
-            &display_name(a).to_lowercase(),
-            &display_name(b).to_lowercase(),
-        )
-    });
+    // The same order as the file list (Windows' order for names, natural where it has none).
+    arke_core::sort::sort_names(&mut dirs, |dir| display_name(dir));
     // Subfolders without nested folders get no chevron.
     let leaves = if local {
         dirs.iter()
