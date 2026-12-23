@@ -62,7 +62,7 @@ impl Shared {
                 }
             }
         }
-        let Some((index, from)) = best else {
+        let Some((mut index, from)) = best else {
             *self.no_index.lock() = missing;
             return;
         };
@@ -72,6 +72,9 @@ impl Shared {
                 let _ = std::fs::remove_file(&other);
             }
         }
+        // Its names' offsets, mapped from beside it (made once, kept with the index): a
+        // search with the masks table then skips the pool walk.
+        index.attach_offsets(&offsets_path(&from));
         *self.cache_file.lock() = Some(from);
         *self.last_full_walk.lock() = std::fs::read_to_string(walked_path(path))
             .ok()
@@ -176,7 +179,9 @@ impl Shared {
             return None;
         }
         match Index::open_written(&target) {
-            Ok(mapped) if mapped.len() == items => {
+            Ok(mut mapped) if mapped.len() == items => {
+                // The names' offsets for the file just written, beside it.
+                mapped.attach_offsets(&offsets_path(&target));
                 let bytes = std::fs::metadata(&target).map_or(0, |m| m.len());
                 self.index_bytes_written
                     .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
@@ -196,8 +201,9 @@ impl Shared {
 }
 
 /// Every file an index service keeps beside its saved index `cache`: the index, its alternate,
-/// its log of changes, the older checkpoint, the roots left out and when it was last walked.
-pub(super) fn saved_files(cache: &Path) -> [PathBuf; 6] {
+/// its log of changes, the older checkpoint, the roots left out, when it was last walked, and
+/// each index file's name offsets.
+pub(super) fn saved_files(cache: &Path) -> [PathBuf; 8] {
     [
         cache.to_path_buf(),
         alt_path(cache),
@@ -205,7 +211,14 @@ pub(super) fn saved_files(cache: &Path) -> [PathBuf; 6] {
         super::checkpoint::checkpoint_path(cache),
         super::left_out::left_out_path(cache),
         walked_path(cache),
+        offsets_path(cache),
+        offsets_path(&alt_path(cache)),
     ]
+}
+
+/// The name offsets of the index at `index_file`, kept beside it (see [`Index::attach_offsets`]).
+pub(super) fn offsets_path(index_file: &Path) -> PathBuf {
+    index_file.with_extension("offsets")
 }
 
 /// When the saved index was last walked in full (not refreshed), in Unix seconds as text.

@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use nucleo::pattern::{CaseMatching, Normalization, Pattern};
@@ -17,6 +18,8 @@ use crate::index_query::{BestBy, NameMatch, Query, exact_text, fuzzy_text};
 
 /// Items taken per chunk when querying.
 const CHUNK: usize = 16 * 1024;
+/// Names matched per task in the first pass when it goes by the offsets.
+const CANDIDATE_CHUNK: usize = 1024;
 
 /// Terms of at most this many chars are matched as substrings ([`fuzzy_text`]), the cheapest
 /// match there is: for a query of only such terms the first pass may not pay
@@ -432,6 +435,11 @@ impl Index {
         let filter = m
             .needle
             .and_then(|needle| self.masks.as_ref()?.filter(needle));
+        // With the offsets, the names the filter lets through are matched straight away: the
+        // pool isn't walked to find them.
+        if let (Some(filter), Some(offsets)) = (filter.as_deref(), self.offsets.as_ref()) {
+            return self.match_candidates(m, pattern, threads, cancelled, filter, offsets);
+        }
         // A bit per 4-byte slot of the pool, set by the threads as they go (a word at a time).
         let bits: Vec<AtomicU64> = (0..(pool_len / 4 + 1).div_ceil(64))
             .map(|_| AtomicU64::new(0))
@@ -473,6 +481,91 @@ impl Index {
         }
         let mut found = found.into_inner();
         found.sort_unstable_by_key(|(k, _)| *k);
+        let bits = bits.into_iter().map(AtomicU64::into_inner).collect();
+        Some(NameMatches::new(bits, found))
+    }
+
+    /// [`Self::match_names`] with the offsets: matches the names the filter lets through, taken
+    /// by their entries' offsets, without walking the pool.
+    fn match_candidates(
+        &self,
+        m: &Matching,
+        pattern: &Pattern,
+        threads: usize,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        filter: &[u64],
+        offsets: &Offsets,
+    ) -> Option<NameMatches> {
+        let pool: &str = &self.names;
+        // The candidates, by where their entries start, in pool order.
+        let mut candidates: Vec<usize> = Vec::new();
+        for (word_ix, word) in filter.iter().enumerate() {
+            let mut word = *word;
+            while word != 0 {
+                let bit = word.trailing_zeros() as usize;
+                word &= word - 1;
+                if let Some(at) = offsets.get(word_ix * 64 + bit) {
+                    candidates.push(at as usize);
+                }
+            }
+        }
+        // A bit per 4-byte slot of the pool, set for the names that match.
+        let bits: Vec<AtomicU64> = (0..(pool.len() / 4 + 1).div_ceil(64))
+            .map(|_| AtomicU64::new(0))
+            .collect();
+        let next = AtomicUsize::new(0);
+        let found: parking_lot::Mutex<Vec<(usize, Vec<NameHit>)>> =
+            parking_lot::Mutex::new(Vec::new());
+        let worker = || {
+            WORK.with_borrow_mut(|slot| {
+                let work = slot.get_or_insert_with(Work::new);
+                let mut mine = Vec::new();
+                loop {
+                    let start = next.fetch_add(CANDIDATE_CHUNK, Ordering::Relaxed);
+                    if start >= candidates.len() || cancelled() {
+                        break;
+                    }
+                    let mut hits = Vec::new();
+                    for &at in &candidates[start..(start + CANDIDATE_CHUNK).min(candidates.len())] {
+                        let Some(entry) = pool_entry(pool, at) else {
+                            continue;
+                        };
+                        let Some(score) = entry_score(m.needle, pattern, &entry, work) else {
+                            continue;
+                        };
+                        let excluded = m.exclude.is_some_and(|exact| {
+                            entry_score(m.needle, exact, &entry, work).is_some()
+                        });
+                        let slot = at / 4;
+                        if let Some(word) = bits.get(slot / 64) {
+                            word.fetch_or(1 << (slot % 64), Ordering::Relaxed);
+                        }
+                        // Names are at most NAME_MAX bytes, so this fits.
+                        let len = entry.name.len() as u16;
+                        hits.push(NameHit {
+                            score,
+                            len,
+                            excluded,
+                        });
+                    }
+                    mine.push((start, hits));
+                }
+                found.lock().extend(mine);
+            });
+        };
+        match scan_pool() {
+            Some(scan) => scan.scope(|scope| {
+                for _ in 0..threads.max(1) {
+                    scope.spawn(|_| worker());
+                }
+            }),
+            None => worker(),
+        }
+        if cancelled() {
+            return None;
+        }
+        let mut found = found.into_inner();
+        found.sort_unstable_by_key(|(start, _)| *start);
         let bits = bits.into_iter().map(AtomicU64::into_inner).collect();
         Some(NameMatches::new(bits, found))
     }
@@ -679,6 +772,33 @@ impl MaskBits {
 
     pub(super) fn heap_bytes(&self) -> usize {
         self.words.capacity() * std::mem::size_of::<u64>()
+    }
+}
+
+/// The name offsets of an index, mapped from their file beside it: where each name's entry
+/// starts in the pool, by its order (see [`Index::attach_offsets`]). 4 bytes a name, no memory of
+/// their own.
+#[derive(Debug)]
+pub(super) struct Offsets {
+    map: Arc<memmap2::Mmap>,
+    /// Offsets in it.
+    len: usize,
+}
+
+impl Offsets {
+    /// The offsets in `map`, of `len` names, after the header.
+    pub(super) fn new(map: Arc<memmap2::Mmap>, len: usize) -> Self {
+        Self { map, len }
+    }
+
+    /// Where name `ordinal`'s entry starts in the pool.
+    fn get(&self, ordinal: usize) -> Option<u32> {
+        if ordinal >= self.len {
+            return None;
+        }
+        let at = super::persist::OFFSETS_HEAD + ordinal * 4;
+        let bytes = self.map.get(at..at + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
     }
 }
 

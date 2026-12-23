@@ -935,6 +935,7 @@ impl Index {
             dedup: None,
             children: None,
             masks: None,
+            offsets: None,
             since: super::gone::Since::default(),
             extensions: Vec::new(),
             base: self.base.clone(),

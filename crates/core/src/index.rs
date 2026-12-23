@@ -42,7 +42,7 @@ use crate::entry::{Entry, EntryKind};
 use crate::journal::{Cursor, ListSink};
 // `build` compares folders with it too.
 use crate::path::key as path_key;
-use search::MaskBits;
+use search::{MaskBits, Offsets};
 use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
@@ -652,6 +652,10 @@ pub struct Index {
     /// A bit per name and mask bit, for skipping the names a query can't match
     /// ([`Index::index_masks`]); installed like the children table, never saved.
     masks: Option<MaskBits>,
+    /// Where each name's entry starts in the pool, mapped from a file beside the index
+    /// ([`Index::attach_offsets`]): with the masks, a query goes straight to the names that may
+    /// match. Installed like the children table, never saved in the index.
+    offsets: Option<Offsets>,
     /// What changed in the installed index since it was built, without a new one: items taken
     /// out (a bit per item) and folders left out or gone into again as the rules changed
     /// ([`gone`]).

@@ -7,9 +7,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::search::Offsets;
 use super::storage::{Column, NAME_CHUNK, Names, entry_name};
 use super::{Index, MAX_ITEMS, NO_PARENT, Node, SKIPPED_WORDS};
 use crate::journal::Cursor;
+
+/// Magic of the name offsets file beside an index ("AKOF" read as a little-endian number).
+const OFFSETS_MAGIC: u32 = 0x464F_4B41;
+/// Bytes before the offsets in their file: the magic, the index's build time, its names count,
+/// and zero.
+pub(super) const OFFSETS_HEAD: usize = 4 + 8 + 4 + 4;
 
 /// File format magic (a version mismatch fails to load and we just rebuild). 7 (0.10): 8-byte
 /// nodes with the flags in the parent's top bits, each distinct name once with its char mask and
@@ -176,6 +183,7 @@ impl Index {
             dedup: None,
             children: None,
             masks: None,
+            offsets: None,
             since: super::gone::Since::default(),
             base: None,
         })
@@ -305,9 +313,62 @@ impl Index {
             dedup: None,
             children: None,
             masks: None,
+            offsets: None,
             since: super::gone::Since::default(),
             base: None,
         })
+    }
+
+    /// Maps the offsets of the names (where each entry starts, by name order) from
+    /// `offsets_file`, writing it first when it is missing or was made for another index: with
+    /// the masks table, a search goes from a name's bit to its entry without walking the pool.
+    pub(crate) fn attach_offsets(&mut self, offsets_file: &Path) {
+        if let Some(offsets) = self.read_offsets(offsets_file) {
+            self.offsets = Some(offsets);
+            return;
+        }
+        match self.write_offsets(offsets_file) {
+            Ok(()) => self.offsets = self.read_offsets(offsets_file),
+            Err(err) => log::info!(
+                "name offsets not written to {}: {err}",
+                offsets_file.display()
+            ),
+        }
+    }
+
+    /// The offsets in `offsets_file`, if it is this index's: same build time and names count, and
+    /// as long as they take.
+    fn read_offsets(&self, offsets_file: &Path) -> Option<Offsets> {
+        let file = std::fs::File::open(offsets_file).ok()?;
+        // SAFETY: read-only mapping of a file of Arke's own; one of another index fails the
+        // header checks below.
+        let map = Arc::new(unsafe { memmap2::Mmap::map(&file) }.ok()?);
+        let word = |at: usize, n: usize| -> Option<&[u8]> { map.get(at..at + n) };
+        (u32::from_le_bytes(word(0, 4)?.try_into().ok()?) == OFFSETS_MAGIC
+            && u64::from_le_bytes(word(4, 8)?.try_into().ok()?) == self.built_at
+            && u32::from_le_bytes(word(12, 4)?.try_into().ok()?)
+                == u32::try_from(self.name_count).unwrap_or(u32::MAX)
+            && map.len() == OFFSETS_HEAD + self.name_count * 4)
+            .then(|| Offsets::new(map, self.name_count))
+    }
+
+    /// Writes the offsets of every name to `offsets_file`, for the index as it is now.
+    fn write_offsets(&self, offsets_file: &Path) -> io::Result<()> {
+        let mut bytes = Vec::with_capacity(OFFSETS_HEAD + self.name_count * 4);
+        bytes.extend_from_slice(&OFFSETS_MAGIC.to_le_bytes());
+        bytes.extend_from_slice(&self.built_at.to_le_bytes());
+        bytes.extend_from_slice(
+            &u32::try_from(self.name_count)
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        let mut at = 0;
+        while let Some(entry) = super::storage::pool_entry(&self.names, at) {
+            bytes.extend_from_slice(&u32::try_from(at).unwrap_or(u32::MAX).to_le_bytes());
+            at = entry.next;
+        }
+        std::fs::write(offsets_file, bytes)
     }
 
     /// Reads just the header of the saved file at `path` (its first page or so, whatever the

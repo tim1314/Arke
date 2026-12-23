@@ -78,22 +78,37 @@ fn ranks_highlights_hidden_and_folder_queries() {
 }
 
 /// The masks table only skips names that can't match: with it installed, the first pass finds
-/// what searching item by item does (ASCII, CJK by its spellings, a folder part, filters).
+/// what searching item by item does (ASCII, CJK by its spellings, a folder part, filters). The
+/// same with the names' offsets mapped, which the pass then goes by instead of walking the pool.
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_masks_table_skips_only_names_that_cannot_match() {
-    let mut index = sample();
-    index.index_masks();
-    for text in [
+    let queries = [
         "report",
         "co",
         "季報告",
         "secret",
         r"pict\report",
         "type:image",
-    ] {
+    ];
+    let mut index = sample();
+    index.index_masks();
+    for text in queries {
         same_both_ways(&index, &q(text), true);
     }
+    let dir = tempfile::tempdir().unwrap();
+    let offsets = dir.path().join("names.offsets");
+    index.attach_offsets(&offsets);
+    assert!(index.offsets.is_some(), "the offsets are mapped");
+    for text in queries {
+        same_both_ways(&index, &q(text), true);
+    }
+    // Another index's offsets (or a broken file) are made again, not used.
+    index.offsets = None;
+    std::fs::write(&offsets, b"not the offsets of this index").unwrap();
+    index.attach_offsets(&offsets);
+    assert!(index.offsets.is_some(), "made again");
+    same_both_ways(&index, &q("report"), true);
 }
 
 /// #217: "This PC" finds Chinese names by full pinyin and by initials, Simplified and
