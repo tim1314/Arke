@@ -105,7 +105,7 @@ fn draw(handle: HENHMETAFILE, max_side: u32) -> Option<image::RgbaImage> {
             let _ = unsafe { GdiFlush() };
             // The DIB is BGRA, the picture RGBA. GDI leaves alpha 0 where it drew; what it drew
             // is over the white paper filled above, so all of it is opaque.
-            for pixel in pixels.chunks_exact_mut(4) {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
                 pixel[3] = 255;
             }
@@ -116,11 +116,12 @@ fn draw(handle: HENHMETAFILE, max_side: u32) -> Option<image::RgbaImage> {
             );
         }
     }
-    // SAFETY: puts the DC's original object back; all three were made above and nothing uses
-    // them after this.
+    // SAFETY: puts the DC's original object back.
+    let _ = unsafe { SelectObject(dc, previous) };
+    // SAFETY: the bitmap was made above, and nothing uses it any more.
+    let _ = unsafe { DeleteObject(bitmap.into()) };
+    // SAFETY: the DC was made above, and nothing uses it any more.
     unsafe {
-        SelectObject(dc, previous);
-        let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(dc);
     }
     drawn
@@ -139,7 +140,7 @@ mod tests {
     #[test]
     fn a_metafile_draws_its_picture() {
         // 200 red, 100 green, 30 blue.
-        let color = COLORREF(30 << 16 | 100 << 8 | 200);
+        let color = COLORREF(0x001E_64C8);
         let frame = RECT {
             left: 0,
             top: 0,
@@ -149,20 +150,31 @@ mod tests {
         // SAFETY: GDI objects of this thread, each deleted below.
         let reference = unsafe { CreateCompatibleDC(None) };
         assert!(!reference.is_invalid(), "a reference DC");
+        // SAFETY: a metafile recorded into the reference DC, closed below.
         let recording =
             unsafe { CreateEnhMetaFileW(Some(reference), None, Some(&raw const frame), None) };
         assert!(!recording.is_invalid(), "a metafile to record into");
+        // SAFETY: a solid brush of this thread, deleted below.
         let brush = unsafe { CreateSolidBrush(color) };
+        // SAFETY: both handles are live; the brush is put back below.
         let previous = unsafe { SelectObject(recording, brush.into()) };
+        // SAFETY: the recording DC is live.
         let _ = unsafe { Rectangle(recording, 0, 0, 1000, 1000) };
+        // SAFETY: puts back what the DC had before the brush.
         unsafe { SelectObject(recording, previous) };
+        // SAFETY: closes the recording; the handle below is the metafile it made.
         let handle = unsafe { CloseEnhMetaFile(recording) };
+        // SAFETY: asks the metafile's size, then reads it into a buffer of that size.
         let size = unsafe { GetEnhMetaFileBits(handle, None) };
         let mut bytes = vec![0; size as usize];
+        // SAFETY: the buffer is the size just asked for.
         let copied = unsafe { GetEnhMetaFileBits(handle, Some(&mut bytes)) };
         assert_eq!(copied, size);
+        // SAFETY: the metafile handle was made above, and nothing uses it after.
         let _ = unsafe { DeleteEnhMetaFile(Some(handle)) };
+        // SAFETY: the brush was made above, and is selected in nowhere now.
         let _ = unsafe { DeleteObject(brush.into()) };
+        // SAFETY: the reference DC was made above, and nothing uses it after.
         let _ = unsafe { DeleteDC(reference) };
 
         let drawn = rasterize(&bytes, 100).expect("the metafile draws");
