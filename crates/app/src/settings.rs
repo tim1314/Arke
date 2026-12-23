@@ -9,7 +9,7 @@
 //! One app-wide copy (`Global`) shared by all windows.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use arke_core::sort::{SortColumn, SortSpec};
@@ -2334,9 +2334,24 @@ pub(crate) fn redirection_guard_by_policy() -> bool {
 /// One on/off setting from the settings file, without loading the rest. Off when the file is
 /// missing or unreadable.
 fn file_switch(key: &str) -> bool {
-    default_path()
-        .and_then(|path| std::fs::read(path).ok())
-        .is_some_and(|bytes| switch(&bytes, key))
+    start_bytes().is_some_and(|bytes| switch(bytes, key))
+}
+
+/// The settings file's bytes, read once: the switches read before the store loads share them
+/// with its own load, instead of reading and parsing the file again and again at startup.
+static START_BYTES: OnceLock<Option<(PathBuf, Vec<u8>)>> = OnceLock::new();
+
+/// The settings file's bytes, read on first use (in startup, before anything writes the file);
+/// `None` when it is missing or can't be read.
+fn start_bytes() -> Option<&'static [u8]> {
+    START_BYTES
+        .get_or_init(|| {
+            let path = default_path()?;
+            let bytes = std::fs::read(&path).ok()?;
+            Some((path, bytes))
+        })
+        .as_ref()
+        .map(|(_, bytes)| bytes.as_slice())
 }
 
 fn switch(bytes: &[u8], key: &str) -> bool {
@@ -2367,7 +2382,14 @@ fn read_at_start(path: &Path) -> (Settings, bool) {
 /// [`read_at_start`], with the file's contents when it could be read (what an older version kept
 /// of the session in it is moved out from them, `session_state.rs`).
 fn read_settings_at_start(path: &Path) -> (Settings, bool, Option<Vec<u8>>) {
-    if let Ok(bytes) = std::fs::read(path)
+    // The bytes the switches already read, for the same file.
+    let bytes = START_BYTES
+        .get()
+        .and_then(|kept| kept.as_ref())
+        .filter(|(kept, _)| kept == path)
+        .map(|(_, bytes)| bytes.clone())
+        .or_else(|| std::fs::read(path).ok());
+    if let Some(bytes) = bytes
         && let Some(settings) = parse_settings(&bytes, path)
     {
         return (settings, false, Some(bytes));
