@@ -921,8 +921,9 @@ impl Index {
         self
     }
 
-    /// Approximate heap usage in bytes (mapped parts not counted).
-    pub const fn heap_bytes(&self) -> usize {
+    /// Approximate heap usage in bytes (mapped parts not counted): the columns, the children
+    /// table kept beside an installed index, and what was taken out since.
+    pub fn heap_bytes(&self) -> usize {
         self.names.heap_capacity()
             + self.nodes.heap_capacity() * size_of::<Node>()
             + self.sizes.heap_capacity() * 4
@@ -933,6 +934,8 @@ impl Index {
             + self.name_marks.heap_capacity() * 4
             + self.skipped_ids.heap_capacity() * 4
             + self.skipped.heap_capacity() * 8
+            + self.children.as_ref().map_or(0, Children::heap_bytes)
+            + self.since.heap_bytes()
     }
 
     /// Bytes of its data, held in memory or mapped from its file: about what building it again

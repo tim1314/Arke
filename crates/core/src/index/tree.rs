@@ -46,6 +46,16 @@ const NAMED_FROM: usize = 64;
 const NAMED_KEPT: usize = 64;
 
 impl Children {
+    /// Heap bytes of the table (the name tables made on lookup left out: bounded, and under a
+    /// lock of their own).
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.parents.capacity() * 8
+            + self.rank.capacity() * 4
+            + self.starts.capacity() * 4
+            + self.kids.capacity() * 4
+            + self.roots.capacity() * 4
+    }
+
     /// The table for `nodes` (parents before children): three passes over them.
     fn of(nodes: &[Node]) -> Self {
         let words = nodes.len().div_ceil(64);

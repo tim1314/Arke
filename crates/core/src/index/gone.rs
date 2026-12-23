@@ -37,6 +37,11 @@ pub(super) struct Since {
 }
 
 impl Since {
+    /// Heap bytes of the bits (the folders' maps left out: under locks of their own).
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.gone.capacity() * std::mem::size_of::<AtomicU64>()
+    }
+
     /// Room for `items` items.
     /// Room for `items` items in all (a delta grows as changes come).
     pub(super) fn grow(&mut self, items: usize) {
