@@ -360,7 +360,8 @@ impl Index {
     /// instead of once per item, but then every item looks its name up again, and the matches are
     /// gathered on one thread. When most names match a query of short terms (`a`), the matching
     /// saved is cheap (a substring) and that extra work is not: matching item by item is faster.
-    /// Only such a query costs anything here: [`SAMPLE_NAMES`] masks read, about 20 µs.
+    /// With the masks table the names a query can match are counted exactly, else a sample of
+    /// [`SAMPLE_NAMES`] is matched, about 20 µs.
     pub(super) fn first_pass_pays(&self, name_part: &str, needle: Option<Needle>) -> bool {
         #[cfg(test)]
         if let Some(forced) = FORCE_FIRST_PASS.get() {
@@ -376,6 +377,12 @@ impl Index {
         let Some(needle) = needle.filter(|_| short) else {
             return true;
         };
+        if let Some(masks) = &self.masks
+            && let Some(filter) = masks.filter(needle)
+        {
+            let passed: usize = filter.iter().map(|word| word.count_ones() as usize).sum();
+            return passed * BROAD_OF < masks.names * BROAD_SHARE;
+        }
         let (passed, sampled) = self.mask_share(needle);
         passed * BROAD_OF < sampled * BROAD_SHARE
     }
