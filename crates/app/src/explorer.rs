@@ -1756,16 +1756,13 @@ impl Explorer {
     fn on_settings_changed(&mut self, settings: Entity<SettingsStore>, cx: &mut Context<Self>) {
         // Every pane of every window runs this at each change: what it needs is read from the
         // shared settings, which are not copied (only the names map, when it changed).
+        // The font or the language change what text measures: the path bar's crumbs are laid out
+        // again.
+        self.path_bar.forget_crumb_widths();
         let (bar, group, language, remember_views, defaults, show_hidden, hidden_rules) = {
             let settings = &settings.read(cx).settings;
             // Saved SFTP locations may sign in with a key file (settings load after startup).
-            for place in &settings.remote_places {
-                if let Some(url) = arke_core::remote::RemoteUrl::from_path(&place.url) {
-                    self.services
-                        .remotes
-                        .set_key_file(&url, place.key_file.clone());
-                }
-            }
+            self.set_remote_key_files(&settings.remote_places);
             self.display.density = settings.density;
             if settings.preview_pane && !self.display.preview_pane {
                 self.preview_cue.fire();
@@ -1872,6 +1869,17 @@ impl Explorer {
             }
         }
         cx.notify();
+    }
+
+    /// Gives the remote services the key files saved SFTP locations sign in with.
+    fn set_remote_key_files(&mut self, places: &[crate::settings::RemotePlace]) {
+        for place in places {
+            if let Some(url) = arke_core::remote::RemoteUrl::from_path(&place.url) {
+                self.services
+                    .remotes
+                    .set_key_file(&url, place.key_file.clone());
+            }
+        }
     }
 
     /// Whether `dir` is on a local disk, whatever the setting for network locations says: for

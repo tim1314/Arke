@@ -283,7 +283,14 @@ pub(super) struct PathBar {
     /// The width the slot gets in the frame being drawn, worked out from the row's layout (see
     /// [`Self::room`]); `None` while the row is squeezed or not measured yet.
     ahead: std::cell::Cell<Option<Pixels>>,
+    /// The breadcrumbs last measured, with the scale they were: their drawn widths, and the
+    /// "…" piece's. The same path is laid out again on every frame otherwise.
+    crumbs: std::cell::RefCell<Option<CrumbWidths>>,
 }
+
+/// Breadcrumbs measured: the scale (its bits) they were measured at, them, their widths, and the
+/// "…" piece's.
+type CrumbWidths = (u32, Vec<(String, PathBuf)>, Vec<Pixels>, Pixels);
 
 impl PathBar {
     /// The room the breadcrumbs fit in: the slot's width this frame when the row's layout says
@@ -311,7 +318,14 @@ impl PathBar {
             home: None,
             slot: SlotWidth::default(),
             ahead: std::cell::Cell::new(None),
+            crumbs: std::cell::RefCell::default(),
         }
+    }
+
+    /// Forgets the breadcrumbs' measured widths (the font or language changed): the next frame
+    /// lays them out again.
+    pub(super) fn forget_crumb_widths(&self) {
+        self.crumbs.borrow_mut().take();
     }
 
     /// The bar is drawn on the Home page (#479).
@@ -989,8 +1003,25 @@ impl Explorer {
         crumbs
     }
 
-    /// The drawn width of each breadcrumb (with its leading ›), and of the "…" piece.
-    fn crumb_widths(crumbs: &[(String, PathBuf)], window: &Window) -> (Vec<Pixels>, Pixels) {
+    /// The drawn width of each breadcrumb (with its leading ›), and of the "…" piece, measured
+    /// again only when the path or the scale changes: the same path is drawn on every frame, and
+    /// laying out its text each time is costly.
+    fn crumb_widths(&self, crumbs: &[(String, PathBuf)], window: &Window) -> (Vec<Pixels>, Pixels) {
+        let scale = window.scale_factor().to_bits();
+        let mut kept = self.path_bar.crumbs.borrow_mut();
+        if let Some((grown, last, widths, more)) = kept.as_ref()
+            && *grown == scale
+            && last == crumbs
+        {
+            return (widths.clone(), *more);
+        }
+        let measured = Self::measure_crumbs(crumbs, window);
+        *kept = Some((scale, crumbs.to_vec(), measured.0.clone(), measured.1));
+        measured
+    }
+
+    /// The widths of `crumbs`, laid out now.
+    fn measure_crumbs(crumbs: &[(String, PathBuf)], window: &Window) -> (Vec<Pixels>, Pixels) {
         // Laid out rounded up to whole pixels, as every text is.
         let text_w = |text: &str, size: Pixels, weight: gpui::FontWeight| {
             super::top_bar::text_width(text, size, weight, window).ceil()
@@ -1144,7 +1175,7 @@ impl Explorer {
         // every folder (`Explorer::row_layout`, #528): the levels fold to fit it. Search results
         // shown here take the room of their tag too (#562).
         let avail = slot - self.path_chrome() - self.search_tag_width(window);
-        let (widths, more) = Self::crumb_widths(crumbs, window);
+        let (widths, more) = self.crumb_widths(crumbs, window);
         super::layout::fit_crumbs(&widths, avail, more, path_blank_min() - path_blank_tight())
     }
 
