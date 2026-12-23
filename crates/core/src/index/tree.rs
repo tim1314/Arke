@@ -40,6 +40,10 @@ pub(super) struct Children {
 /// less than the table would.
 const NAMED_FROM: usize = 64;
 
+/// Most folders' tables kept (see [`Children::named`]): each is a few bytes a child, and looking
+/// through many big folders shouldn't grow without end.
+const NAMED_KEPT: usize = 64;
+
 impl Children {
     /// The table for `nodes` (parents before children): three passes over them.
     fn of(nodes: &[Node]) -> Self {
@@ -251,7 +255,14 @@ impl Index {
             table.insert_unique(key_of(id), id, |&other| key_of(other));
         }
         let found = pick(&table);
-        children.named.write().entry(folder).or_insert(table);
+        let mut named = children.named.write();
+        // Bounded: a table is a few bytes a child, and going through many big folders would
+        // keep them all for the life of the index. Past this the oldest go (made again in a
+        // moment if a folder is looked at again).
+        if named.len() >= NAMED_KEPT {
+            named.clear();
+        }
+        named.entry(folder).or_insert(table);
         found
     }
 
@@ -642,23 +653,27 @@ impl PrunedFolders {
         self.keys.is_empty()
     }
 
-    /// Whether one of the folders is item `id` or below it, as `delta` has the folders now: a
+    /// Whether one of the folders is one of `ids` or below it, as `delta` has the folders now: a
     /// folder holding one that is renamed or moved leaves the set's paths behind, so the set is
-    /// made again. Goes up from each folder of the set (a few thousand, a few levels each).
-    pub fn any_within(&self, id: u32, delta: &Delta) -> bool {
-        self.ids.iter().any(|&folder| {
+    /// made again. The folders of the set and all that holds them are walked up once, then each
+    /// id is one lookup: not a walk up from every folder for every id, which a busy batch of
+    /// moves multiplies.
+    pub fn any_within(&self, ids: &[u32], delta: &Delta) -> bool {
+        if self.ids.is_empty() || ids.is_empty() {
+            return false;
+        }
+        let mut above: HashSet<u32> = HashSet::with_capacity(self.ids.len() * 2);
+        for &folder in &self.ids {
             let mut at = folder;
             for _ in 0..=super::delta::PATH_DEPTH_MAX {
-                if at == id {
-                    return true;
-                }
-                if at == NO_PARENT {
-                    return false;
+                // Already walked from here: what holds it is in the set too.
+                if !above.insert(at) || at == NO_PARENT {
+                    break;
                 }
                 at = delta.parent_of(at);
             }
-            false
-        })
+        }
+        ids.iter().any(|id| above.contains(id))
     }
 
     /// The outermost folder of the set that `path` is inside (`path` itself doesn't count), as

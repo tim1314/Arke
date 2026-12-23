@@ -303,6 +303,50 @@ fn renaming_several_items_names_them_all(cx: &mut TestAppContext) {
     );
 }
 
+/// The batch rename dialog: a rule typed in its fields renames the selection as one operation,
+/// and Enter applies it.
+#[gpui::test]
+fn the_batch_rename_dialog_renames_by_its_rules(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\batch");
+    fs.insert_dir(
+        dir_path,
+        vec![file("a.txt", 1), file("b.txt", 1), file("c.txt", 1)],
+    );
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\batch");
+    wait_until(cx, &view, "load", loaded(r"C:\batch"));
+    wait_watcher(&fs, dir_path);
+
+    cx.simulate_keystrokes("ctrl-a");
+    view.update_in(cx, Explorer::open_batch_rename);
+    assert!(
+        view.update(cx, |v, _| v.batch_rename.is_some()),
+        "the dialog opened"
+    );
+    // The find field has the keyboard: Tab to the prefix field, after find and replace.
+    cx.simulate_keystrokes("tab tab");
+    cx.simulate_input("x-");
+    cx.simulate_keystrokes("enter");
+    wait_shell("batch rename", || !shell.ops().is_empty());
+    let dir = PathBuf::from(r"C:\batch");
+    assert_eq!(
+        shell.ops(),
+        [FileOp::RenameMany {
+            items: vec![
+                (dir.join("a.txt"), "x-a.txt".into()),
+                (dir.join("b.txt"), "x-b.txt".into()),
+                (dir.join("c.txt"), "x-c.txt".into()),
+            ],
+        }]
+    );
+    assert!(
+        view.update(cx, |v, _| v.batch_rename.is_none()),
+        "the dialog closed"
+    );
+}
+
 /// #89: a slow second click on the name of the only selected item renames it once the
 /// double-click time has passed, like Explorer. Not a double-click, a click beside the name, a
 /// key in between, or the click that selects.

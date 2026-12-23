@@ -1067,6 +1067,13 @@ pub(super) static ROWS: &[Row] = &[
         startup::single_window,
     )
     .holds(on_off!(single_window)),
+    Row::new(
+        (P::TabsWindows, G::Windows, 30),
+        "new-window-opens-new",
+        "settings.new_window_opens_new",
+        startup::new_window,
+    )
+    .holds(on_off!(new_window_opens_new)),
     // Sidebar and Home.
     Row::new(
         (P::SidebarHome, G::Sidebar, 10),

@@ -616,7 +616,7 @@ impl Shared {
         let mut pruned = self.pruned.lock();
         let stale = pruned
             .as_ref()
-            .is_some_and(|(_, set)| moved.iter().any(|&id| set.any_within(id, &delta)));
+            .is_some_and(|(_, set)| set.any_within(moved, &delta));
         if stale {
             *pruned = None;
         }

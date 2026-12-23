@@ -565,6 +565,14 @@ impl Explorer {
         let columns = self.columns_active();
         // The List view's rows are the name alone.
         let cells = !columns && !self.flow_active();
+        // Each row's cells and their widths: worked out once for the rows drawn, not per row.
+        let detail_columns: Vec<_> = if cells {
+            self.detail_columns()
+                .map(|col| (col, self.col_width(col)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let rows = range
             .filter_map(|ix| entries.get(ix).map(|entry| (ix, entry)))
             .enumerate()
@@ -611,7 +619,7 @@ impl Explorer {
                             .child(self.name_column(ix, entry, rename_input, &decor, cx)),
                     )
                     .when(columns, |d| d.children(Self::column_row_tail(entry)))
-                    .when(cells, |d| d.children(self.detail_cells(entry)))
+                    .when(cells, |d| d.children(self.detail_cells(entry, &detail_columns)))
                     .children(ime_anchor)
                     .into_any_element()
             })
@@ -793,10 +801,12 @@ impl Explorer {
                 entries.get(ix).and_then(|e| MediaKey::app_badge(e, px))
             })
             .collect();
-        // Most items on screen share a few types: each is asked once.
+        // Most items on screen share a few types: each is asked once. A set, so a row of them
+        // isn't compared with each earlier one.
+        let mut seen: std::collections::HashSet<&MediaKey> = std::collections::HashSet::new();
         let mut wanted: Vec<MediaKey> = Vec::new();
         for key in keys.iter().flatten() {
-            if !wanted.contains(key) {
+            if seen.insert(key) {
                 wanted.push(key.clone());
             }
         }

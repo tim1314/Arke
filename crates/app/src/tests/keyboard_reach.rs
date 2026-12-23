@@ -419,6 +419,17 @@ const SURFACES: &[Surface] = &[
         sources: &["dialog:workspaces-panel"],
     },
     Surface {
+        name: "batch rename",
+        kind: Kind::Dialog,
+        open: |ws, cx| {
+            on_a_file(ws, cx);
+            let view = view_of(ws, cx);
+            view.update_in(cx, |v, window, cx| v.open_batch_rename(window, cx));
+            wait_until(cx, &view, "batch rename", |v| v.batch_rename.is_some());
+        },
+        sources: &["dialog:batch-rename"],
+    },
+    Surface {
         name: "remove Arke",
         kind: Kind::Dialog,
         open: |_, cx| {
@@ -1345,6 +1356,7 @@ keyboard_reach_tests! {
     archive_password_by_keyboard => "archive password",
     empty_bin_by_keyboard => "empty the Recycle Bin",
     workspaces_by_keyboard => "workspaces",
+    batch_rename_by_keyboard => "batch rename",
     #[cfg_attr(not(windows), ignore = "the uninstaller is Windows only")]
     remove_arke_by_keyboard => "remove Arke",
     reset_settings_by_keyboard => "reset settings",

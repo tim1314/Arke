@@ -195,14 +195,26 @@ impl Index {
         // SAFETY: Read-only mapping. Only Arke writes this file, and a new index is always written
         // to the other file (see index_service), so the mapped one never changes underneath us.
         let map = Arc::new(unsafe { memmap2::Mmap::map(&file)? });
-        Self::from_map(map, ahead)
+        Self::from_map(map, ahead, false)
+    }
+
+    /// [`Self::open_with`] of a file this same process has just written and checked as it wrote
+    /// it: its columns are taken as they are, without the pass that reads every name and parent
+    /// back. The next open of it checks them.
+    pub(crate) fn open_written(path: &Path) -> io::Result<Self> {
+        let file = std::fs::File::open(path)?;
+        // SAFETY: as in `open_with`: a read-only mapping of a file nothing writes any more.
+        let map = Arc::new(unsafe { memmap2::Mmap::map(&file)? });
+        Self::from_map(map, |_| {}, true)
     }
 
     /// An index over `map`, the bytes of a saved file (mapped from one, or written into memory by
-    /// a merge, [`Self::merged`]), validated as [`Self::open_with`] says.
+    /// a merge, [`Self::merged`]), validated as [`Self::open_with`] says unless `trusted`: then the
+    /// file was just written and its columns are known to fit.
     pub(super) fn from_map(
         map: Arc<memmap2::Mmap>,
         ahead: impl FnOnce(Readahead),
+        trusted: bool,
     ) -> io::Result<Self> {
         let layout = Layout::parse(&map)?;
         ahead(Readahead(Arc::clone(&map)));
@@ -264,10 +276,12 @@ impl Index {
             len: layout.skipped_count * SKIPPED_WORDS,
         };
         // The pool's bytes: `names` can't be read as text before this checked them.
-        let pool = &map[layout.names..layout.names + layout.names_len];
-        validate(&nodes, pool, &name_marks, layout.name_count)?;
-        validate_big(&big_ids, layout.count)?;
-        validate_big(&skipped_ids, layout.count)?;
+        if !trusted {
+            let pool = &map[layout.names..layout.names + layout.names_len];
+            validate(&nodes, pool, &name_marks, layout.name_count)?;
+            validate_big(&big_ids, layout.count)?;
+            validate_big(&skipped_ids, layout.count)?;
+        }
         let extensions = layout.extensions_of(&map);
         Ok(Self {
             extensions,

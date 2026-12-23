@@ -50,14 +50,20 @@ pub(crate) fn install_tray(
                     platform::tray::apply_activation_token(cx);
                     // Brings back the window used last (restored if minimized); a new window only
                     // when none is open, so repeated or double clicks don't pile up windows.
-                    if let Some(window) = last_window(cx) {
-                        let _ = window.update(cx, |_, window, _| bring_to_front(window, None));
+                    open_or_bring_back(cx, &services);
+                }
+                platform::tray::TrayCommand::NewWindow => {
+                    platform::tray::apply_activation_token(cx);
+                    // The setting can keep the menu bringing back the last window instead
+                    // (what a click on the icon does).
+                    let new = settings::SettingsStore::global(cx)
+                        .read(cx)
+                        .settings
+                        .new_window_opens_new;
+                    if !new {
+                        open_or_bring_back(cx, &services);
+                    } else if open_explorer(cx, &services, None, None, Instant::now()) {
                         cx.activate(true);
-                    } else {
-                        note_open_by("notification area icon", "clicked with no window open");
-                        if open_explorer(cx, &services, None, None, Instant::now()) {
-                            cx.activate(true);
-                        }
                     }
                 }
                 platform::tray::TrayCommand::ToggleTakeover => {
@@ -115,4 +121,17 @@ pub(crate) fn install_tray(
         });
     })
     .detach();
+}
+
+/// Brings back the window used last (restored if minimized), or opens one when none is open.
+fn open_or_bring_back(cx: &mut App, services: &Services) {
+    if let Some(window) = last_window(cx) {
+        let _ = window.update(cx, |_, window, _| bring_to_front(window, None));
+        cx.activate(true);
+    } else {
+        note_open_by("notification area icon", "clicked with no window open");
+        if open_explorer(cx, services, None, None, Instant::now()) {
+            cx.activate(true);
+        }
+    }
 }

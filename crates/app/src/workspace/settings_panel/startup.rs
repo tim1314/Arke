@@ -127,6 +127,17 @@ pub(super) fn single_window(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Any
     )
 }
 
+pub(super) fn new_window(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.new_window_opens_new"),
+        Some(t!("settings.new_window_opens_new_desc")),
+        switch("new-window-opens-new", p.s.new_window_opens_new, |st| {
+            st.new_window_opens_new = !st.new_window_opens_new;
+        }),
+    )
+}
+
 /// "Open folders in Arke". While it is on but programs running as administrator still open File
 /// Explorer (the approval to register Arke for them was declined, or the setting was on before
 /// Arke asked), a line under it says so, with "Fix" to ask again (#451, #629).

@@ -42,12 +42,14 @@ pub(crate) fn shown_name(entry: &Entry, show_ext: bool) -> SharedString {
         leaf => leaf,
     };
     let show_ext = show_ext && !arke_core::filetype::never_shows_extension(entry);
+    // Straight from the text: a short name is kept in the string itself, with no String made
+    // and thrown away for each row drawn.
     if show_ext || entry.is_dir_like() {
-        return SharedString::from(name.to_owned());
+        return SharedString::from(name);
     }
     match name.rfind('.') {
-        Some(dot) if dot > 0 => SharedString::from(name[..dot].to_owned()),
-        _ => SharedString::from(name.to_owned()),
+        Some(dot) if dot > 0 => SharedString::from(&name[..dot]),
+        _ => SharedString::from(name),
     }
 }
 

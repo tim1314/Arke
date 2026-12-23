@@ -260,7 +260,7 @@ impl ksni::Tray for Item {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let labels = (self.labels)(self.update.as_deref());
-        let mut out = vec![Self::entry(labels.open, TrayCommand::Open)];
+        let mut out = vec![Self::entry(labels.open, TrayCommand::NewWindow)];
         if let Some(update) = labels.update {
             out.push(Self::entry(update, TrayCommand::Update));
         }
@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(
             chosen,
             [
-                TrayCommand::Open,
+                TrayCommand::NewWindow,
                 TrayCommand::Update,
                 TrayCommand::ToggleTakeover,
                 TrayCommand::Quit

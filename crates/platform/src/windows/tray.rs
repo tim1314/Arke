@@ -2,7 +2,9 @@
 //!
 //! With its last window closed Arke keeps running in the background; without an icon there's no
 //! sign of it and no way to bring it back or quit.
-//! - Left click opens a new window. Right click shows a small menu (new window, quit Arke).
+//! - Left click brings back the window used last (or opens one). Right click shows a small menu
+//!   (new window, quit Arke): "New window" opens another window, or brings the last one back as
+//!   the setting says.
 //! - The icon is the exe's own resource (id 1); no separate file.
 //! - Re-added automatically when Explorer restarts (taskbar recreated).
 //! - Windows notifications come from it ([`notify`]): unlike the toast API they need no Start menu
@@ -376,7 +378,7 @@ fn show_menu(hwnd: HWND) {
     drop(menu);
     let chosen = chosen.0 as usize;
     match chosen {
-        MENU_OPEN => send(TrayCommand::Open),
+        MENU_OPEN => send(TrayCommand::NewWindow),
         MENU_TAKEOVER => send(TrayCommand::ToggleTakeover),
         MENU_QUIT => send(TrayCommand::Quit),
         MENU_UPDATE => send(TrayCommand::Update),

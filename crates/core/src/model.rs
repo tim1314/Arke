@@ -122,10 +122,12 @@ impl DirModel {
         let entries = Arc::make_mut(&mut self.entries);
         // One text per type for the whole delta (they can change meanwhile).
         let types = TypeKeys::for_entries(&spec, entries.iter().chain(&delta.upserts));
-        for name in &delta.removed {
-            if let Some(ix) = entries.iter().position(|e| *e.name == **name) {
-                entries.remove(ix);
-            }
+        // One pass for every removed name: a big delete takes thousands out at once, and a
+        // scan of the list for each of them is the list's length times as much work.
+        if !delta.removed.is_empty() {
+            let removed: std::collections::HashSet<&str> =
+                delta.removed.iter().map(|name| &**name).collect();
+            entries.retain(|entry| !removed.contains(&*entry.name));
         }
         for entry in delta.upserts {
             if let Some(ix) = entries.iter().position(|e| e.name == entry.name) {

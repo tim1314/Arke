@@ -9,6 +9,11 @@ use crate::index::{Delta, Index, IndexHit, Search, is_indexable, merge_hits};
 use crate::index_query::{Clock, NameMatch, Query};
 use crate::rank::Stat;
 
+/// Most matched ids kept to narrow the next query: a broad query matches millions, and keeping
+/// them all costs 4 bytes each for a narrowing that still walks that many. Past this the next
+/// query searches all of it again.
+const NARROW_AT_MOST: usize = 2_000_000;
+
 /// The matches of a query kept to search within for the next one.
 struct Narrow {
     /// Which index these belong to (invalid once the index is replaced).
@@ -221,7 +226,9 @@ impl IndexService {
             let (delta_version, delta_len) = delta
                 .as_deref()
                 .map_or(((0, 0), 0), |d| (d.version(), d.len()));
-            let kept = Some(Narrow {
+            // Past this many matches narrowing isn't worth its memory: the next query searches
+            // all of it again (the one kept before goes, so it isn't narrowed by it either).
+            let kept = (ids.len() <= NARROW_AT_MOST).then(|| Narrow {
                 index: Arc::downgrade(&index),
                 input: input.trim().to_string(),
                 show_hidden,

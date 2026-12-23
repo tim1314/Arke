@@ -6361,3 +6361,389 @@ tabs.all:
   it: Tutte le schede
   pl: Wszystkie karty
   uk: Усі вкладки
+
+# ─── Batch rename (batch_rename.rs)
+batch.title:
+  en: Batch rename
+  zh-TW: 批次重新命名
+  zh-CN: 批量重命名
+  de: Mehrfach umbenennen
+  es: Cambiar varios nombres
+  pt-BR: Renomear em lote
+  ja: 一括で名前を変更
+  ru: "Массовое переименование"
+  fr: "Renommer en lot"
+  ko: "일괄 이름 바꾸기"
+  th: "เปลี่ยนชื่อหลายรายการ"
+  vi: Đổi tên hàng loạt
+  it: Rinomina in blocco
+  pl: Zbiorcza zmiana nazw
+  uk: Масове перейменування
+batch.find:
+  en: Find
+  zh-TW: 尋找
+  zh-CN: 查找
+  de: Suchen
+  es: Buscar
+  pt-BR: Localizar
+  ja: 検索
+  ru: "Найти"
+  fr: "Rechercher"
+  ko: "찾기"
+  th: "ค้นหา"
+  vi: Tìm
+  it: Trova
+  pl: Znajdź
+  uk: Знайти
+batch.find_hint:
+  en: "Wildcards: * any text, ? one character"
+  zh-TW: "萬用字元：* 任意文字，? 單一字元"
+  zh-CN: "通配符：* 任意文本，? 单个字符"
+  de: "Platzhalter: * beliebiger Text, ? ein Zeichen"
+  es: "Comodines: * cualquier texto, ? un carácter"
+  pt-BR: "Curingas: * qualquer texto, ? um caractere"
+  ja: "ワイルドカード: * 任意の文字列、? 1 文字"
+  ru: "Шаблоны: * любой текст, ? один символ"
+  fr: "Jokers: * n'importe quel texte, ? un caractère"
+  ko: "와일드카드: * 임의 텍스트, ? 한 글자"
+  th: "ไวลด์การ์ด: * ข้อความใดก็ได้, ? หนึ่งตัวอักษร"
+  vi: "Ký tự đại diện: * mọi văn bản, ? một ký tự"
+  it: "Caratteri jolly: * qualsiasi testo, ? un carattere"
+  pl: "Symbole wieloznaczne: * dowolny tekst, ? jeden znak"
+  uk: "Шаблони: * будь-який текст, ? один символ"
+batch.replace:
+  en: Replace
+  zh-TW: 取代
+  zh-CN: 替换
+  de: Ersetzen
+  es: Reemplazar
+  pt-BR: Substituir
+  ja: 置換
+  ru: "Заменить"
+  fr: "Remplacer"
+  ko: "바꾸기"
+  th: "แทนที่"
+  vi: Thay thế
+  it: Sostituisci
+  pl: Zamień
+  uk: Замінити
+batch.prefix:
+  en: Prefix
+  zh-TW: 前置
+  zh-CN: 前缀
+  de: Präfix
+  es: Prefijo
+  pt-BR: Prefixo
+  ja: 接頭辞
+  ru: "Префикс"
+  fr: "Préfixe"
+  ko: "접두사"
+  th: "คำนำหน้า"
+  vi: Tiền tố
+  it: Prefisso
+  pl: Przedrostek
+  uk: Префікс
+batch.suffix:
+  en: Suffix
+  zh-TW: 後置
+  zh-CN: 后缀
+  de: Suffix
+  es: Sufijo
+  pt-BR: Sufixo
+  ja: 接尾辞
+  ru: "Суффикс"
+  fr: "Suffixe"
+  ko: "접미사"
+  th: "คำต่อท้าย"
+  vi: Hậu tố
+  it: Suffisso
+  pl: Przyrostek
+  uk: Суфікс
+batch.numbering:
+  en: Number
+  zh-TW: 編號
+  zh-CN: 编号
+  de: Nummerieren
+  es: Numerar
+  pt-BR: Numerar
+  ja: 番号を付ける
+  ru: "Нумеровать"
+  fr: "Numéroter"
+  ko: "번호 매기기"
+  th: "ใส่หมายเลข"
+  vi: Đánh số
+  it: Numera
+  pl: Numeruj
+  uk: Нумерувати
+batch.start:
+  en: Start
+  zh-TW: 起始
+  zh-CN: 起始
+  de: Start
+  es: Inicio
+  pt-BR: Início
+  ja: 開始
+  ru: "Начало"
+  fr: "Début"
+  ko: "시작"
+  th: "เริ่ม"
+  vi: Bắt đầu
+  it: Inizio
+  pl: Początek
+  uk: Початок
+batch.step:
+  en: Step
+  zh-TW: 間隔
+  zh-CN: 步长
+  de: Schritt
+  es: Paso
+  pt-BR: Passo
+  ja: 間隔
+  ru: "Шаг"
+  fr: "Pas"
+  ko: "간격"
+  th: "ขั้น"
+  vi: Bước
+  it: Passo
+  pl: Krok
+  uk: Крок
+batch.digits:
+  en: Digits
+  zh-TW: 位數
+  zh-CN: 位数
+  de: Stellen
+  es: Dígitos
+  pt-BR: Dígitos
+  ja: 桁数
+  ru: "Разряды"
+  fr: "Chiffres"
+  ko: "자릿수"
+  th: "หลัก"
+  vi: Chữ số
+  it: Cifre
+  pl: Cyfry
+  uk: Розряди
+batch.number_after:
+  en: "Number: after the name"
+  zh-TW: 編號：在名稱後
+  zh-CN: 编号：在名称后
+  de: "Nummer: nach dem Namen"
+  es: "Número: después del nombre"
+  pt-BR: "Número: depois do nome"
+  ja: 番号：名前の後
+  ru: "Номер: после имени"
+  fr: "Numéro: après le nom"
+  ko: "번호: 이름 뒤"
+  th: "หมายเลข: หลังชื่อ"
+  vi: "Số: sau tên"
+  it: "Numero: dopo il nome"
+  pl: "Numer: po nazwie"
+  uk: "Номер: після назви"
+batch.number_before:
+  en: "Number: before the name"
+  zh-TW: 編號：在名稱前
+  zh-CN: 编号：在名称前
+  de: "Nummer: vor dem Namen"
+  es: "Número: antes del nombre"
+  pt-BR: "Número: antes do nome"
+  ja: 番号：名前の前
+  ru: "Номер: перед именем"
+  fr: "Numéro: avant le nom"
+  ko: "번호: 이름 앞"
+  th: "หมายเลข: ก่อนชื่อ"
+  vi: "Số: trước tên"
+  it: "Numero: prima del nome"
+  pl: "Numer: przed nazwą"
+  uk: "Номер: перед назвою"
+batch.case_unchanged:
+  en: "Case: as is"
+  zh-TW: 大小寫：不變
+  zh-CN: 大小写：不变
+  de: "Schreibweise: unverändert"
+  es: "Mayúsculas: sin cambios"
+  pt-BR: "Maiúsculas: como está"
+  ja: 大文字小文字：そのまま
+  ru: "Регистр: как есть"
+  fr: "Casse: inchangée"
+  ko: "대소문자: 그대로"
+  th: "ตัวพิมพ์: คงเดิม"
+  vi: "Chữ hoa/thường: giữ nguyên"
+  it: "Maiuscole: invariate"
+  pl: "Wielkość liter: bez zmian"
+  uk: "Регістр: як є"
+batch.case_lower:
+  en: "Case: lowercase"
+  zh-TW: 大小寫：小寫
+  zh-CN: 大小写：小写
+  de: "Schreibweise: klein"
+  es: "Mayúsculas: minúsculas"
+  pt-BR: "Maiúsculas: minúsculas"
+  ja: 大文字小文字：小文字
+  ru: "Регистр: строчные"
+  fr: "Casse: minuscules"
+  ko: "대소문자: 소문자"
+  th: "ตัวพิมพ์: เล็ก"
+  vi: "Chữ hoa/thường: chữ thường"
+  it: "Maiuscole: minuscole"
+  pl: "Wielkość liter: małe"
+  uk: "Регістр: малі літери"
+batch.case_upper:
+  en: "Case: UPPERCASE"
+  zh-TW: 大小寫：大寫
+  zh-CN: 大小写：大写
+  de: "Schreibweise: GROSS"
+  es: "Mayúsculas: MAYÚSCULAS"
+  pt-BR: "Maiúsculas: MAIÚSCULAS"
+  ja: 大文字小文字：大文字
+  ru: "Регистр: ПРОПИСНЫЕ"
+  fr: "Casse: MAJUSCULES"
+  ko: "대소문자: 대문자"
+  th: "ตัวพิมพ์: ใหญ่"
+  vi: "Chữ hoa/thường: CHỮ HOA"
+  it: "Maiuscole: MAIUSCOLE"
+  pl: "Wielkość liter: WIELKIE"
+  uk: "Регістр: ВЕЛИКІ ЛІТЕРИ"
+batch.change_extension:
+  en: Extension
+  zh-TW: 副檔名
+  zh-CN: 扩展名
+  de: Endung
+  es: Extensión
+  pt-BR: Extensão
+  ja: 拡張子
+  ru: "Расширение"
+  fr: "Extension"
+  ko: "확장자"
+  th: "นามสกุลไฟล์"
+  vi: Phần mở rộng
+  it: Estensione
+  pl: Rozszerzenie
+  uk: Розширення
+batch.extension_hint:
+  en: e.g. jpg (empty removes it)
+  zh-TW: 例如 jpg（留空則移除）
+  zh-CN: 例如 jpg（留空则移除）
+  de: "z. B. jpg (leer entfernt sie)"
+  es: "p. ej. jpg (vacío la quita)"
+  pt-BR: "ex.: jpg (vazio a remove)"
+  ja: "例: jpg（空なら削除）"
+  ru: "например jpg (пусто: убрать)"
+  fr: "p. ex. jpg (vide: la retire)"
+  ko: "예: jpg (비우면 제거)"
+  th: "เช่น jpg (เว้นว่างเพื่อลบ)"
+  vi: "vd: jpg (để trống là bỏ)"
+  it: "es. jpg (vuoto la toglie)"
+  pl: "np. jpg (puste usuwa)"
+  uk: "напр. jpg (порожньо: прибрати)"
+batch.preview:
+  en: Preview
+  zh-TW: 預覽
+  zh-CN: 预览
+  de: Vorschau
+  es: Vista previa
+  pt-BR: Prévia
+  ja: プレビュー
+  ru: "Предпросмотр"
+  fr: "Aperçu"
+  ko: "미리 보기"
+  th: "ตัวอย่าง"
+  vi: Xem trước
+  it: Anteprima
+  pl: Podgląd
+  uk: Попередній перегляд
+batch.more:
+  en: "%{count} more"
+  zh-TW: 還有 %{count} 項
+  zh-CN: 还有 %{count} 项
+  de: "%{count} weitere"
+  es: "%{count} más"
+  pt-BR: "mais %{count}"
+  ja: 残り %{count} 件
+  ru: "ещё %{count}"
+  fr: "%{count} de plus"
+  ko: "%{count}개 더"
+  th: "อีก %{count} รายการ"
+  vi: "thêm %{count}"
+  it: "altri %{count}"
+  pl: "jeszcze %{count}"
+  uk: "ще %{count}"
+batch.nothing:
+  en: The rules change no name.
+  zh-TW: 目前規則不會改變任何名稱。
+  zh-CN: 当前规则不会改变任何名称。
+  de: "Die Regeln ändern keinen Namen."
+  es: "Las reglas no cambian ningún nombre."
+  pt-BR: "As regras não mudam nenhum nome."
+  ja: 規則では名前が変わりません。
+  ru: "Правила не меняют ни одного имени."
+  fr: "Les règles ne changent aucun nom."
+  ko: "규칙이 이름을 바꾸지 않습니다."
+  th: "กฎไม่เปลี่ยนชื่อใดเลย"
+  vi: "Các quy tắc không đổi tên nào."
+  it: "Le regole non cambiano nessun nome."
+  pl: "Reguły nie zmieniają żadnej nazwy."
+  uk: "Правила не змінюють жодної назви."
+batch.no_match:
+  en: No name contains the text to find.
+  zh-TW: 沒有名稱包含尋找文字。
+  zh-CN: 没有名称包含查找文本。
+  de: "Kein Name enthält den Suchtext."
+  es: "Ningún nombre contiene el texto a buscar."
+  pt-BR: "Nenhum nome contém o texto a localizar."
+  ja: 検索文字を含む名前がありません。
+  ru: "Ни одно имя не содержит искомый текст."
+  fr: "Aucun nom ne contient le texte recherché."
+  ko: "찾을 텍스트가 포함된 이름이 없습니다."
+  th: "ไม่มีชื่อที่มีข้อความค้นหา"
+  vi: "Không có tên nào chứa văn bản cần tìm."
+  it: "Nessun nome contiene il testo da trovare."
+  pl: "Żadna nazwa nie zawiera szukanego tekstu."
+  uk: "Жодна назва не містить шуканого тексту."
+batch.will_rename:
+  en: "%{count} will be renamed."
+  zh-TW: 將重新命名 %{count} 項。
+  zh-CN: 将重命名 %{count} 项。
+  de: "%{count} werden umbenannt."
+  es: "Se cambiará el nombre de %{count}."
+  pt-BR: "%{count} serão renomeados."
+  ja: "%{count} 件の名前を変更します。"
+  ru: "Будет переименовано: %{count}."
+  fr: "%{count} seront renommés."
+  ko: "%{count}개의 이름이 바뀝니다."
+  th: "จะเปลี่ยนชื่อ %{count} รายการ"
+  vi: "Sẽ đổi tên %{count} mục."
+  it: "%{count} verranno rinominati."
+  pl: "Zmieni się nazw: %{count}."
+  uk: "Буде перейменовано: %{count}."
+batch.conflicts:
+  en: "%{count} names can't be used: they clash or are empty."
+  zh-TW: 有 %{count} 個名稱無法使用：與其他名稱重複或為空。
+  zh-CN: 有 %{count} 个名称无法使用：与其他名称重复或为空。
+  de: "%{count} Namen sind nicht möglich: sie sind doppelt oder leer."
+  es: "%{count} nombres no se pueden usar: se repiten o están vacíos."
+  pt-BR: "%{count} nomes não podem ser usados: repetidos ou vazios."
+  ja: "%{count} 件の名前が使えません：重複しているか空です。"
+  ru: "Нельзя использовать имён: %{count}: они совпадают или пусты."
+  fr: "%{count} noms sont inutilisables: en double ou vides."
+  ko: "%{count}개 이름을 쓸 수 없습니다: 겹치거나 비었습니다."
+  th: "ใช้ %{count} ชื่อไม่ได้: ซ้ำหรือว่าง"
+  vi: "Không dùng được %{count} tên: trùng hoặc rỗng."
+  it: "%{count} nomi non si possono usare: doppi o vuoti."
+  pl: "Nie można użyć nazw: %{count}: powtarzają się lub są puste."
+  uk: "Не можна використати назв: %{count}: вони збігаються або порожні."
+batch.apply:
+  en: Rename
+  zh-TW: 重新命名
+  zh-CN: 重命名
+  de: Umbenennen
+  es: Cambiar nombre
+  pt-BR: Renomear
+  ja: 名前を変更
+  ru: "Переименовать"
+  fr: "Renommer"
+  ko: "이름 바꾸기"
+  th: "เปลี่ยนชื่อ"
+  vi: Đổi tên
+  it: Rinomina
+  pl: Zmień nazwę
+  uk: Перейменувати

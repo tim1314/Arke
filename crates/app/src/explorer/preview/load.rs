@@ -422,7 +422,10 @@ pub(super) fn load_markdown_images(
         return Vec::new();
     }
     let inside = std::fs::canonicalize(dir).ok();
-    sources
+    // The pictures to decode, in order: their source and bytes. A picture that is missing, too
+    // big, damaged, or not really inside `dir` (a link or junction leading out of it) is left
+    // out and shows its description.
+    let read: Vec<(&String, Vec<u8>)> = sources
         .iter()
         .take(MD_IMAGES_MAX)
         .filter_map(|src| {
@@ -438,19 +441,45 @@ pub(super) fn load_markdown_images(
             let bytes = fs
                 .read(&path, arke_core::filetype::MAX_THUMBNAIL_SOURCE)
                 .ok()?;
-            let photo = arke_core::thumbs::decode_photo(&bytes, MD_IMAGE_SIDE).ok()?;
+            Some((src, bytes))
+        })
+        .collect();
+    // Decoded a few at a time on several threads (each picture is independent), as a document's
+    // pictures are; handed to the GPU on this thread, in order.
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8);
+    let mut found = Vec::with_capacity(read.len());
+    for wave in read.chunks(workers) {
+        let decoded: Vec<Option<arke_core::thumbs::Photo>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = wave
+                .iter()
+                .map(|(_, bytes)| {
+                    scope.spawn(move || arke_core::thumbs::decode_photo(bytes, MD_IMAGE_SIDE).ok())
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or(None))
+                .collect()
+        });
+        for ((src, _), photo) in wave.iter().zip(decoded) {
+            let Some(photo) = photo else { continue };
             let (width, height) = (photo.image.width, photo.image.height);
-            let image = crate::media::to_render_image(photo.image)?;
-            Some((
-                src.clone(),
+            let Some(image) = crate::media::to_render_image(photo.image) else {
+                continue;
+            };
+            found.push((
+                (*src).clone(),
                 MdImage {
                     image,
                     width,
                     height,
                 },
-            ))
-        })
-        .collect()
+            ));
+        }
+    }
+    found
 }
 
 /// A picture that stands for the file (a video's frame, cover art, a design file's thumbnail),

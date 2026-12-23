@@ -4,8 +4,12 @@
 /// What the icon or its menu asks for; queued for the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCommand {
-    /// Open a new window
+    /// The icon was clicked (or its notification): bring back the window used last, or open one
+    /// when none is open
     Open,
+    /// The menu's "New window": open a new window (or bring back the last one, as the setting
+    /// says)
+    NewWindow,
     /// Switch "Open folders in Arke" (the setting) on or off
     ToggleTakeover,
     /// Quit Arke

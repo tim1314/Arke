@@ -465,6 +465,16 @@ impl OpFollowUp {
             .map(|n| (n.to_string_lossy().into_owned(), paths.len()));
     }
 
+    /// Follow-up of a rename of many items: `dest` lists them again, and `select` (their new
+    /// names) is selected once it does.
+    pub(super) fn renamed_many(dest: PathBuf, select: Vec<Arc<str>>) -> Self {
+        Self {
+            dest: Some(dest),
+            select,
+            ..Self::default()
+        }
+    }
+
     /// Follow-up for the permanent half of a delete split by [`Explorer::ask_no_recycle_bin`]:
     /// same folder and reselect, no "moved to Recycle Bin" notice.
     pub(crate) fn purge_part(follow: &Self) -> Self {

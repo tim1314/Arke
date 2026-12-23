@@ -105,6 +105,9 @@ pub struct MergePlan<'a> {
     placed: Vec<Placed>,
     unplaced: Vec<PathBuf>,
     pool: Pool,
+    /// The group of the pool [`Self::pool_at`] last worked out, and the bytes before each of its
+    /// slots: merging asks for many names of a group in a row, and each group is worked out once.
+    pool_prefix: std::cell::Cell<Option<(usize, [u32; 65])>>,
     /// Where each of the new names' entries starts in the new pool.
     name_at: Vec<u32>,
     /// The new names' entries the old pool doesn't have, after the old ones.
@@ -498,6 +501,7 @@ impl Index {
             placed,
             unplaced,
             pool: pool_plan,
+            pool_prefix: std::cell::Cell::new(None),
             name_at,
             tail,
             tail_marks,
@@ -825,15 +829,26 @@ impl MergePlan<'_> {
         let pool: &str = &self.index.names;
         let slot = at as usize / 4;
         let group = slot / 64;
-        let mut out = before.get(group).copied().unwrap_or(0);
-        // The entries still used that start in the same 64 slots before it.
-        let mut word = used.get(group).copied().unwrap_or(0) & ((1u64 << (slot % 64)) - 1);
-        while word != 0 {
-            let from = (group * 64 + word.trailing_zeros() as usize) * 4;
-            out += entry_name(pool, from).map_or(0, |(_, next)| (next - from) as u32);
-            word &= word - 1;
-        }
-        out
+        // The bytes before each slot of the group, worked out once for it: the entries still
+        // used before a slot are summed from them, not walked one by one for every item.
+        let prefix = match self.pool_prefix.get() {
+            Some((cached, prefix)) if cached == group => prefix,
+            _ => {
+                let mut prefix = [0u32; 65];
+                let mut total = before.get(group).copied().unwrap_or(0);
+                let bits = used.get(group).copied().unwrap_or(0);
+                for (ix, before_slot) in prefix.iter_mut().enumerate() {
+                    *before_slot = total;
+                    if ix < 64 && bits & (1u64 << ix) != 0 {
+                        let from = (group * 64 + ix) * 4;
+                        total += entry_name(pool, from).map_or(0, |(_, next)| (next - from) as u32);
+                    }
+                }
+                self.pool_prefix.set(Some((group, prefix)));
+                prefix
+            }
+        };
+        prefix[slot % 64]
     }
 
     /// The new index's items in id order: the main items kept (with their copies), then the
@@ -999,7 +1014,7 @@ impl MergePlan<'_> {
         let mut out: &mut [u8] = &mut map[..];
         self.write_to(&mut out, cancel)?;
         let map = map.make_read_only()?;
-        Index::from_map(Arc::new(map), |_| {})
+        Index::from_map(Arc::new(map), |_| {}, false)
     }
 }
 

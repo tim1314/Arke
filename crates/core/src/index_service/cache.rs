@@ -174,7 +174,7 @@ impl Shared {
             log::warn!("failed to save index file {}: {err}", target.display());
             return None;
         }
-        match Index::open(&target) {
+        match Index::open_written(&target) {
             Ok(mapped) if mapped.len() == items => {
                 let bytes = std::fs::metadata(&target).map_or(0, |m| m.len());
                 self.index_bytes_written

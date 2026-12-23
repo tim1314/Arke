@@ -684,7 +684,10 @@ impl Explorer {
                 let decor = self
                     .decoration(ix - start, entry, &marks)
                     .tipped(entry, |shown| {
-                        name_width(window, shown) > width - parent_row_chrome(is_dir)
+                        let shown = SharedString::from(shown);
+                        self.list_flow
+                            .name_width(&shown, || name_width(window, &shown))
+                            > width - parent_row_chrome(is_dir)
                     });
                 let name: Arc<str> = Arc::clone(&entry.name);
                 let parent = dir.clone();
@@ -1141,10 +1144,12 @@ impl Explorer {
                 if self.compare_mark(&entry.name).is_some() {
                     room -= theme::s_12() + crate::theme::scaled_px(64.);
                 }
-                name_width(
-                    window,
-                    &super::view::cells::shown_name(entry, self.display.show_extensions),
-                ) > room
+                let name = super::view::cells::shown_name(entry, self.display.show_extensions);
+                // Measured once for the list shown: a column drawing the same names every frame
+                // would shape them again each time.
+                self.list_flow
+                    .name_width(&name, || name_width(window, &name))
+                    > room
             })
             .collect()
     }

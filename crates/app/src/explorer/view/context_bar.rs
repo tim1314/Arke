@@ -21,7 +21,7 @@ use super::super::ops::DeletePermanently;
 use super::super::toolbar::ToolbarStop as _;
 use super::super::{
     CopyFiles, CutFiles, DeleteFiles, DropPlace, Explorer, ExplorerEvent, NewFolder, OpenSelected,
-    PasteFiles, RenameFile, ViewColumns, ViewDetails, ViewMode,
+    PasteFiles, ViewColumns, ViewDetails, ViewMode,
 };
 use super::Tone;
 use super::buttons::{vertical_divider, view_segment as segment};
@@ -231,10 +231,11 @@ impl Explorer {
         Self::bar_space(row, cx).into_any_element()
     }
 
-    /// Whether paste (the clipboard holds files) and new folder are drawn with nothing selected:
-    /// a folder is loaded, not a server's share list (it takes no new items), and not searched.
-    /// An archive that can't be changed takes nothing: the one being opened counts, as for paste,
-    /// while the folder before it is still listed (its password may be asked for meanwhile).
+    /// Whether paste (the clipboard holds files) and new folder are possible with nothing
+    /// selected: a folder is loaded, not a server's share list (it takes no new items), and not
+    /// searched. An archive that can't be changed takes nothing: the one being opened counts, as
+    /// for paste, while the folder before it is still listed (its password may be asked for
+    /// meanwhile). The first is also what the pane row's Rename button needs.
     pub(crate) fn folder_buttons(&self) -> (bool, bool) {
         let here = self.current_path();
         let loaded = self.model.is_some() && !lists_shares(here) && !self.search.mode;
@@ -592,7 +593,7 @@ impl Explorer {
     fn selection_acts(&self) -> impl Iterator<Item = Act> + use<> {
         let fixed = self.in_fixed_archive();
         let allows = self.device_allows_here();
-        hide_order(self.peer_target().is_some(), self.selection.len())
+        hide_order(self.peer_target().is_some())
             .iter()
             .copied()
             .filter(move |act| !fixed || !act.changes())
@@ -653,7 +654,7 @@ impl Explorer {
                 Tone::Normal,
                 compact,
                 cx.listener(|this, _: &ClickEvent, w, cx| {
-                    this.rename_file(&RenameFile, w, cx);
+                    this.open_batch_rename(w, cx);
                 }),
             )
             .into_any_element(),
@@ -977,7 +978,9 @@ impl Explorer {
             return dir.map(|dir| (dir, true));
         }
         let model = self.model.as_ref()?;
-        let entry = self.view()?.get(ix)?.clone();
+        let view = self.view()?;
+        // Borrowed, not cloned: this is asked for each row drawn.
+        let entry = view.get(ix)?;
         if entry.is_dir_like() {
             return Some((model.path.join(&*entry.name), true));
         }
@@ -1150,14 +1153,14 @@ impl Act {
 }
 
 /// The selection's buttons in the order they move into "⋯" as the pane row narrows (#528), the
-/// least used first: Open (Enter and a double click do it), Rename (F2), Cut, Copy, and Delete
-/// last. In split view Copy to/Move to the other side take the place of Open, Cut, Copy and
-/// Rename; Move to goes before Copy to, as Cut goes before Copy.
-const fn hide_order(peer: bool, count: usize) -> &'static [Act] {
-    match (peer, count) {
-        (true, _) => &[Act::MoveToPeer, Act::CopyToPeer, Act::Delete],
-        (false, 1) => &[Act::Open, Act::Rename, Act::Cut, Act::Copy, Act::Delete],
-        (false, _) => &[Act::Open, Act::Cut, Act::Copy, Act::Delete],
+/// least used first: Open (Enter and a double click do it), Rename (F2, or the batch dialog for
+/// several items), Cut, Copy, and Delete last. In split view Copy to/Move to the other side take
+/// the place of Open, Cut, Copy and Rename; Move to goes before Copy to, as Cut goes before Copy.
+const fn hide_order(peer: bool) -> &'static [Act] {
+    if peer {
+        &[Act::MoveToPeer, Act::CopyToPeer, Act::Delete]
+    } else {
+        &[Act::Open, Act::Rename, Act::Cut, Act::Copy, Act::Delete]
     }
 }
 

@@ -187,10 +187,6 @@ impl Index {
                 m.extend(chunk.ids);
             }
         }
-        if let Some(m) = matched.as_mut() {
-            // Threads finish chunks in any order; sort back to ascending.
-            m.sort_unstable();
-        }
         candidates.sort_unstable_by(|a, b| b.cmp(a));
         let hits = self.finish(
             candidates,
@@ -208,7 +204,8 @@ impl Index {
     }
 
     /// The pass over the nodes (`total` ids, or positions in `within`), split over `threads`:
-    /// each thread's best ranks, and its matched ids when collected.
+    /// each thread's best ranks, and its matched ids when collected, in range order (so the ids
+    /// of the query come out in `within` order, ascending as it is, without a sort).
     fn scan_nodes(
         &self,
         s: &Search,
@@ -223,33 +220,38 @@ impl Index {
         let worker = || {
             WORK.with_borrow_mut(|slot| {
                 let work = slot.get_or_insert_with(Work::new);
-                work.top.clear();
-                let mut out = Chunk::default();
+                let mut found = Vec::new();
                 loop {
                     let start = next.fetch_add(CHUNK, Ordering::Relaxed);
                     if start >= total || cancelled() {
                         break;
                     }
                     let range = start..(start + CHUNK).min(total);
+                    work.top.clear();
+                    let mut out = Chunk::default();
                     self.scan(s, range, m, work, &mut out);
+                    out.top = work.top.drain().map(|Reverse(x)| x).collect();
+                    found.push((start, out));
                 }
-                out.top = work.top.drain().map(|Reverse(x)| x).collect();
-                out
+                found
             })
         };
-        let results: parking_lot::Mutex<Vec<Chunk>> = parking_lot::Mutex::new(Vec::new());
+        let results: parking_lot::Mutex<Vec<(usize, Chunk)>> = parking_lot::Mutex::new(Vec::new());
         match scan_pool() {
             Some(pool) => pool.scope(|scope| {
                 for _ in 0..threads {
                     scope.spawn(|_| {
-                        let chunk = worker();
-                        results.lock().push(chunk);
+                        let chunks = worker();
+                        results.lock().extend(chunks);
                     });
                 }
             }),
-            None => results.lock().push(worker()),
+            None => results.lock().extend(worker()),
         }
-        results.into_inner()
+        let mut results = results.into_inner();
+        // Threads finish chunks in any order: put them back in range order.
+        results.sort_unstable_by_key(|(start, _)| *start);
+        results.into_iter().map(|(_, chunk)| chunk).collect()
     }
 
     /// Scans one chunk: `range` is a span of ids (positions in `within` when set). With the first

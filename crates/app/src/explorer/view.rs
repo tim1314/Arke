@@ -202,6 +202,7 @@ impl Explorer {
             self.render_context_menu(cx),
             self.preview
                 .update(cx, |p, cx| p.render_quick_look(window, cx)),
+            self.render_batch_rename(window, cx),
             self.render_confirm(window, cx),
             self.render_conflicts(window, cx),
         ]

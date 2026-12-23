@@ -1163,6 +1163,9 @@ pub(crate) struct Settings {
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
     pub(crate) single_window: bool,
+    /// The notification area icon's "New window" opens another window, instead of bringing back
+    /// the one used last (which is what a click on the icon does).
+    pub(crate) new_window_opens_new: bool,
     /// What back and forward move through.
     pub(crate) nav_scope: NavScope,
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
@@ -1464,6 +1467,7 @@ impl Default for Settings {
             open_folders_in_arke: false,
             win_e_opens_arke: false,
             single_window: true,
+            new_window_opens_new: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
             fast_recycle: true,

@@ -790,11 +790,12 @@ impl Explorer {
 
     // ───────────────────────── Cells ─────────────────────────
 
-    /// A Details row's cells after Name, in the header's order.
-    pub(super) fn detail_cells(&self, entry: &Entry) -> Vec<AnyElement> {
-        self.detail_columns()
-            .map(|col| {
-                let width = self.col_width(col);
+    /// A Details row's cells after Name, in the header's order: `columns` (each with its width)
+    /// worked out once for the rows drawn, not for each of them.
+    pub(super) fn detail_cells(&self, entry: &Entry, columns: &[(Col, Pixels)]) -> Vec<AnyElement> {
+        columns
+            .iter()
+            .map(|&(col, width)| {
                 match col {
                     Col::Modified | Col::Created => {
                         let time = if col == Col::Modified {

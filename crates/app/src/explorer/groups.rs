@@ -131,6 +131,8 @@ pub(super) struct Sections {
     cache: GroupCache,
     /// Labels of the collapsed sections of the folder on show (#287); not saved.
     collapsed: HashSet<SharedString>,
+    /// "Today", as last worked out: the minute it was for, and it.
+    today: std::cell::Cell<Option<(u64, Today)>>,
 }
 
 impl Sections {
@@ -138,7 +140,24 @@ impl Sections {
         Self {
             cache: GroupCache::default(),
             collapsed: HashSet::new(),
+            today: std::cell::Cell::new(None),
         }
+    }
+
+    /// "Today" for date sections, worked out once a minute: the list asks several times a
+    /// frame, and each answer is a Win32 time conversion.
+    fn today(&self, shell: &dyn crate::shell::Shell) -> Today {
+        let minute = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 60);
+        if let Some((made, today)) = self.today.get()
+            && made == minute
+        {
+            return today;
+        }
+        let today = day_buckets(shell);
+        self.today.set(Some((minute, today)));
+        today
     }
 
     /// Some section is collapsed.
@@ -530,7 +549,7 @@ impl Explorer {
         } else {
             (
                 sorted.column,
-                day_buckets(self.services.shell.as_ref()),
+                self.sections.today(self.services.shell.as_ref()),
                 sorted.folders_apart(),
             )
         })

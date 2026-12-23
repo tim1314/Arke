@@ -4119,6 +4119,38 @@ settings.single_window_desc:
   it: Le cartelle aperte da altrove si aprono come schede, non in nuove finestre
   pl: Foldery otwierane z innych miejsc otwierają się jako karty, a nie nowe okna
   uk: Папки, відкриті ззовні, відкриваються як вкладки, а не нові вікна
+settings.new_window_opens_new:
+  en: "New window opens a new window"
+  zh-TW: "「開新視窗」始終開新視窗"
+  zh-CN: "「新建窗口」始终新开窗口"
+  de: "„Neues Fenster“ öffnet ein neues Fenster"
+  es: "«Nueva ventana» abre una ventana nueva"
+  pt-BR: "“Nova janela” abre uma nova janela"
+  ja: "「新しいウィンドウ」で新しいウィンドウを開く"
+  ru: "«Новое окно» открывает новое окно"
+  fr: "« Nouvelle fenêtre » ouvre une nouvelle fenêtre"
+  ko: "‘새 창’이 새 창을 엽니다"
+  th: "“หน้าต่างใหม่” เปิดหน้าต่างใหม่"
+  vi: "“Cửa sổ mới” mở một cửa sổ mới"
+  it: "«Nuova finestra» apre una nuova finestra"
+  pl: "„Nowe okno” otwiera nowe okno"
+  uk: "«Нове вікно» відкриває нове вікно"
+settings.new_window_opens_new_desc:
+  en: "From the notification area icon's menu; off, it brings back the last window"
+  zh-TW: "來自通知區域圖示選單；關閉時改為帶回上一個視窗"
+  zh-CN: "来自通知区域图标菜单；关闭时改为带回上一个窗口"
+  de: "Aus dem Menü des Symbols im Infobereich; aus, holt es das letzte Fenster zurück"
+  es: "Del menú del icono del área de notificación; desactivado, recupera la última ventana"
+  pt-BR: "Do menu do ícone da área de notificação; desligado, traz de volta a última janela"
+  ja: "通知領域のアイコンのメニューから。オフにすると最後のウィンドウに戻ります"
+  ru: "Из меню значка в области уведомлений; выключено: возвращает последнее окно"
+  fr: "Depuis le menu de l'icône de la zone de notification ; désactivé, il ramène la dernière fenêtre"
+  ko: "알림 영역 아이콘 메뉴에서. 끄면 마지막 창으로 돌아갑니다"
+  th: "จากเมนูไอคอนถาดระบบ เมื่อปิดจะกลับไปที่หน้าต่างล่าสุด"
+  vi: "Từ menu của biểu tượng vùng thông báo; tắt: quay lại cửa sổ gần nhất"
+  it: "Dal menu dell'icona nell'area di notifica; spento, riporta l'ultima finestra"
+  pl: "Z menu ikony obszaru powiadomień; wyłączone przywraca ostatnie okno"
+  uk: "З меню значка в області повідомлень; вимкнено: повертає останнє вікно"
 settings.win_e:
   en: "Win+E and the File Explorer icon open Arke too"
   zh-TW: "Win+E 和檔案總管圖示也開 Arke"

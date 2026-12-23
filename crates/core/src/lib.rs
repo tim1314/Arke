@@ -101,6 +101,7 @@ pub mod archive;
 pub mod archive_fs;
 pub mod archive_path;
 pub mod archive_service;
+pub mod batch_rename;
 pub mod collate;
 pub mod compare;
 pub mod content;

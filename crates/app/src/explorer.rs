@@ -26,6 +26,7 @@ pub(crate) use menu::{ContextMenu as ContextMenuForTest, MenuEntry as MenuEntryF
 pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
+mod batch_rename;
 mod bin_ask;
 pub(crate) mod checks;
 mod cloud;
@@ -150,8 +151,8 @@ pub(crate) use conflicts::Choice;
 pub(crate) use marquee::marquee_box;
 pub(crate) use ops::commit_problem;
 pub(crate) use ops::{
-    CopyFiles, CutFiles, DeleteFiles, NewFolder, PasteFiles, RedoFileOp, RedoStack, RenameFile,
-    UndoFileOp, UndoHistory,
+    CopyFiles, CutFiles, DeleteFiles, NewFolder, PasteFiles, RedoFileOp, RedoStack, UndoFileOp,
+    UndoHistory,
 };
 #[cfg(test)]
 pub(crate) use ops::{changes_share_list, typing_problem};
@@ -392,6 +393,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     scope::bind_keys(cx);
     ops::bind_keys(cx);
     confirm::bind_keys(cx);
+    batch_rename::bind_keys(cx);
     conflict_dialog::bind_keys(cx);
     menu::bind_keys(cx);
 }
@@ -1161,6 +1163,8 @@ pub(crate) struct Explorer {
     /// Parent window (HWND) for file operation dialogs.
     owner: Option<WindowRef>,
     pub(crate) renaming: Option<ops::Renaming>,
+    /// The batch rename dialog, open (`batch_rename.rs` keeps it).
+    pub(crate) batch_rename: Option<batch_rename::BatchRenameDialog>,
     /// A rename sent and not finished yet, and whether the item was opened meanwhile
     /// (`ops.rs`).
     rename_in_flight: Option<ops::RenameInFlight>,
@@ -1588,6 +1592,7 @@ impl Explorer {
             media,
             owner: Self::owner_from(window),
             renaming: None,
+            batch_rename: None,
             rename_in_flight: None,
             context_menu: menu::Menus::default(),
             archives: menu::Archives::new(),
