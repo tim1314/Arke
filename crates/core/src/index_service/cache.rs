@@ -113,6 +113,7 @@ impl Shared {
     /// delta mean nothing in the new one. Its log is written anew.
     pub(super) fn install(&self, mut index: Index, carried: Vec<(PathBuf, Option<Seen>)>) {
         index.index_children();
+        index.index_masks();
         let index = Arc::new(index);
         let mut delta = Delta::new(Arc::clone(&index));
         {

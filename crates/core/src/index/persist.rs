@@ -175,6 +175,7 @@ impl Index {
             excluded_hash: layout.excluded_hash,
             dedup: None,
             children: None,
+            masks: None,
             since: super::gone::Since::default(),
             base: None,
         })
@@ -303,6 +304,7 @@ impl Index {
             excluded_hash: layout.excluded_hash,
             dedup: None,
             children: None,
+            masks: None,
             since: super::gone::Since::default(),
             base: None,
         })

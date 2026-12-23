@@ -421,6 +421,10 @@ impl Index {
         let pool: &str = &self.names;
         let pool_len = pool.len();
         let marks: &[u32] = &self.name_marks;
+        // The names that may match, a bit each: the others are skipped without matching.
+        let filter = m
+            .needle
+            .and_then(|needle| self.masks.as_ref()?.filter(needle));
         // A bit per 4-byte slot of the pool, set by the threads as they go (a word at a time).
         let bits: Vec<AtomicU64> = (0..(pool_len / 4 + 1).div_ceil(64))
             .map(|_| AtomicU64::new(0))
@@ -442,8 +446,9 @@ impl Index {
                         pool,
                         from: marks[k] as usize,
                         end,
+                        ordinal: k * NAME_CHUNK,
                     };
-                    mine.push((k, piece.matches(m, pattern, work, &bits)));
+                    mine.push((k, piece.matches(m, pattern, work, &bits, filter.as_deref())));
                 }
                 found.lock().extend(mine);
             });
@@ -614,11 +619,86 @@ fn entry_score(
     )
 }
 
-/// One piece of the name pool for a query's first pass: entries from `from` up to `end`.
+/// One piece of the name pool for a query's first pass: entries from `from` up to `end`, the
+/// `ordinal`th name of the pool first.
 struct Piece<'a> {
     pool: &'a str,
     from: usize,
     end: usize,
+    ordinal: usize,
+}
+
+/// A bit per name and bit of its char mask: a query ANDs the bits of the letters it needs into
+/// one bitmap, and a name missing one is skipped without being matched. Made when the index is
+/// installed ([`Index::index_masks`]), never saved: 4 bytes a name.
+#[derive(Debug, Default)]
+pub(super) struct MaskBits {
+    /// One bitmap of the names per bit of the mask, the bit's one after the other.
+    words: Vec<u64>,
+    /// Names it covers.
+    names: usize,
+}
+
+impl MaskBits {
+    /// The bitmap of the names that may match `needle`; `None` when every name may (a query with
+    /// no ASCII letter, or one naming only non-ASCII characters).
+    fn filter(&self, needle: Needle) -> Option<Vec<u64>> {
+        if needle.non_ascii || needle.need == 0 {
+            return None;
+        }
+        let stride = self.names.div_ceil(64);
+        let mut out = vec![u64::MAX; stride];
+        for bit in (0..32).filter(|bit| needle.need & (1 << bit) != 0) {
+            let from = bit * stride;
+            for (word, want) in out.iter_mut().zip(&self.words[from..from + stride]) {
+                *word &= *want;
+            }
+        }
+        // A name with non-ASCII characters may match whatever letters it has (its spellings
+        // too), as [`Needle::may_match`] has it.
+        let from = MASK_NON_ASCII.trailing_zeros() as usize * stride;
+        for (word, has) in out.iter_mut().zip(&self.words[from..from + stride]) {
+            *word |= *has;
+        }
+        Some(out)
+    }
+
+    /// Whether name `ordinal` may match, from a filter.
+    fn may_match(filter: &[u64], ordinal: usize) -> bool {
+        filter
+            .get(ordinal / 64)
+            .is_some_and(|word| word & (1 << (ordinal % 64)) != 0)
+    }
+
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.words.capacity() * std::mem::size_of::<u64>()
+    }
+}
+
+impl Index {
+    /// Makes the masks table ([`MaskBits`]) from the names, a bit per name and mask bit: a query
+    /// then skips the names missing one of its letters. Called once the index is installed, like
+    /// [`Self::index_children`].
+    pub fn index_masks(&mut self) {
+        let stride = self.name_count.div_ceil(64);
+        let mut masks = MaskBits {
+            words: vec![0; stride * 32],
+            names: self.name_count,
+        };
+        let mut ordinal = 0;
+        let mut at = 0;
+        while let Some(entry) = pool_entry(&self.names, at) {
+            let mut left = char_mask(entry.name);
+            while left != 0 {
+                let bit = left.trailing_zeros() as usize;
+                masks.words[bit * stride + ordinal / 64] |= 1 << (ordinal % 64);
+                left &= left - 1;
+            }
+            ordinal += 1;
+            at = entry.next;
+        }
+        self.masks = Some(masks);
+    }
 }
 
 impl Piece<'_> {
@@ -630,6 +710,7 @@ impl Piece<'_> {
         pattern: &Pattern,
         work: &mut Work,
         seen: &[AtomicU64],
+        filter: Option<&[u64]>,
     ) -> Vec<NameHit> {
         let flush = |(index, set): (usize, u64)| {
             if set != 0
@@ -642,10 +723,18 @@ impl Piece<'_> {
         // The word of `seen` being filled and its bits so far.
         let mut pending = (usize::MAX, 0u64);
         let mut at = self.from;
+        let mut ordinal = self.ordinal;
         while at < self.end {
             let Some(entry) = pool_entry(self.pool, at) else {
                 break;
             };
+            let here = ordinal;
+            ordinal += 1;
+            // A name missing a letter the query needs can't match: skipped unmasked.
+            if filter.is_some_and(|filter| !MaskBits::may_match(filter, here)) {
+                at = entry.next;
+                continue;
+            }
             if let Some(score) = entry_score(m.needle, pattern, &entry, work) {
                 let excluded = m
                     .exclude

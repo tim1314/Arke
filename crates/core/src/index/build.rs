@@ -934,6 +934,7 @@ impl Index {
             excluded_hash: self.excluded_hash,
             dedup: None,
             children: None,
+            masks: None,
             since: super::gone::Since::default(),
             extensions: Vec::new(),
             base: self.base.clone(),

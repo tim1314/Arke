@@ -77,6 +77,25 @@ fn ranks_highlights_hidden_and_folder_queries() {
     );
 }
 
+/// The masks table only skips names that can't match: with it installed, the first pass finds
+/// what searching item by item does (ASCII, CJK by its spellings, a folder part, filters).
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_masks_table_skips_only_names_that_cannot_match() {
+    let mut index = sample();
+    index.index_masks();
+    for text in [
+        "report",
+        "co",
+        "季報告",
+        "secret",
+        r"pict\report",
+        "type:image",
+    ] {
+        same_both_ways(&index, &q(text), true);
+    }
+}
+
 /// #217: "This PC" finds Chinese names by full pinyin and by initials, Simplified and
 /// Traditional, a character read two ways either way; names that match as typed come first,
 /// the characters spelled are highlighted, and exact and similar searches split the matches

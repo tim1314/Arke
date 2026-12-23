@@ -42,6 +42,7 @@ use crate::entry::{Entry, EntryKind};
 use crate::journal::{Cursor, ListSink};
 // `build` compares folders with it too.
 use crate::path::key as path_key;
+use search::MaskBits;
 use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
@@ -648,6 +649,9 @@ pub struct Index {
     dedup: Option<hashbrown::HashTable<u32>>,
     /// Each folder's children, once the index is installed ([`Index::index_children`]).
     children: Option<Children>,
+    /// A bit per name and mask bit, for skipping the names a query can't match
+    /// ([`Index::index_masks`]); installed like the children table, never saved.
+    masks: Option<MaskBits>,
     /// What changed in the installed index since it was built, without a new one: items taken
     /// out (a bit per item) and folders left out or gone into again as the rules changed
     /// ([`gone`]).
@@ -935,6 +939,7 @@ impl Index {
             + self.skipped_ids.heap_capacity() * 4
             + self.skipped.heap_capacity() * 8
             + self.children.as_ref().map_or(0, Children::heap_bytes)
+            + self.masks.as_ref().map_or(0, MaskBits::heap_bytes)
             + self.since.heap_bytes()
     }
 
