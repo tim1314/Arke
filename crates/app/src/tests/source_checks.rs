@@ -1357,6 +1357,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the resource counts a log line was last written at; never drawn",
     ),
     (
+        "settings.rs START_BYTES",
+        "the settings file's bytes, read once at startup before any view draws; never changed after",
+    ),
+    (
         "startup_wait.rs READY",
         "closes when the first window's devices are there; read at startup, never drawn",
     ),
