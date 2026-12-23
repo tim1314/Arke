@@ -508,6 +508,7 @@ impl Fs for FakeFs {
 
     fn watch_tree(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
         Self::guard("watch_tree", path);
+        self.check_failing(path)?;
         let cb = Arc::new(on_event);
         self.state
             .lock()

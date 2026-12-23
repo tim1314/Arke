@@ -182,8 +182,15 @@ impl QuickSearch {
             .to_string();
         let search = (!query.is_empty())
             .then(|| {
-                crate::global_search::GlobalSearch::global(cx)
-                    .and_then(|g| g.read(cx).search(query, MAX_QUICK_HITS, false, cx))
+                crate::global_search::GlobalSearch::global(cx).and_then(|g| {
+                    g.read(cx).search(
+                        query,
+                        MAX_QUICK_HITS,
+                        false,
+                        arke_core::index_query::BestBy::Match,
+                        cx,
+                    )
+                })
             })
             .flatten();
         let Some(search) = search else {
