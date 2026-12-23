@@ -177,7 +177,6 @@ fn index_from_paths(text: &str) -> (Index, HashSet<&str>) {
     reason = "a benchmark run by hand prints its numbers"
 )]
 fn index_bench_from_paths() {
-    use std::fmt::Write as _;
     let Ok(list) = std::env::var("ARKE_INDEX_BENCH_NAMES") else {
         println!("set ARKE_INDEX_BENCH_NAMES to a file with one full path per line");
         return;
@@ -211,7 +210,7 @@ fn index_bench_from_paths() {
     let file_size = std::fs::metadata(&path).unwrap().len();
     drop(built);
     let t = std::time::Instant::now();
-    let index = Index::open(&path).unwrap();
+    let mut index = Index::open(&path).unwrap();
     let load_time = t.elapsed();
     println!(
         "saved file {:.1} MB, load (map and validate, file cached) {load_time:.2?}",
@@ -226,7 +225,26 @@ fn index_bench_from_paths() {
         .unwrap_or("x")
         .to_owned();
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
-    for text in ["a", "png", longest.as_str(), "報告", r"windows\dll"] {
+    let texts = ["a", "png", longest.as_str(), "報告", r"windows\dll"];
+    time_queries(&index, &texts, threads, "plain        ");
+    // The same queries with the masks table and the names' offsets, which skip the names that
+    // can't match (the checksums must be the same).
+    index.index_masks();
+    index.attach_offsets(&dir.join("names.offsets"));
+    time_queries(&index, &texts, threads, "masks+offsets");
+    drop(index);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Prints the median time of each of `texts` on `index`, over 20 runs, with a checksum of the
+/// hits it found (`label` says which index it is).
+#[expect(
+    clippy::print_stdout,
+    reason = "a benchmark run by hand prints its timings"
+)]
+fn time_queries(index: &Index, texts: &[&str], threads: usize, label: &str) {
+    use std::fmt::Write as _;
+    for text in texts {
         let query = q(text);
         let hits = index.find(&query, 100, false, threads);
         let mut listed = String::new();
@@ -242,15 +260,13 @@ fn index_bench_from_paths() {
             .collect();
         times.sort_unstable();
         println!(
-            "{:>24}: {:>3} hits, checksum {:016x}, median {:>9.2?} ({threads} threads)",
+            "{label} {:>24}: {:>3} hits, checksum {:016x}, median {:>9.2?} ({threads} threads)",
             text.chars().take(24).collect::<String>(),
             hits.len(),
             name_hash(&listed),
             times[times.len() / 2]
         );
     }
-    drop(index);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Where the first pass over the distinct names stops paying, from a real disk's paths (the
