@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The platform layer: what the rest of Arke asks of the operating system, under names that don't
 //! say which one.
 //!
@@ -40,7 +44,9 @@ pub(crate) use arke_platform::windows::double_ctrl::DoubleCtrl;
 #[cfg(not(windows))]
 pub(crate) use unported::DoubleCtrl;
 // The neutral parts, from the arke-platform crate.
-pub(crate) use arke_platform::{disc, error, menu_handler, paths, shell_new, types};
+pub(crate) use arke_platform::{
+    disc, drive_look, error, menu_handler, paths, shell_new, tag_mark, types,
+};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(windows))]
@@ -75,6 +81,10 @@ pub(crate) use windows::WinShell as SystemShell;
 pub(crate) use port::VirtualDrop;
 #[cfg(windows)]
 pub(crate) use windows::virtual_drop::VirtualDrop;
+
+/// The helper processes that ask other programs for their marks on files (#743).
+#[cfg(windows)]
+pub(crate) use windows::overlay_host;
 
 #[cfg(windows)]
 pub(crate) use gpui::SharedTexture;
