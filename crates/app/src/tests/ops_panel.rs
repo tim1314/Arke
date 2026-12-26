@@ -73,6 +73,38 @@ fn open_list(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
     );
 }
 
+/// #2821: a page with a title row of its own has the button too, as soon as a job starts: a copy
+/// can be paused or cancelled from there as from a folder.
+#[gpui::test]
+fn the_button_is_on_the_pages_too(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    for page in ["Home", "the Recycle Bin", "Settings"] {
+        match page {
+            "Home" => open_home(cx, false),
+            "Settings" => click_drawn(cx, "open-settings"),
+            _ => open_recycle(cx),
+        }
+        cx.run_until_parked();
+        assert!(!drawn(cx, "op-center"), "{page}: no job yet");
+        let (id, _progress) =
+            cx.update(|_, cx| OpCenter::begin(cx, "op.copy", Some((LONG_NAME.to_owned(), 4))));
+        cx.run_until_parked();
+        let button = bounds(cx, "op-center");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(drawn(cx, "op-center-panel"), "{page}: the list opens");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.update(|_, cx| {
+            OpCenter::finish::<String>(cx, id, "op.copy", &Ok(OpOutcome::Done));
+            OpCenter::clear_finished(cx);
+        });
+        cx.run_until_parked();
+    }
+}
+
 /// A copy that took a while is said to be done in a status line, which a screen reader reads
 /// without the keyboard going there; a short one isn't.
 #[gpui::test]

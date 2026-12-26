@@ -884,6 +884,58 @@ pub fn read_reg_dword(
     .then_some(data)
 }
 
+/// A `REG_BINARY` value, or `None`.
+fn read_reg_binary(
+    root: windows::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{RRF_RT_REG_BINARY, RegGetValueW};
+    let (key, value) = (wide(key), wide(value));
+    let mut bytes = 0u32;
+    // SAFETY: both names are NUL-terminated; this call only reads the size.
+    let sized = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            None,
+            Some(&raw mut bytes),
+        )
+    };
+    if sized.is_err() || bytes == 0 {
+        return None;
+    }
+    let mut data = vec![0u8; bytes as usize];
+    // SAFETY: `data` holds `bytes` bytes; the names are NUL-terminated.
+    let read = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(data.as_mut_ptr().cast()),
+            Some(&raw mut bytes),
+        )
+    };
+    read.is_ok().then_some(data)
+}
+
+/// What File Explorer's settings say about naming new shortcuts (#2736): its `link` value, and the
+/// `ShortcutNameTemplate` of its naming templates. Read only.
+pub fn shortcut_naming() -> (Option<Vec<u8>>, Option<String>) {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer";
+    let templates = format!(r"{EXPLORER}\NamingTemplates");
+    (
+        read_reg_binary(HKEY_CURRENT_USER, EXPLORER, "link"),
+        read_reg_string(HKEY_CURRENT_USER, &templates, "ShortcutNameTemplate"),
+    )
+}
+
 /// A string value from the registry (`REG_SZ` or `REG_EXPAND_SZ`, unexpanded), or `None`.
 pub fn read_reg_string(
     root: windows::Win32::System::Registry::HKEY,

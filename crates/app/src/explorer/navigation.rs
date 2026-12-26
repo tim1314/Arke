@@ -16,7 +16,8 @@ use gpui::{App, Context, ScrollStrategy, SharedString, Window};
 use super::search_select::Fresh;
 use super::{
     AppEvent, ErrorAction, Explorer, ExplorerEvent, GoBack, GoForward, GoUp, HISTORY_MENU_MAX,
-    PageClosed, PendingNav, Refresh, ToggleExtensions, ToggleHidden, same_folder, spawn_thread,
+    PageClosed, PendingNav, Printers, Refresh, ToggleExtensions, ToggleHidden, same_folder,
+    spawn_thread,
 };
 use crate::settings::SettingsStore;
 
@@ -312,6 +313,14 @@ impl Explorer {
             },
         );
         self.retry_token += 1;
+        // Sent again while it is being listed (hidden items switched), it is the same request.
+        let again =
+            (self.pending.as_ref()).is_some_and(|p| p.kind == kind && same_folder(&p.path, &path));
+        if kind == NavKind::New && !again {
+            self.printers = Printers::HandOver;
+        } else if kind != NavKind::New {
+            self.printers = Printers::Stay;
+        }
         if kind != NavKind::Refresh {
             // The folder this pane couldn't open yet, tried again (Retry, or its server is back):
             // the search waiting for it stays, and so does one across the PC, whatever is under it.
@@ -335,6 +344,7 @@ impl Explorer {
                 self.reset_filter(cx);
             }
             self.compare = None;
+            self.drop_level_pick();
             self.reset_collapsed_groups();
 
             // So does Quick Look: left open, it would pop up again over the new folder.
@@ -410,6 +420,36 @@ impl Explorer {
             if let Err(e) = shell.reveal_in_explorer(&root, false) {
                 log::info!("open {} in File Explorer: {e}", root.display());
             }
+        });
+    }
+
+    /// The folder asked for is listed: a server without a folder to show may share printers, and
+    /// then File Explorer opens on it (#2758), as for a server opened from another program
+    /// ([`crate::open_request::hand_over_print_server`]). Only then is the server asked again, off
+    /// the UI thread; one with folders is not.
+    pub(super) fn hand_over_printers(&mut self) {
+        if std::mem::replace(&mut self.printers, Printers::Stay) == Printers::Stay {
+            return;
+        }
+        let Some(model) = &self.model else { return };
+        // `print$`, with the drivers, is there with hidden items shown.
+        if !super::view::cells::lists_shares(Some(&model.path))
+            || model.entries.iter().any(|e| !e.name.ends_with('$'))
+        {
+            return;
+        }
+        let Some(probe) = self.services.shell.net_probe() else {
+            return;
+        };
+        let path = model.path.clone();
+        self.ask_shell("print-server", move |shell| {
+            let mut handed = Ok(());
+            crate::open_request::hand_over_print_server(&*probe, &path, |_| {
+                handed = shell
+                    .reveal_in_explorer(&path, false)
+                    .map_err(|e| t!("error.reveal_failed", error = e).into_owned());
+            });
+            handed
         });
     }
 
@@ -536,6 +576,8 @@ impl Explorer {
                         {
                             log::info!("server is back, reopening {}", path.display());
                             this.retry(path.clone(), cx);
+                            // Minutes later, no window of another program comes up on its own.
+                            this.printers = Printers::Stay;
                         }
                     });
                     return;
@@ -650,7 +692,7 @@ impl Explorer {
 
     /// Folders were renamed (here, or in another program): a pane showing one, or something under
     /// it, follows to the new path, and so do its Back and Forward entries.
-    /// A folder that was deleted sends no such notice and keeps today's error page.
+    /// A folder that was deleted sends another notice ([`Self::relist_if_gone`]).
     pub(crate) fn follow_renames(
         &mut self,
         renames: &crate::workspace::Renames,
@@ -673,9 +715,7 @@ impl Explorer {
         self.go_to(arke_core::site::canonical(new), kind, select, cx);
     }
 
-    /// The drive this pane was on is gone: opens `home` with nothing of the old folder left, no
-    /// way back to it in the history.
-    /// An operation took `gone` away (deleted, or moved elsewhere): if this pane shows one of them
+    /// An operation, here or in another program, took `gone` away (deleted, or moved elsewhere): if this pane shows one of them
     /// or a folder inside one, it lists its folder again, which finds it gone and goes up to the
     /// nearest folder still there (`Self::ask_if_gone`). Its own watcher can't say: on Windows it
     /// stops with an error when the folder it watches is deleted.
@@ -688,6 +728,8 @@ impl Explorer {
         }
     }
 
+    /// The drive this pane was on is gone: opens `home` with nothing of the old folder left, no
+    /// way back to it in the history.
     pub(crate) fn leave_removed_drive(&mut self, home: PathBuf, cx: &mut Context<Self>) {
         self.navigate_unlocked(home, NavKind::New, cx);
         if let Some(pending) = self.pending.as_mut() {

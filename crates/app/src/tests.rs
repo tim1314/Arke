@@ -964,12 +964,16 @@ impl Shell for FakeShell {
         }
         let denied: Vec<_> = {
             let denying = self.deny_settled.lock();
-            op.items
+            // An item handed over, or something inside it.
+            denying
                 .iter()
-                .filter(|item| denying.contains(&item.source))
-                .map(|item| {
+                .filter(|path| {
+                    let mut items = op.items.iter();
+                    items.any(|item| arke_core::path::is_within(path, &item.source))
+                })
+                .map(|path| {
                     crate::shell::ItemFailure::new(
-                        item.source.clone(),
+                        path.clone(),
                         FailReason::AccessDenied,
                         String::new(),
                     )

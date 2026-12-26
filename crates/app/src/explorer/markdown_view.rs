@@ -391,11 +391,11 @@ impl Layout<'_> {
                     open_link(url, cx);
                 }
             })
-            .tooltip(move |at, _, cx| {
+            .tooltip(move |at, window, cx| {
                 let ix = ranges.iter().position(|r| r.contains(&at))?;
                 let url = tips.get(ix)?;
                 let tip = t!("preview.md_link_tip", url = url).into_owned();
-                Some(cx.new(|_| crate::workspace::Tooltip(tip.into())).into())
+                Some(crate::workspace::Tooltip::view(tip, window, cx))
             });
         div()
             .relative()

@@ -843,11 +843,13 @@ fn tag_width(label: &str) -> Pixels {
 
 /// Where the label of an outline at `bounds` goes so it stays in the window (`viewport`) and
 /// clear of the labels placed before it (`taken`, which it joins): its top edge, else its
-/// bottom edge, else inside; at each, its left corner, else its right one.
+/// bottom edge, else inside; at each, its left corner, else its right one. The first of them
+/// that covers none of the `items` too, if there is one (#2881).
 fn tag_spot(
     label: &str,
     bounds: Bounds<Pixels>,
     viewport: gpui::Size<Pixels>,
+    items: &[Bounds<Pixels>],
     taken: &mut Vec<Bounds<Pixels>>,
 ) -> TagAt {
     let width = tag_width(label);
@@ -856,7 +858,7 @@ fn tag_spot(
         TagEdge::Top => bounds.top() - half,
         TagEdge::Bottom => bounds.bottom() - half,
         TagEdge::InsideTop => bounds.top() + theme::s_4(),
-        TagEdge::InsideBottom => bounds.bottom() - theme::s_4() - theme::s_16(),
+        TagEdge::InsideBottom => bounds.bottom() - theme::s_16() * 2.,
     };
     let spot = |at: TagAt| {
         let left = if at.right {
@@ -878,7 +880,7 @@ fn tag_spot(
         edge: TagEdge::InsideTop,
         right: false,
     };
-    let at = [
+    let mut free = [
         TagEdge::Top,
         TagEdge::Bottom,
         TagEdge::InsideTop,
@@ -886,8 +888,13 @@ fn tag_spot(
     ]
     .into_iter()
     .flat_map(|edge| [false, true].map(|right| TagAt { edge, right }))
-    .find(|at| fits(&spot(*at), taken))
-    .unwrap_or(fallback);
+    .filter(|at| fits(&spot(*at), taken))
+    .peekable();
+    let first = free.peek().copied();
+    let at = free
+        .find(|at| !items.iter().any(|item| item.intersects(&spot(*at))))
+        .or(first)
+        .unwrap_or(fallback);
     taken.push(spot(at));
     at
 }
@@ -920,7 +927,7 @@ fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
         TagEdge::Top => tag.top(-theme::s_8()),
         TagEdge::Bottom => tag.bottom(-theme::s_8()),
         TagEdge::InsideTop => tag.top(theme::s_4()),
-        TagEdge::InsideBottom => tag.bottom(theme::s_4()),
+        TagEdge::InsideBottom => tag.bottom(theme::s_16()),
     }
 }
 
@@ -1287,7 +1294,15 @@ struct Paint {
 impl Paint {
     /// Where the label `label` of an outline at `bounds` goes ([`tag_spot`]).
     fn tag_at(&self, label: &str, bounds: Bounds<Pixels>) -> TagAt {
-        tag_spot(label, bounds, self.viewport, &mut self.tags.borrow_mut())
+        // Less the padding around what each shows, which a label may reach into.
+        let items: Vec<Bounds<Pixels>> = self
+            .drawn
+            .iter()
+            .filter(|(mark, _)| matches!(mark, Mark::Item(_) | Mark::Place(_)))
+            .map(|(_, at)| at.inset(theme::s_6()))
+            .collect();
+        let mut taken = self.tags.borrow_mut();
+        tag_spot(label, bounds, self.viewport, &items, &mut taken)
     }
 
     /// `bounds`, kept a hair inside the window, so a region running past its edge (a tall
@@ -1557,6 +1572,14 @@ impl Paint {
     /// Each region's outline, around its items where the window draws them: what an item let
     /// go between its items lands on.
     fn outlines(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
+        // The bottom row is named first: over its top edge is the one place clear of Settings and
+        // the workspaces' button, and the sidebar's name has others.
+        let foot_label: SharedString = t!("layout.region_foot").into();
+        let foot = self
+            .drawn
+            .get(&Mark::SidebarFoot)
+            .map(|at| at.dilate(theme::s_2()));
+        let foot_at = foot.map(|at| self.tag_at(&foot_label, self.in_window(at)));
         [
             (
                 "layout-region-nav",
@@ -1579,7 +1602,7 @@ impl Paint {
                 "layout-region-foot",
                 t!("layout.region_foot"),
                 Target::Foot,
-                self.drawn.get(&Mark::SidebarFoot).copied(),
+                foot,
             ),
         ]
         .into_iter()
@@ -1587,7 +1610,9 @@ impl Paint {
             let bounds = self.in_window(bounds?);
             let label: SharedString = label.into();
             // Named at a corner clear of the other names.
-            let at = self.tag_at(&label, bounds);
+            let at = foot_at
+                .filter(|_| target == Target::Foot)
+                .unwrap_or_else(|| self.tag_at(&label, bounds));
             let el = region(over(target_box(id, label.clone(), target, cx), bounds))
                 .child(region_tag(id, label, at));
             let el = if target == Target::Region(Region::Sidebar) {

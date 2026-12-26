@@ -235,7 +235,9 @@ impl EntityInputHandler for Explorer {
         // text, after the key message: whether that message was the keyboard repeating a held key
         // is what the window knows (`last_key_down_repeated`).
         let repeated = window.last_key_down_repeated();
-        if text == " " && !self.typeahead.is_typing(std::time::Instant::now()) {
+        // Full-width typing makes the wide space of it, which is the same key (#2790).
+        let space = matches!(text, " " | "\u{3000}");
+        if space && !self.typeahead.is_typing(std::time::Instant::now()) {
             if self.list_ime.forwarding_space.get() {
                 return;
             }
@@ -259,7 +261,11 @@ impl EntityInputHandler for Explorer {
             });
             return;
         }
-        self.type_ahead(text, repeated, cx);
+        // Alt let go after keys of the number pad makes a character of its own, which nobody may
+        // have meant to type (Alt+Left sent as the pad's 4): no sound says that nothing is named
+        // so (#2719).
+        let quiet = repeated || window.text_is_alt_code();
+        self.type_ahead(text, quiet, cx);
     }
 
     /// Text being composed: shown, and nothing is selected until it is committed.

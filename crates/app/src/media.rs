@@ -414,15 +414,17 @@ fn read_shortcut_target(
 /// - A thumbnail already in Arke's cache reads nothing over the line: it doesn't wait for a turn.
 /// - Nothing while Arke copies from or to the place ([`crate::op_queue::transfers_at`]): the copy
 ///   has the line.
-/// - Not the icons of programs and shortcuts, which are read from each file (shortcuts from what
-///   they point at too): they keep the type's icon, as with thumbnails off.
+/// - A program's own icon too (#2892), which is read from a small part of the file. Not a
+///   shortcut's: it is read from what the shortcut points at, which may be on yet another server,
+///   so shortcuts keep the type's icon, as with thumbnails off.
 const NET_PER_PLACE: usize = 1;
 /// How often what the lane holds back is looked at again while it waits, besides when a read ends:
 /// a copy at the place ends without telling the lane.
 const NET_POLL: Duration = Duration::from_millis(500);
 
 /// How many of a loader's `threads` may be reading over the network at once: all but one, so the
-/// local disks always have one; a loader of one thread gives it, as it has no other.
+/// local disks always have one; a loader of one thread gives it, as it has no other (the
+/// thumbnail host's, whose requests end after a while).
 const fn network_share(threads: usize) -> usize {
     if threads > 1 { threads - 1 } else { 1 }
 }
@@ -541,8 +543,9 @@ const DEVICE_PX: u32 = 384;
 /// The layout of the prints on a folder's icon ([`arke_core::folder_pictures`]), part of the key
 /// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
-/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185).
-const FOLDER_PICTURES_LAYOUT: u64 = 2;
+/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185); 3
+/// has images only Windows decodes, where that type was shown (#2868).
+const FOLDER_PICTURES_LAYOUT: u64 = 3;
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -1155,7 +1158,7 @@ fn url_look(
 static URL_ICONS_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
-/// thumbnails of its first pictures, or of its videos (#1001; a frame Windows makes in the
+/// thumbnails of its first pictures, or of its videos (#1001; those Windows makes come from the
 /// thumbnail host, as for the grid). Those the grid made for the same size are taken from the
 /// cache, the others made and kept for it, reading as the grid does (`picture_thumbnail`, taking
 /// turns on a spinning disk); laid out by [`arke_core::folder_pictures::compose`]. Without any it
@@ -1184,23 +1187,32 @@ fn folder_pictures(
             break;
         }
         let path = dir.join(&*entry.name);
-        let key = ThumbKey {
+        let by_windows = arke_core::folder_pictures::made_by_windows(entry);
+        let key = MediaKey {
             path: path.clone(),
             modified: entry.modified,
             size: entry.size,
+            kind: if by_windows {
+                MediaKind::Video
+            } else {
+                MediaKind::Thumbnail
+            },
             px,
         };
-        let photo = thumb_cache().load(&key, || {
-            if arke_core::folder_pictures::is_video(entry) {
-                // None when the host can't be asked or Windows has no frame: the next one is
+        let photo = thumb_cache().load(&key.thumb_key(), || {
+            if by_windows {
+                // None when the host can't be asked or Windows has no picture: the next one is
                 // taken instead.
                 return match shell.video_thumbnail(&path, px.max(1)) {
                     Ok(frame) => frame,
                     Err(e) => {
-                        log::info!("folder picture: no frame of {}: {e}", path.display());
+                        log::info!("folder picture: none of {}: {e}", path.display());
                         None
                     }
                 };
+            }
+            if arke_core::raw::is_raw_extension(entry.extension()) {
+                return arke_core::thumbs::raw_thumbnail(fs, &path, px.max(1));
             }
             let turn = turns.turn(&path);
             // Only folders on local disks show their pictures: read whole, in one go.
@@ -1488,6 +1500,13 @@ impl MenuIcon {
     }
 }
 
+/// The same image; the copy is made of it.
+impl PartialEq for MenuIcon {
+    fn eq(&self, other: &Self) -> bool {
+        self.image == other.image
+    }
+}
+
 /// `image` redrawn in the dark theme's text color, keeping each pixel's alpha, if it is a dark
 /// monochrome glyph.
 fn recolored(image: &RenderImage) -> Option<Arc<RenderImage>> {
@@ -1721,7 +1740,8 @@ impl MediaStore {
             let app_icons = AppIcons::default();
             let read_before = ReadVersions::default();
             let svg_renderer = cx.svg_renderer();
-            Loader::new("system-icon", 1, move |key: &MediaKey| {
+            // Two threads: a server that doesn't answer may hold one ([`network_share`]).
+            Loader::new("system-icon", 2, move |key: &MediaKey| {
                 // Asked at the size it is drawn at (Windows then returns its hand-made small
                 // frame), and brought down to exactly that: drawn from a bigger bitmap the GPU
                 // samples every few source pixels and drops one-pixel lines.
@@ -2619,22 +2639,25 @@ impl MediaStore {
         let Some(place) = place else {
             return false;
         };
-        if key.kind == MediaKind::SystemIcon {
+        let icon = key.kind == MediaKind::SystemIcon;
+        let ext = key
+            .path
+            .extension()
+            .filter(|_| icon)
+            .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
+        if matches!(&*ext, "lnk" | "url") {
             // Said once per type, so a report tells why such files on a share keep their icon.
-            let ext = key
-                .path
-                .extension()
-                .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
             if NET_NEVER_LOGGED.first(&ext) {
                 log::info!(
                     "thumbnails on network locations: .{ext} files keep their type's icon there \
-                     (their own icon would be read from each file; first seen: {})",
+                     (their own would be read from what they point at; first seen: {})",
                     key.path.display()
                 );
             }
             return true;
         }
-        if lane.running.contains(key) || thumb_cache().holds(&key.thumb_key()) {
+        // Icons aren't kept in the cache.
+        if lane.running.contains(key) || (!icon && thumb_cache().holds(&key.thumb_key())) {
             lane.let_through(key);
             return false;
         }
@@ -3158,7 +3181,7 @@ mod network_lane_tests {
     #[test]
     fn reads_are_counted_by_the_loader_that_makes_them() {
         // The loaders' threads in `lane_loader`'s order: pictures, the host, PDFs, icons.
-        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let mut lane = NetLane::new([3, 1, 2, 2]);
         let photo = key("a.jpg", MediaKind::Thumbnail);
         let deck = key("deck.pptx", MediaKind::Video);
         assert!(!lane.loader_full(&photo) && !lane.loader_full(&deck));
@@ -3187,7 +3210,7 @@ mod network_lane_tests {
     /// is told which, and reads every other file whole, in one go, as before.
     #[test]
     fn only_pictures_on_the_network_are_read_in_pieces() {
-        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let mut lane = NetLane::new([3, 1, 2, 2]);
         let photo = key("a.jpg", MediaKind::Thumbnail);
         lane.let_through(&photo);
         lane.let_through(&key("deck.pptx", MediaKind::Video));

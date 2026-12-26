@@ -70,6 +70,13 @@ fn shown(cx: &mut VisualTestContext) -> bool {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn it_says_what_the_mouse_rests_on(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, vec![file("notes.txt", 12), file("tool.exe", 2048)]);
+    super::screen::connect(cx);
+    let heard = |cx: &mut VisualTestContext| -> Vec<String> {
+        let screen = super::screen::Screen::read(cx);
+        let tips = screen.with_role("Tooltip");
+        tips.map(|tip| tip.label().to_owned()).collect()
+    };
+    assert!(heard(cx).is_empty());
     let tool = bounds(cx, "name:tool.exe").center();
     move_to(cx, tool);
     assert!(!shown(cx), "not yet");
@@ -85,7 +92,9 @@ fn it_says_what_the_mouse_rests_on(cx: &mut TestAppContext) {
     settle(cx);
     let tip = bounds(cx, "hover-tip");
     assert!(tip.top() > tool.y && tip.left() >= tool.x, "{tip:?}");
-    // Not heard by a screen reader, whose place isn't the mouse's.
+    // Told to a screen reader as a tooltip, which it reads if it is set to (#2694), and not as
+    // news of the list.
+    assert_eq!(heard(cx), [said.join("\n")]);
     assert_eq!(status_rows(cx), ["2 items"]);
 
     // Another item: from the start again.
@@ -222,6 +231,35 @@ fn it_tells_what_the_view_leaves_out(cx: &mut TestAppContext) {
         assert_eq!(said.len(), 4, "{mode:?}: {said:?}");
         assert_eq!((said[0].as_str(), said[3].as_str()), (LONG, "Garden"));
     }
+}
+
+/// Another view or folder under a mouse that doesn't move (a command from outside) has no tip of
+/// what was there before.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn it_goes_with_the_view_and_the_folder(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, vec![dir("in"), file("a.txt", 1)]);
+    let at = bounds(cx, "row-1").center();
+    rest(cx, at);
+    assert!(shown(cx));
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Icons, cx));
+    settle(cx);
+    assert!(!shown(cx), "another view");
+
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Details, cx));
+    settle(cx);
+    let away = point(at.x, bounds(cx, "status-row").top() - px(20.));
+    move_to(cx, away);
+    rest(cx, at);
+    assert!(shown(cx));
+    let up = std::path::PathBuf::from(r"C:\");
+    view.update(cx, |v, cx| v.navigate(up, NavKind::New, cx));
+    settle(cx);
+    wait_until(cx, &view, "another folder", |v| {
+        v.hover_info_lines().is_none()
+    });
+    settle(cx);
+    assert!(!shown(cx), "another folder");
 }
 
 /// The columns before the current one have it too.

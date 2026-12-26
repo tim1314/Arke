@@ -351,6 +351,36 @@ fn a_drive_plugged_in_shows_in_the_sidebar(cx: &mut TestAppContext) {
     wait_until(cx, &view, "the drive gone", |v| !has_usb(v));
 }
 
+/// Places are named as they are read, so another language reads them again.
+#[gpui::test]
+fn places_are_named_in_the_new_language(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\d");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let store = cx.cx.update(crate::settings::SettingsStore::global);
+    cx.cx
+        .update(|cx| crate::follow_settings::follow_language_setting(&store, cx));
+    cx.run_until_parked();
+
+    // What the system calls it now.
+    shell.extra_places.lock().push(Place {
+        label: "Bureau".into(),
+        path: PathBuf::from(r"C:\Users\me\Desktop"),
+        kind: PlaceKind::Folder(KnownFolder::Desktop),
+    });
+    store.update(cx, |s, cx| {
+        s.update(
+            |st| st.language = crate::settings::Language::of("fr").unwrap(),
+            cx,
+        );
+    });
+    wait_until(cx, &view, "the name in the new language", |v| {
+        v.places.iter().any(|p| p.label == "Bureau")
+    });
+}
+
 /// #1667: Home's network cards tell how full a mapped drive is, as the sidebar does; one whose
 /// server hasn't told has its name only.
 #[gpui::test]

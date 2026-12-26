@@ -389,6 +389,9 @@ struct Dismissed {
 struct Suggest {
     items: Vec<(String, PathBuf)>,
     highlighted: Option<usize>,
+    /// The folder whose whole name is typed. It isn't offered among the items, but Tab goes on
+    /// into it (#2571).
+    exact: Option<PathBuf>,
     /// Last listed folder, so typing doesn't reread on every keystroke. Whole entries are kept
     /// (not just names) so the hidden rules are applied at match time and a "Show hidden items"
     /// toggle while typing takes effect without relisting.
@@ -405,9 +408,15 @@ pub(crate) type SlotWidth = Rc<Cell<Pixels>>;
 impl Suggest {
     /// No suggestions, and no listing in flight is wanted any more.
     fn clear(&mut self) {
+        self.offer_none();
+        self.request = 0;
+    }
+
+    /// Nothing to offer for what is typed now.
+    fn offer_none(&mut self) {
         self.items.clear();
         self.highlighted = None;
-        self.request = 0;
+        self.exact = None;
     }
 
     /// The highlighted suggestion.
@@ -872,8 +881,7 @@ impl Explorer {
             .then(|| split_input(&base, &expanded))
             .flatten();
         let Some((dir, prefix)) = input else {
-            self.path_bar.suggest.items.clear();
-            self.path_bar.suggest.highlighted = None;
+            self.path_bar.suggest.offer_none();
             cx.notify();
             return;
         };
@@ -881,6 +889,12 @@ impl Explorer {
             Some((listed, folders)) if *listed == dir => {
                 let show_hidden = self.display.show_hidden;
                 let names = folders.iter().map(|e| (&*e.name, e.concealed(show_hidden)));
+                let lower = prefix.to_lowercase();
+                let exact = folders
+                    .iter()
+                    .find(|e| e.name.to_lowercase() == lower)
+                    .map(|e| dir.join(&*e.name));
+                self.path_bar.suggest.exact = exact;
                 self.path_bar.suggest.items = matching(names, &prefix)
                     .into_iter()
                     .map(|n| {
@@ -891,8 +905,7 @@ impl Explorer {
                 self.path_bar.suggest.highlighted = None;
             }
             _ => {
-                self.path_bar.suggest.items.clear();
-                self.path_bar.suggest.highlighted = None;
+                self.path_bar.suggest.offer_none();
                 self.path_bar.suggest.request = next_request();
                 self.list_folders(dir, self.path_bar.suggest.request);
             }
@@ -909,10 +922,15 @@ impl Explorer {
         self.path_bar.suggest.chosen()
     }
 
-    /// Tab: complete the selected suggestion (or the first) and append `\` for the next level.
+    /// Tab: complete the selected suggestion (or the folder whose whole name is typed, or the
+    /// first suggestion) and append `\` for the next level.
     fn complete_suggestion(&mut self, cx: &mut Context<Self>) {
-        let ix = self.path_bar.suggest.highlighted.unwrap_or(0);
-        let Some((_, path)) = self.path_bar.suggest.items.get(ix).cloned() else {
+        let suggest = &self.path_bar.suggest;
+        let Some(path) = suggest
+            .chosen()
+            .or_else(|| suggest.exact.clone())
+            .or_else(|| suggest.items.first().map(|(_, path)| path.clone()))
+        else {
             return;
         };
         let mut text = shown_text(&path);
@@ -971,7 +989,8 @@ impl Explorer {
     /// Nothing was typed since the keyboard came to the box (whatever it showed), or no folder
     /// matches what was typed.
     fn nothing_to_complete(&self, cx: &Context<Self>) -> bool {
-        self.path_bar.suggest.items.is_empty()
+        let suggest = &self.path_bar.suggest;
+        (suggest.items.is_empty() && suggest.exact.is_none())
             || self.path_bar.input.read(cx).text() == self.path_bar.entry
     }
 
@@ -1421,10 +1440,10 @@ impl Explorer {
                     .flex_1()
                     .min_w(if compact { path_blank_tight() } else { blank })
                     .h_full()
-                    .tooltip(|_, cx| {
+                    .tooltip(|window, cx| {
                         let tip =
                             crate::commands::with_key(t!("path.edit_tip"), "focus_path_bar", cx);
-                        cx.new(|_| crate::workspace::Tooltip(tip.into())).into()
+                        crate::workspace::Tooltip::view(tip, window, cx)
                     }),
             )
             .when(!compact, |bar| {

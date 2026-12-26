@@ -211,11 +211,17 @@ impl Looking {
             }
         }
         let depth = self.listed.root.components().count();
+        // The shelf's list is the place to look through many of its items.
+        let most = if self.listed.in_order {
+            usize::MAX
+        } else {
+            MAX_HITS
+        };
         let hits: Vec<Arc<SearchHit>> = names
             .entries
             .iter()
             .filter_map(|entry| found.get(*of.get(&place(entry))?))
-            .take(MAX_HITS)
+            .take(most)
             .map(|(path, entry, line)| {
                 // The root may be written another way than where the item was tagged.
                 let rel: PathBuf = path.components().skip(depth).collect();

@@ -1462,6 +1462,35 @@ fn hover_for_tooltip(cx: &mut VisualTestContext, at: Point<Pixels>) {
     settle(cx);
 }
 
+/// What something was just dropped on says nothing until the pointer comes back to it.
+#[gpui::test]
+fn no_tooltip_where_something_was_dropped(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_deep(cx, 1200.);
+    let blank = bounds(cx, "path-blank");
+    let at = point(blank.center().x, blank.top() + px(4.));
+    let away = point(px(600.), px(500.));
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::FileDrop(gpui::FileDropEvent::Entered {
+                position: at,
+                paths: gpui::ExternalPaths(vec![std::path::PathBuf::from("a.txt")].into()),
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui::PlatformInput::FileDrop(gpui::FileDropEvent::Submit { position: at }),
+            cx,
+        );
+    });
+    settle(cx);
+    hover_for_tooltip(cx, at + point(px(1.), px(0.)));
+    assert!(cx.debug_bounds("tooltip-card").is_none(), "just dropped");
+    cx.simulate_mouse_move(away, None, Modifiers::none());
+    settle(cx);
+    hover_for_tooltip(cx, at + point(px(10.), px(0.)));
+    assert!(cx.debug_bounds("tooltip-card").is_some(), "back again");
+}
+
 /// #246: a tooltip at the mouse starts below the pointer's arrow, not at its tip, so the arrow
 /// doesn't cover it; the sidebar button's sits under the button like Back and Forward beside it.
 #[gpui::test]

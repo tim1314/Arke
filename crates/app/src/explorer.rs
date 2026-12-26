@@ -33,6 +33,7 @@ pub(crate) use menu::{
 };
 pub(crate) mod ahead;
 mod asked_sizes;
+mod backdrop;
 mod bar_layout;
 mod batch_rename;
 mod bin_ask;
@@ -103,12 +104,19 @@ mod shelf_ops;
 pub(crate) mod similar;
 pub(crate) mod sizes;
 mod sort_filter;
+mod sort_flyout;
+pub(crate) use sort_flyout::{
+    ChoiceRow, FLYOUT_W, FlyoutChoice, Looks, SORT_BUTTON, Track, around_rows, column_track,
+    columns_width, direction_track, flyout_step, panel_width, sort_control, sort_dialog,
+    sort_heading, surface,
+};
 mod sortopts;
 pub(crate) use sortopts::{GroupPick, SORT_COLUMNS, group_picks};
 mod status_chip;
 mod status_total;
 pub(crate) mod tagging;
 mod toolbar;
+pub(crate) use toolbar::{FlyoutKeys, ToolbarKeys, ToolbarStop};
 mod top_bar;
 mod tree;
 #[cfg(test)]
@@ -122,7 +130,8 @@ pub(crate) use dnd::{
     PendingDragOut, PendingDrop, RecycledDrag, RightDrag, ScrollAxis, ShelfDrag, TakesDrops,
     clear_drop_hover, decide_other, drop_over, edge_scroller, end_list_drag, favorite_leaves_at,
     forget_shortcuts, hovered_at, in_drop_folder, keys_changed_mid_drag, landing, landing_on,
-    list_drag_ended, new_drop_folder, report_nothing, stop_drag, told_highlight,
+    list_drag_ended, new_drop_folder, places_edge_scroller, report_nothing, stop_drag,
+    told_highlight,
 };
 #[cfg(test)]
 pub(crate) use dnd::{
@@ -174,7 +183,8 @@ pub(crate) use confirm::{admin_item, extension_changed};
 pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
-pub(crate) use marquee::marquee_box;
+pub(crate) use details::text_width;
+pub(crate) use marquee::{beside_text, marquee_box};
 pub(crate) use ops::commit_problem;
 pub(crate) use ops::{
     CopyFiles, CutFiles, DeleteFiles, NewFolder, PasteFiles, RedoFileOp, RedoStack, UndoFileOp,
@@ -182,11 +192,14 @@ pub(crate) use ops::{
 };
 #[cfg(test)]
 pub(crate) use ops::{changes_share_list, typing_problem};
-pub(crate) use view::buttons::{caption_buttons, ghost_button, ghost_button_signal, view_segment};
+pub(crate) use view::buttons::{
+    caption_buttons, ghost_button, ghost_button_signal, vertical_divider, view_segment,
+};
 pub(crate) use view::cells::RENAME_MAX_LINES;
 pub(crate) use view::cells::date_cell;
 pub(crate) use view::cells::location_box;
 pub(crate) use view::cells::shown_file_name;
+pub(crate) use view::cells::size_box;
 pub(crate) use view::cells::{
     arke_icon, entry_icon, entry_visual, file_icon, kind_icon, known_folder_icon, path_icon,
     system_icon, typed_icon,
@@ -350,6 +363,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenSelected, list),
         KeyBinding::new("ctrl-enter", OpenInNewTab, list),
         KeyBinding::new("alt-enter", ShowProperties, list),
+        // The right Alt, where it is AltGr (`commands.rs` `with_alt_gr`).
+        KeyBinding::new("ctrl-alt-enter", ShowProperties, list),
         KeyBinding::new("shift-enter", OpenLocation, list),
         KeyBinding::new("backspace", GoUp, list),
         // Grid view: move one cell left or right (no-op in details view).
@@ -510,6 +525,13 @@ pub(crate) enum AppEvent {
         count: usize,
         parent: PathBuf,
         names: std::collections::HashSet<Arc<str>>,
+    },
+    /// A paste moved some of the items cut and not others: these are still cut. The clipboard has
+    /// them alone, as `seq` instead of `from`.
+    CutLeft {
+        from: u32,
+        seq: u32,
+        left: Vec<PathBuf>,
     },
     OpFinished {
         verb: &'static str,
@@ -985,6 +1007,17 @@ pub(crate) enum PageClosed {
     Stepped,
 }
 
+/// What a pane does once the folder it opens is listed, when that is a server with only printers
+/// to show, which are File Explorer's (#2758).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Printers {
+    /// Asked for in Arke (typed, picked, opened in a tab): File Explorer opens on the server.
+    HandOver,
+    /// Nobody asked here just now (a restored tab, Back, a refresh), or whoever did hands the
+    /// server over itself (a folder from another program): the pane says there are no folders.
+    Stay,
+}
+
 struct PendingNav {
     generation: Gen,
     path: PathBuf,
@@ -1121,6 +1154,8 @@ pub(crate) struct Explorer {
     pub(crate) search: search::Search,
     pub(crate) model: Option<DirModel>,
     pending: Option<PendingNav>,
+    /// For the folder opened last, until it is listed ([`Self::hand_over_printers`]).
+    pub(crate) printers: Printers,
     pub(crate) history: History,
     /// The page the workspace shows over this pane (Home, the Recycle Bin), which is where the
     /// pane is as far as the history goes: the folder under it stays loaded. Set when a page
@@ -1634,6 +1669,7 @@ impl Explorer {
             search: search::Search::new(search),
             model: None,
             pending: None,
+            printers: Printers::Stay,
             history: History::default(),
             page: None,
             global_nav: None,
@@ -1767,6 +1803,8 @@ impl Explorer {
             _subscriptions: subscriptions,
         };
         this.navigate(start_path, NavKind::New, cx);
+        // Whoever opens the pane because the folder was asked for says so.
+        this.printers = Printers::Stay;
         this
     }
 

@@ -16,7 +16,7 @@
 //! A window too narrow for the full sidebar shows the column whatever the setting says (#480), and
 //! Ctrl+B and the button open the sidebar over the content there, with the keyboard in it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -233,12 +233,6 @@ fn divider() -> AnyElement {
         .my(theme::s_4())
         .bg(theme::line())
         .into_any_element()
-}
-
-/// "C:" for `C:\`; the root's own text otherwise.
-fn drive_letter(root: &Path) -> String {
-    let text = root.to_string_lossy();
-    text.trim_end_matches('\\').to_owned()
 }
 
 impl Workspace {
@@ -1358,17 +1352,26 @@ impl Sidebar {
                     theme::text_muted()
                 };
                 let label = crate::a11y::item_label(&label, state.as_slice());
-                // A drive is its letter; the others have no letter, so their icon.
-                let glyph = if matches!(kind, PlaceKind::Drive { .. }) {
-                    div()
+                // A drive is its letter; what has none (a network place, #2548) is its icon.
+                let letter = crate::place_names::drive_letter(&path);
+                let glyph = match letter {
+                    Some(letter) => div()
                         .text_size(theme::fs_12())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(color)
-                        .child(drive_letter(&path))
-                        .into_any_element()
-                } else {
-                    crate::assets::tinted(place_icon(kind), theme::icon(), color).into_any_element()
+                        .child(format!("{letter}:"))
+                        .into_any_element(),
+                    None => crate::assets::tinted(place_icon(kind), theme::icon(), color),
                 };
+                // Named by what it shows, for the tests.
+                let glyph = div()
+                    .flex_none()
+                    .debug_selector({
+                        let label = label.clone();
+                        move || format!("rail-drive-icon {label} {letter:?}")
+                    })
+                    .child(glyph)
+                    .into_any_element();
                 self.rail_folder(("rail-drive", ix), glyph, &label, path, (here, false), cx)
             })
             .collect()

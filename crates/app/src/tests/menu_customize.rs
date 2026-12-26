@@ -883,6 +883,18 @@ fn a_separator_is_added_below_the_selected_row(cx: &mut TestAppContext) {
         "the line is right below it: {:?}",
         now.iter().map(|(_, label)| label).collect::<Vec<_>>()
     );
+
+    // #2590: there is no place for another one there, and the page says so until another row is
+    // selected.
+    assert!(cx.debug_bounds("menu-editor-no-line").is_none());
+    screen::click(cx, &t!("menuorder.add_line"));
+    refresh(cx);
+    assert_eq!(menu_stops(cx).len(), now.len(), "the menu stays as it is");
+    assert!(cx.debug_bounds("menu-editor-no-line").is_some());
+    assert!(cx.debug_bounds("menu-editor-shared").is_none());
+    on_row(cx, "menu-editor entry open");
+    assert!(cx.debug_bounds("menu-editor-no-line").is_none());
+    assert!(cx.debug_bounds("menu-editor-shared").is_some());
 }
 
 /// #1842: a row of the menu order's list tells its key as the real context menu's rows do, in its

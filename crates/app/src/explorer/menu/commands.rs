@@ -434,7 +434,11 @@ impl Explorer {
         cx.notify();
     }
 
-    fn open_targets(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
+    pub(in crate::explorer) fn open_targets(
+        &mut self,
+        targets: &[(PathBuf, bool)],
+        cx: &mut Context<Self>,
+    ) {
         if let [(path, true)] = targets {
             self.navigate(path.clone(), arke_core::NavKind::New, cx);
             return;

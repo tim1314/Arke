@@ -4,7 +4,7 @@
 
 //! A folder was renamed: tabs and panes showing it, or something under it, follow it to the new
 //! path (#690), as File Explorer's do. Renamed in Arke, the favorites and the shelf's items follow
-//! it too.
+//! it too. A folder that was deleted: the panes in it leave it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -117,6 +117,18 @@ fn windows_follow(renames: &Renames, pairs: &[(PathBuf, PathBuf)], cx: &mut App)
 pub(crate) fn follow_rename_everywhere(from: &Path, to: &Path, cx: &mut App) {
     let pair = [(from.to_path_buf(), to.to_path_buf())];
     windows_follow(&Renames::new([(from, to)]), &pair, cx);
+}
+
+/// The system says a program deleted `folder`: every pane that shows it, or a folder in it, looks
+/// whether its own is still there. A pane's watcher says nothing when a folder above its own goes to
+/// the Recycle Bin (#2605).
+pub(crate) fn folder_gone_everywhere(folder: PathBuf, cx: &mut App) {
+    let gone = [folder];
+    for window in cx.windows() {
+        if let Some(workspace) = window.downcast::<Workspace>() {
+            let _ = workspace.update(cx, |ws, _, cx| ws.relist_gone_folders(&gone, cx));
+        }
+    }
 }
 
 /// Arke renamed these items (old path, new path), in whichever way: every window follows, and so

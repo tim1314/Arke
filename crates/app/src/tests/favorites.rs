@@ -446,6 +446,23 @@ fn a_default_folder_taken_off_comes_back_from_the_heading(cx: &mut TestAppContex
     assert!(!rows.contains(&add_back), "nothing left to add: {rows:?}");
 }
 
+/// A favorite can be removed from its menu also with "Add to favorites" turned off in Settings,
+/// which is the same entry (#2785, #2761); a folder that is none has no row for it then.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_favorite_can_be_removed_with_the_entry_turned_off(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a")]);
+        st.menu_hidden = vec!["pin".to_owned()];
+    });
+    refresh(cx);
+    side_menus::right_click(cx, "tile-slot-0");
+    side_menus::pick(cx, &t!("sidebar.remove_favorite"));
+    refresh(cx);
+    assert!(!current(cx).is_pinned(&p("a"), &[]), "removed");
+}
+
 /// Dragged out and back over the sidebar, a favorite stops showing it would go and stays.
 #[gpui::test]
 fn a_favorite_dragged_out_and_back_stays(cx: &mut TestAppContext) {

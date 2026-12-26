@@ -208,7 +208,7 @@ impl Explorer {
             };
             if let MenuCommand::Custom(key) = command {
                 // For the next menu, and Settings.
-                crate::menu_pin_looks::remember(key, Some(icon.original()), false);
+                crate::menu_pin_looks::remember(key, Some(&icon), false);
             }
             give_program_icon(&mut menu.entries, command, &icon);
         }

@@ -868,7 +868,7 @@ impl Workspace {
                 .pr(theme::s_8())
                 .children(Self::page_lead(cx))
                 .children(middle)
-                .children(Self::page_caption(window, cx))
+                .children(self.page_caption(window, cx))
                 .into_any_element(),
         )
     }

@@ -130,7 +130,7 @@ pub(in crate::explorer) fn copy_flash(serial: u64, tile: bool) -> impl IntoEleme
 
 /// The rename box's height in a Details row `row` high: 24, or the row's height in a shorter
 /// (compact) row, like Explorer's box filling its compact row.
-pub(super) fn rename_box_h(row: Pixels) -> Pixels {
+pub(in crate::explorer) fn rename_box_h(row: Pixels) -> Pixels {
     row.min(theme::s_24())
 }
 
@@ -147,7 +147,7 @@ pub(super) fn names_in(entries: &[Entry], range: Range<usize>) -> Vec<Arc<str>> 
 }
 
 /// Listener for a press on an item's name.
-pub(super) type NamePress = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>;
+pub(in crate::explorer) type NamePress = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>;
 
 /// The most rows the rename box under an icon grows to; a longer name scrolls inside it (#982).
 /// Ten rows of a tile's 12 px text show a name of about 120 characters whole at medium icons.
@@ -155,14 +155,13 @@ pub(crate) const RENAME_MAX_LINES: usize = 10;
 
 /// Where a rename box sits, which decides its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RenamePlace {
+pub(in crate::explorer) enum RenamePlace {
     /// A Details or column row: one line, pulled left by its inset, so the text stays exactly
     /// where the name was drawn instead of jumping right when renaming starts.
     Row,
-    /// Over a photo on the photo wall: one line across the tile.
-    Caption,
-    /// Under an icon: as wide as the tile, the name wrapped onto as many centered rows as it
-    /// takes, the box growing down over the items below as File Explorer's does (#982).
+    /// Under an icon, or over a photo on the photo wall: as wide as the tile, the name wrapped onto
+    /// as many centered rows as it takes, the box growing down over the items below as File
+    /// Explorer's does (#982, #2773).
     Tile,
 }
 
@@ -176,7 +175,7 @@ pub(super) enum RenamePlace {
 ///
 /// `on_press`: a press on the name itself (not the space after it), for click-to-rename (#89).
 /// `after`: what stands right after the name, which gives way to it: the item's tags (#312).
-pub(super) fn name_cell(
+pub(in crate::explorer) fn name_cell(
     entry: &Entry,
     rename: Option<(Entity<TextInput>, Option<NameError>)>,
     shown: impl IntoElement,
@@ -198,7 +197,7 @@ pub(super) fn name_cell(
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                 .map(|d| match place {
                     RenamePlace::Row => d.relative().flex_1().ml(-rename_inset()).h(box_h),
-                    RenamePlace::Caption => d.relative().w_full().flex_none().h(box_h),
+
                     // Over the items below: the pointer reaches none of them through it, and the
                     // text is the tile label's size, so the name breaks where the label did.
                     RenamePlace::Tile => d
@@ -236,7 +235,7 @@ pub(super) fn name_cell(
                 })
                 .children(problem.map(rename_balloon));
             match place {
-                RenamePlace::Row | RenamePlace::Caption => rename_box.into_any_element(),
+                RenamePlace::Row => rename_box.into_any_element(),
                 // The tile's layout keeps the one line's height; the box over it grows down.
                 RenamePlace::Tile => div()
                     .relative()
@@ -803,6 +802,8 @@ pub(crate) fn location_box(width: Pixels) -> gpui::Div {
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis_middle()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
 }
 
 /// Where a search hit is, as its Location column shows it. `base` is the folder searched when
@@ -819,6 +820,18 @@ pub(in crate::explorer) fn hit_location(base: Option<&Path>, hit: &arke_core::Se
     }
 }
 
+/// The Size column's cell without its text, `width` wide: at its right edge, in the other detail
+/// columns' size (#2752).
+pub(crate) fn size_box(width: Pixels) -> gpui::Div {
+    div()
+        .w(width)
+        .flex_none()
+        .flex()
+        .justify_end()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+}
+
 /// The Size column's cell, `width` wide (the folder's own column, or the app-wide one).
 pub(in crate::explorer) fn size_cell(
     entry: &Entry,
@@ -826,17 +839,9 @@ pub(in crate::explorer) fn size_cell(
     width: gpui::Pixels,
 ) -> impl IntoElement {
     let (text, subtle) = size_text(entry, folder);
-    div()
+    size_box(width)
         .debug_selector(|| format!("size:{}:{text}", entry.name))
-        .w(width)
-        .flex_none()
-        .flex()
-        .justify_end()
-        .text_color(if subtle {
-            theme::text_subtle()
-        } else {
-            theme::text_muted()
-        })
+        .when(subtle, |d| d.text_color(theme::text_subtle()))
         .child(text)
 }
 

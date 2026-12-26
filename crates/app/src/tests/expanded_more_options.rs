@@ -998,6 +998,43 @@ fn a_command_read_on_its_own_keeps_its_place(cx: &mut TestAppContext) {
     assert_eq!(rows(&view, cx), before, "once, and in its place");
 }
 
+/// #2538: with every item of the other programs turned off, nothing stands for them in the main
+/// menu, no words and no second line. "More options", opened on purpose, still says it.
+#[gpui::test]
+fn nothing_is_said_where_there_are_no_other_items(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\x", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\x");
+    wait_until(cx, &view, "load", loaded(r"C:\x"));
+    expand(cx, None, true);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            let off = ["Compress with 7-Zip", "Send to"].map(|name| format!("item:{name}"));
+            s.update(|st| st.menu_hidden = off.into(), cx);
+        });
+    });
+    // The first menu doesn't know them, the second one does from the start.
+    for _ in 0..2 {
+        right_click(&view, cx, Some(0));
+        whole_in(&view, cx);
+        cx.run_until_parked();
+        let labels = menu_labels(&view, cx).unwrap_or_default();
+        assert!(
+            !labels.contains(&t!("menu.no_more_options").into_owned()),
+            "{labels:?}"
+        );
+        let props = labels.iter().position(|l| *l == *t!("menu.properties"));
+        let after = &labels[props.expect("Arke's own rows are there") + 1..];
+        assert!(
+            matches!(after, [line, buttons] if line == "—" && buttons.starts_with('[')),
+            "{labels:?}"
+        );
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
+
 /// The old line at the end of "More options" is not there once the items are in the main menu.
 #[gpui::test]
 fn no_pin_line_without_a_more_options_row(cx: &mut TestAppContext) {

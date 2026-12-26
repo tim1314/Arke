@@ -124,6 +124,33 @@ fn a_drag_over_lines_selects_them_and_ctrl_c_copies_the_text(cx: &mut TestAppCon
     assert_eq!(copied(&shell), NOTES.replace('\n', "\r\n"));
 }
 
+/// #2693: over the scrollbars at the text's right and along its bottom the pointer is the arrow,
+/// not the text's, and it stays that while the thumb is dragged off its track.
+#[gpui::test]
+fn the_scrollbars_over_text_have_the_arrow(cx: &mut TestAppContext) {
+    use super::quick_look::{cursor_at, shown_cursor};
+    let row = (0..60).map(|c| format!("column_{c}")).collect::<Vec<_>>();
+    let body = vec![row.join(","); 200].join("\n");
+    let shell = Arc::new(FakeShell::default());
+    let (_view, cx) = previewed(cx, shell, "wide.csv", &body, is_text);
+    let text = drawn(cx, "pane-text");
+    assert_eq!(cursor_at(cx, text.center()), "IBeam", "over the text");
+    for off in [px(1.), px(11.)] {
+        let right = point(text.right() - off, text.center().y);
+        assert_eq!(cursor_at(cx, right), "Arrow", "the bar at the right");
+        let bottom = point(text.center().x, text.bottom() - off);
+        assert_eq!(cursor_at(cx, bottom), "Arrow", "the bar along the bottom");
+    }
+
+    // The thumb is at the top of its track.
+    let thumb = point(text.right() - px(4.), text.top() + px(4.));
+    cx.simulate_mouse_down(thumb, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(text.center(), MouseButton::Left, Modifiers::none());
+    assert_eq!(shown_cursor(cx), "Arrow", "dragged over the text");
+    cx.simulate_mouse_up(text.center(), MouseButton::Left, Modifiers::none());
+    assert_eq!(cursor_at(cx, text.center()), "IBeam", "let go");
+}
+
 /// A double click takes the word under the pointer.
 #[gpui::test]
 fn a_double_click_selects_a_word(cx: &mut TestAppContext) {

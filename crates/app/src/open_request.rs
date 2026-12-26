@@ -186,6 +186,22 @@ pub(crate) fn hand_back(target: &str) -> Repeat {
     verdict
 }
 
+/// `path` was asked for, in Arke or by another program: a server that shares only printers is given
+/// to `hand`, which opens File Explorer on it (#2142, #2758). Anything else, and a server that
+/// doesn't say, stays Arke's. Asks the server: not for the UI thread.
+pub(crate) fn hand_over_print_server(
+    probe: &dyn arke_core::net::NetProbe,
+    path: &Path,
+    hand: impl FnOnce(&str),
+) {
+    if arke_core::net::printers_only(probe, path)
+        && let Some(server) = path.to_str()
+    {
+        log::info!("{server} shares only printers, opening it in File Explorer");
+        hand(server);
+    }
+}
+
 /// Answers one request of "Open folders in Arke" ([`open_taken_over`]). A folder taken without
 /// looking ([`platform::takeover::OpenRequest::unchecked`]) is looked at off the
 /// UI thread first ([`open_unchecked`]) and answered once that is done; requests after it don't

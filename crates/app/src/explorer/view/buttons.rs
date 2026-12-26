@@ -16,7 +16,7 @@ use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-pub(in crate::explorer) fn vertical_divider() -> impl IntoElement {
+pub(crate) fn vertical_divider() -> impl IntoElement {
     div()
         .w(px(1.))
         .h(theme::s_16())

@@ -403,6 +403,27 @@ fn listed(cx: &mut VisualTestContext, view: &Entity<Explorer>, want: &[&str]) {
     wait_until(cx, view, "the shelf's items", |v| final_hits(v) == want);
 }
 
+/// The tab is where many items are looked through: it lists them all, past what a search shows.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_tab_lists_every_item_of_a_full_shelf(cx: &mut TestAppContext) {
+    const ITEMS: usize = arke_core::search::MAX_HITS + 100;
+    let fs = folders();
+    let names: Vec<String> = (0..ITEMS).map(|n| format!("{n}.txt")).collect();
+    fs.insert_dir(r"C:\many", names.iter().map(|name| file(name, 1)).collect());
+    let paths: Vec<String> = names
+        .iter()
+        .map(|name| format!(r"C:\many\{name}"))
+        .collect();
+    let items: Vec<(&str, bool)> = paths.iter().map(|path| (path.as_str(), false)).collect();
+    let (ws, cx) = open_card(cx, fs, Arc::default(), r"C:\dest", &items);
+    click_drawn(cx, "shelf-open-tab");
+    let view = active(&ws, cx);
+    wait_until(cx, &view, "all of the shelf's items", |v| {
+        final_hits(v).len() == ITEMS
+    });
+}
+
 /// "Open as a tab" lists the items with their folders, once per window. Delete there takes them
 /// off the shelf and leaves the files; the list follows the shelf.
 #[gpui::test]

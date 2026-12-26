@@ -665,6 +665,39 @@ fn tabs_stacked_while_the_highlight_moves_keep_it(cx: &mut TestAppContext) {
     assert_eq!(glide, None, "the highlight is on the card");
 }
 
+/// The places give the tabs their room back (a section folded, the layout editor closed) with
+/// nothing else to draw after it: the tabs are listed again in the frames Arke asks for itself.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_tabs_unstack_by_themselves(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    open_tabs(&ws, cx, 2);
+    change(cx, |st| {
+        st.pinned = (0..30).map(|i| p(&format!("p{i:02}"))).collect();
+    });
+    refresh(cx);
+    assert!(drawn(cx, "tab-stack"), "the favorites take the room");
+
+    // The frames asked for, until the window is at rest.
+    let rest = |cx: &mut VisualTestContext| {
+        let mut frames = 0;
+        while cx.update(gpui::Window::simulate_next_frame) > 0 {
+            frames += 1;
+            assert!(frames < 30, "the window comes to rest");
+        }
+    };
+    // Those the test's own drawing left over first.
+    rest(cx);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.toggle_collapsed(SidebarSection::Favorites), cx);
+        });
+    });
+    rest(cx);
+    assert!(!drawn(cx, "tab-stack"));
+    assert!(tab_shown(cx, 2));
+}
+
 fn right_click(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());

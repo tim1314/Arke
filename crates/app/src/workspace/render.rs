@@ -12,7 +12,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::sidebar::SidebarAction;
-use super::tooltips::note_menu_open;
+use super::tooltips::{note_drop, note_menu_open};
 use super::{
     ClearShelf, CompareFolders, DraggedTab, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide,
     OpenTerminal, OpenWorkspaces, SameFolderInOtherPane, SelectDifferences, ShelfCopyHere,
@@ -297,6 +297,9 @@ impl Render for Workspace {
             }))
             // Mouse back/forward act on release, like File Explorer and browsers (#497).
             .capture_any_mouse_up(cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                if event.button == MouseButton::Left && cx.has_active_drag() {
+                    note_drop(window);
+                }
                 let MouseButton::Navigate(direction) = event.button else {
                     return;
                 };

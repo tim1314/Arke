@@ -1240,6 +1240,12 @@ fn an_archive_tells_more_of_its_items(cx: &mut TestAppContext) {
         let shown = columns(cx);
         assert_eq!(shown.ends_with(&Col::OF_ZIP), zip, "{shown:?}");
         assert_eq!(row_text(cx, "a.txt").ends_with("75%"), zip);
+        if zip {
+            // Their numbers are as large as the other details (#2752).
+            let mut line = |cell| cx.debug_bounds(cell).expect("drawn").size.height;
+            let other = line("cell-type");
+            assert_eq!([line("cell-packed"), line("cell-ratio")], [other; 2]);
+        }
 
         // A folder has one with "Calculate folder sizes" on, without a walk.
         let photos = row_text(cx, "photos");

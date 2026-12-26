@@ -929,8 +929,9 @@ fn alt_enter_opens_the_window(cx: &mut TestAppContext) {
         ("a.txt - Properties".to_owned(), r"C:\p".to_owned())
     );
 
-    // The list still has the focus; a second request opens a second window.
-    cx.simulate_keystrokes("alt-enter");
+    // The list still has the focus; a second request opens a second window. With the right Alt of
+    // a keyboard that has AltGr.
+    cx.simulate_keystrokes("ctrl-alt-enter");
     cx.run_until_parked();
     assert_eq!(windows(cx).len(), 2, "several can be open");
 }

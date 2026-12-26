@@ -1379,6 +1379,86 @@ fn pinned_tabs_come_back_around_a_folder_asked_for(cx: &mut TestAppContext) {
     });
 }
 
+/// #2604: a tab pinned on Home came back as the folder under Home, and one on the Recycle Bin as
+/// the folder under that. A pinned folder isn't the Home tab a window starts with either, though
+/// Home lies over that folder.
+#[gpui::test]
+fn a_pinned_page_comes_back_as_the_page(cx: &mut TestAppContext) {
+    use crate::settings::SessionPage;
+    let fs = fake_fs();
+    let home = crate::app_windows::home_folder();
+    fs.insert_many(&home, 1);
+    let pinned = |path: &Path| SessionTab {
+        pinned: true,
+        ..tab(&path.to_string_lossy())
+    };
+    let on_home = SessionTab {
+        home: true,
+        ..pinned(Path::new(r"C:\a"))
+    };
+    let bin = SessionTab {
+        page: Some(SessionPage::Recycle),
+        ..pinned(Path::new(r"C:\a"))
+    };
+    no_window_yet(cx);
+    let services = services(&fs);
+    let start = |cx: &mut TestAppContext, at, tabs: Vec<SessionTab>, asked: Option<PathBuf>| {
+        last_session(cx, |s| {
+            let session = Session {
+                tabs,
+                ..Session::default()
+            };
+            s.session_windows = vec![SessionWindow {
+                session,
+                ..saved_window(&[], None)
+            }];
+        });
+        settings(cx, |s| s.start_location = at);
+        assert!(cx.update(|cx| {
+            crate::app_windows::open_explorer(cx, &services, asked, None, Instant::now())
+        }));
+        settle(cx);
+        let window = workspaces(cx)[0];
+        let shown: Vec<_> = cx.update(|cx| {
+            let ws = window.read(cx).unwrap();
+            let tabs = ws.session_snapshot(cx).tabs;
+            tabs.into_iter()
+                .map(|t| (t.pinned, t.home, t.page, t.panes[0].clone()))
+                .collect()
+        });
+        window_close(cx);
+        shown
+    };
+    let a = p(r"C:\a");
+
+    let tabs = vec![on_home.clone(), bin, pinned(&a)];
+    let shown = start(cx, StartLocation::Home, tabs, None);
+    assert_eq!(
+        shown,
+        [
+            (true, true, None, a.clone()),
+            (true, false, Some(SessionPage::Recycle), a.clone()),
+            (true, false, None, a.clone()),
+            (false, false, None, home.clone()),
+        ]
+    );
+    // The folder under it asked for: not that tab.
+    let asked = Some(a.clone());
+    let shown = start(cx, StartLocation::Home, vec![on_home.clone()], asked);
+    assert_eq!(
+        shown,
+        [(true, true, None, a.clone()), (false, false, None, a)]
+    );
+    // Starting on Home: the pinned tab on Home is the one it starts with, one on a folder isn't.
+    let shown = start(cx, StartLocation::HomePage, vec![on_home], None);
+    assert_eq!(shown, [(true, true, None, home.clone())]);
+    let shown = start(cx, StartLocation::HomePage, vec![pinned(&home)], None);
+    assert_eq!(
+        shown,
+        [(true, false, None, home.clone()), (false, true, None, home)]
+    );
+}
+
 /// Without a pinned tab in the last session, the start location alone decides, as before.
 #[gpui::test]
 fn no_pinned_tabs_leaves_the_start_alone(cx: &mut TestAppContext) {

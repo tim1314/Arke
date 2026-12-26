@@ -1100,10 +1100,7 @@ fn takeover_words(takeover: Takeover) -> (Cow<'static, str>, Cow<'static, str>) 
             t!("settings.takeover"),
             t!("onboarding.takeover_folders_desc"),
         ),
-        Takeover::FoldersAndWinE => (
-            t!("onboarding.takeover_all"),
-            t!("onboarding.takeover_all_desc"),
-        ),
+        Takeover::FoldersAndWinE => (t!("onboarding.takeover_all"), t!("settings.win_e_desc")),
     }
 }
 

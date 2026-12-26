@@ -81,6 +81,7 @@ impl Explorer {
         self.press.hover_pick = None;
         if !self.search.mode {
             self.selection.clear();
+            self.drop_level_pick();
         }
         self.open_context_menu(event.position, window, cx);
         // The list is focusable. Without this GPUI hands focus back to the list afterwards and the
@@ -137,6 +138,9 @@ impl Explorer {
         {
             return None;
         }
+        if let Some((_, picked)) = self.level_pick() {
+            return Some(picked.is_cloud_pinned());
+        }
         let view = self.view()?;
         Some(
             view.iter()
@@ -148,6 +152,9 @@ impl Explorer {
     pub(in crate::explorer) fn menu_targets(&self) -> Vec<(PathBuf, bool)> {
         if self.search.mode {
             return self.selected_hit_items();
+        }
+        if let Some(picked) = self.level_pick_item() {
+            return vec![picked];
         }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {
             return Vec::new();
@@ -209,7 +216,7 @@ impl Explorer {
 
     /// A right press on items: makes their menu now, reading the Windows menu while the button
     /// is down, to show on release (`open_context_menu`). Replaces one made before.
-    pub(super) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
+    pub(in crate::explorer) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
         if let Some(early) = self.context_menu.early.take() {
             self.drop_early_menu(early);
         }
@@ -323,7 +330,7 @@ impl Explorer {
         }
         let tags = add_tags_row(&mut entries, &targets, cx);
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), KEYED);
-        let entries = as_set(entries, extended, cx);
+        let entries = as_set(entries, extended, None, cx);
         let place = targets
             .first()
             .map_or_else(|| self.display_path(), |(p, _)| Some(p.as_path()));
@@ -1155,6 +1162,9 @@ impl Explorer {
                 .iter()
                 .any(|(at, hit)| at == path && hit.entry.is_link());
         }
+        if let Some((_, picked)) = self.level_pick() {
+            return picked.is_link();
+        }
         let (Some(model), Some(name)) = (self.model.as_ref(), path.file_name()) else {
             return false;
         };
@@ -1650,8 +1660,14 @@ fn menu_without(entries: Vec<MenuEntry>, left_out: fn(&MenuCommand) -> bool) -> 
 /// `entries` as Settings › Context menu has them: in the layout arranged there, with its lines
 /// (#263, #1431, #823; as built while it is the built-in one), without the rows turned off.
 /// `extended`: Shift asks for the whole menu (#885), as File Explorer shows more with it, so what
-/// the settings turned off comes back, "More options" included.
-pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> Vec<MenuEntry> {
+/// the settings turned off comes back, "More options" included. `keeps`: an entry this menu has
+/// though it is turned off.
+pub(super) fn as_set(
+    entries: Vec<MenuEntry>,
+    extended: bool,
+    keeps: Option<&str>,
+    cx: &mut App,
+) -> Vec<MenuEntry> {
     let store = SettingsStore::global(cx);
     let settings = &store.read(cx).settings;
     let plan = crate::menu_layout::plan(
@@ -1667,8 +1683,12 @@ pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> V
         }
         None => entries,
     };
-    let hidden: &[String] = if extended { &[] } else { &settings.menu_hidden };
-    part_cloud_items(hide_entries(entries, hidden))
+    let hidden = settings.menu_hidden.iter();
+    let hidden: Vec<String> = hidden
+        .filter(|key| !extended && Some(key.as_str()) != keeps)
+        .cloned()
+        .collect();
+    part_cloud_items(hide_entries(entries, &hidden))
 }
 
 /// Removes entries disabled in settings, in the user's submenus and the icon row too (one with
@@ -1727,7 +1747,7 @@ pub(super) fn add_custom_rows(
     }
     let rows = rows.into_iter().map(|(key, name)| {
         let command = MenuCommand::Custom(key);
-        let icon = crate::menu_pin_looks::icon(key).map(crate::media::MenuIcon::new);
+        let icon = crate::menu_pin_looks::icon(key);
         MenuEntry::Item(MenuItem {
             glyph: glyph_for(command).filter(|_| icon.is_none()),
             icon,

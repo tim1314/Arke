@@ -146,15 +146,16 @@ fn upload_tree(
     }
     let meta = std::fs::symlink_metadata(local)?;
     if meta.is_dir() {
-        match remotes.mkdir(url) {
-            Ok(()) | Err(RemoteError::Exists) => {}
-            Err(e) => return Err(e),
-        }
+        let made = make_folder(remotes, url)?;
         let mut whole = true;
         for item in std::fs::read_dir(local)? {
             let item = item?;
             let name = item.file_name().to_string_lossy().into_owned();
             whole &= upload_tree(remotes, &item.path(), &url.join(&name), sink)?;
+        }
+        // Once nothing more goes into it; one that was there keeps its date.
+        if made && let Ok(time) = meta.modified() {
+            remotes.set_modified(url, time);
         }
         sink.item_done();
         return Ok(whole);
@@ -168,6 +169,15 @@ fn upload_tree(
     remotes.upload_file(local, url, &mut file, len, sink)?;
     sink.item_done();
     Ok(true)
+}
+
+/// Makes the folder `url` for a copy going into it; `false` when it was there.
+fn make_folder(remotes: &Remotes, url: &RemoteUrl) -> Result<bool, RemoteError> {
+    match remotes.mkdir(url) {
+        Ok(()) => Ok(true),
+        Err(RemoteError::Exists) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Copies a remote file or folder to `local` (which must not exist yet). Names a server keeps
@@ -213,6 +223,7 @@ fn fetch_tree(
     let mut whole = true;
     match entry.kind {
         EntryKind::Dir => {
+            let made = std::fs::symlink_metadata(local).is_err();
             std::fs::create_dir_all(local)?;
             let mut taken = local_names(local);
             for child in remotes.list(url)? {
@@ -223,11 +234,15 @@ fn fetch_tree(
                 let inside = url.join(&child.name);
                 whole &= fetch_tree(remotes, &inside, &child, &place, sink, checked)?;
             }
+            // Once nothing more goes into it; one that was there keeps its date.
+            if made && let Some(time) = entry.modified {
+                let _ = arke_core::fs::set_modified(local, time);
+            }
         }
         // A folder link on the server is not followed (it may loop).
         EntryKind::Link { is_dir: true } => return Ok(false),
         EntryKind::File | EntryKind::Link { is_dir: false } => {
-            remotes.download_file(url, local, sink)?;
+            remotes.download_file(url, local, file_date(entry), sink)?;
             if checked {
                 same_size(local, entry.size)?;
             }
@@ -235,6 +250,12 @@ fn fetch_tree(
     }
     sink.item_done();
     Ok(whole)
+}
+
+/// The date a copy of the file `entry` is to have. A link's is the link's own, not that of the
+/// file its contents come from.
+fn file_date(entry: &Entry) -> Option<SystemTime> {
+    entry.modified.filter(|_| entry.kind == EntryKind::File)
 }
 
 /// Removes the copy `local` that didn't come out of `size` bytes, and says so.
@@ -282,10 +303,7 @@ fn copy_between(
     }
     match entry.kind {
         EntryKind::Dir => {
-            match remotes.mkdir(to) {
-                Ok(()) | Err(RemoteError::Exists) => {}
-                Err(e) => return Err(e),
-            }
+            let made = make_folder(remotes, to)?;
             let mut whole = true;
             for child in remotes.list(from)? {
                 if child.kind == EntryKind::File {
@@ -294,6 +312,9 @@ fn copy_between(
                 let (from, to) = (from.join(&child.name), to.join(&child.name));
                 whole &= copy_between(remotes, &from, &child, &to, stage, sink, checked)?;
             }
+            if made && let Some(time) = entry.modified {
+                remotes.set_modified(to, time);
+            }
             sink.item_done();
             Ok(whole)
         }
@@ -301,7 +322,8 @@ fn copy_between(
         EntryKind::Link { is_dir: true } => Ok(false),
         EntryKind::File | EntryKind::Link { is_dir: false } => {
             let local = stage.join("file");
-            remotes.download_file(from, &local, sink)?;
+            // The upload dates the copy by this one.
+            remotes.download_file(from, &local, file_date(entry), sink)?;
             if checked {
                 same_size(&local, entry.size)?;
             }
@@ -889,6 +911,8 @@ impl RemoteItems {
         let sink = Sink(progress);
         // What comes out of archives does so in one pass, which counts its own bytes.
         let mut packed: Vec<(ArchivePath, PathBuf)> = Vec::new();
+        // Dated last, once nothing more goes into them.
+        let mut folders: Vec<(PathBuf, SystemTime)> = Vec::new();
         let on_servers = listing
             .items
             .iter()
@@ -909,9 +933,13 @@ impl RemoteItems {
                     path.join(below)
                 };
                 match &item.url {
-                    None => std::fs::create_dir_all(&place)?,
+                    None => {
+                        std::fs::create_dir_all(&place)?;
+                        folders.extend(item.modified.map(|time| (place, time)));
+                    }
                     Some(Origin::Server(url)) => {
-                        self.remotes.download_file(url, &place, &sink)?;
+                        self.remotes
+                            .download_file(url, &place, item.modified, &sink)?;
                     }
                     Some(Origin::Archive(inner)) => {
                         packed.push((inner.clone(), place));
@@ -921,19 +949,21 @@ impl RemoteItems {
                 sink.item_done();
             }
         }
-        if packed.is_empty() {
-            return Ok(());
+        if !packed.is_empty() {
+            let archives = self.archives.as_ref().ok_or(RemoteError::NotFound)?;
+            let meter = unpack::Meter::new(progress);
+            let report = |now| meter.report(now);
+            let job = arke_core::archive_service::Job {
+                progress: &report,
+                ..arke_core::archive_service::Job::quiet(&progress.cancel)
+            };
+            archives
+                .take_out(&packed, &|_| {}, &job)
+                .map_err(unpack::as_remote)?;
         }
-        let archives = self.archives.as_ref().ok_or(RemoteError::NotFound)?;
-        let meter = unpack::Meter::new(progress);
-        let report = |now| meter.report(now);
-        let job = arke_core::archive_service::Job {
-            progress: &report,
-            ..arke_core::archive_service::Job::quiet(&progress.cancel)
-        };
-        archives
-            .take_out(&packed, &|_| {}, &job)
-            .map_err(unpack::as_remote)?;
+        for (folder, time) in folders {
+            let _ = arke_core::fs::set_modified(&folder, time);
+        }
         Ok(())
     }
 }
@@ -1158,6 +1188,7 @@ pub(crate) fn start(
         transport,
         portable: system_portable(),
     });
+    remotes.set_name_encoding(crate::platform::sys::ansi_encoding());
     phone::keep_book(&remotes);
     let mut places = Vec::new();
     for place in &store.read(cx).settings.remote_places {
@@ -2885,6 +2916,42 @@ pub(crate) mod tests {
         assert_eq!(bodies, [b"1", b"2", b"3", b"4", b"5", b"6"]);
     }
 
+    /// #1999: a copy from a server, and one from there to another folder on it, keep the
+    /// originals' dates, folders too.
+    #[test]
+    fn copies_of_server_items_keep_their_dates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let inner = root.join("Dir").join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("a.txt"), "a").unwrap();
+        let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        for path in [
+            inner.join("a.txt"),
+            inner.clone(),
+            inner.parent().unwrap().into(),
+        ] {
+            arke_core::fs::set_modified(&path, then).unwrap();
+        }
+        let modified = |path: PathBuf| std::fs::metadata(path).unwrap().modified().unwrap();
+        let (url, remotes) = server(&root, &tmp.path().join("cache"));
+        let from = url.join("Dir");
+        let entry = remotes.stat(&from).unwrap();
+        let progress = OpProgress::default();
+        let local = tmp.path().join("Dir");
+        assert!(download_tree(&remotes, &from, &entry, &local, &Sink(&progress)).unwrap());
+        let stage = tmp.path().join("stage");
+        std::fs::create_dir(&stage).unwrap();
+        let to = url.join("Copy");
+        let sink = Sink(&progress);
+        assert!(copy_between(&remotes, &from, &entry, &to, &stage, &sink, false).unwrap());
+        for top in [local, root.join("Copy")] {
+            assert_eq!(modified(top.clone()), then, "{}", top.display());
+            assert_eq!(modified(top.join("inner")), then);
+            assert_eq!(modified(top.join("inner").join("a.txt")), then);
+        }
+    }
+
     /// A phone's top goes by the name the phone gives itself, also once it was pulled out; one not
     /// seen yet by its key without the part only Arke needs. Its folders keep their own names.
     #[test]
@@ -2952,12 +3019,13 @@ pub(crate) mod tests {
         std::fs::create_dir(&here).unwrap();
         let dest = here.join("a.txt");
         std::fs::write(&dest, "mine").unwrap();
-        let gone = remotes.download_file(&url.join("gone.txt"), &dest, &arke_remote::NoProgress);
+        let gone =
+            remotes.download_file(&url.join("gone.txt"), &dest, None, &arke_remote::NoProgress);
         assert!(gone.is_err());
         assert_eq!(std::fs::read(&dest).unwrap(), b"mine");
         assert_eq!(names(&here), ["a.txt"]);
         remotes
-            .download_file(&a, &dest, &arke_remote::NoProgress)
+            .download_file(&a, &dest, None, &arke_remote::NoProgress)
             .unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"other");
         assert_eq!(names(&here), ["a.txt"]);

@@ -610,7 +610,11 @@ enum Waited<T> {
 }
 
 /// Waits up to `limit` for what `rx` brings, looking every [`POLL`] whether the caller gave up.
-fn wait_on<T>(rx: &flume::Receiver<T>, limit: Duration, cancelled: &dyn Fn() -> bool) -> Waited<T> {
+fn wait_on<T: 'static>(
+    rx: &flume::Receiver<T>,
+    limit: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Waited<T> {
     let until = Instant::now() + limit;
     loop {
         if cancelled() {
@@ -630,7 +634,7 @@ fn wait_on<T>(rx: &flume::Receiver<T>, limit: Duration, cancelled: &dyn Fn() -> 
 
 /// Sends `item` on `tx`, waiting up to `limit` for room, looking every [`POLL`] whether the
 /// caller gave up.
-fn send_on<T>(
+fn send_on<T: Send + 'static>(
     tx: &flume::Sender<T>,
     item: T,
     limit: Duration,

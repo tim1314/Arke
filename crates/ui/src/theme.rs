@@ -1720,8 +1720,8 @@ pub fn card() -> Rgba {
         alpha(hex(0xffffff), 0.8)
     }
 }
-/// The fill of what rests in the sidebar in a frame of its own (a favorite tile, a group of
-/// favorites), its edge [`line`]: about halfway from the frame to [`here_fill`].
+/// The fill of what rests in the sidebar in a frame of its own (a group of favorites), its edge
+/// [`line`]: about halfway from the frame to [`here_fill`].
 pub fn tray() -> Rgba {
     alpha(hex(0xffffff), if is_dark() { 0.025 } else { 0.4 })
 }

@@ -114,7 +114,7 @@ pub(super) fn keyboard_stop(cx: &mut VisualTestContext) -> String {
     if holder.made_as("sidebar") {
         return "sidebar".to_owned();
     }
-    if holder.made_as("pane-row") {
+    if holder.made_as("pane-row") || holder.made_as("recycle-commands") {
         let on = screen
             .focused()
             .filter(|n| n.id() != holder.id())

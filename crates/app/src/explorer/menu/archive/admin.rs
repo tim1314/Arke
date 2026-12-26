@@ -254,8 +254,9 @@ impl Bench {
             dest: parent.clone(),
         };
         // On a thread of its own, as the copy engine wants one.
+        let names = crate::explorer::ops::Names::Ask(Vec::new());
         let ran = crate::platform::sys::run_on_file_op_thread(|| {
-            admin.env.run_elevated(&op, progress, &[])
+            admin.env.run_elevated(&op, progress, &names)
         });
         progress.done.store(count, Ordering::Relaxed);
         let (result, landed) = ran.unwrap_or_else(|e| (Err(e.into()), None));
@@ -304,7 +305,7 @@ impl Explorer {
             dest: parent,
         };
         let pane = cx.entity_id();
-        OpCenter::ask_admin(cx, id, op, Some(pack.clone()), 0, pane);
+        OpCenter::ask_admin(cx, id, op, Some(pack.clone()), None, 0, pane);
         true
     }
 

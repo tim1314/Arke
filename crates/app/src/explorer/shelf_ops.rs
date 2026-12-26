@@ -144,7 +144,7 @@ impl Explorer {
         if is_move {
             ShelfStore::global(cx).update(cx, |s, _| s.note_moving(&paths));
         }
-        self.run_transfer(paths, dest, is_move, cx);
+        self.run_told_transfer(paths, dest, is_move, cx);
     }
 
     /// Items dragged onto the Shelf row.

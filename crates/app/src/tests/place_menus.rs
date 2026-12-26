@@ -220,14 +220,14 @@ const OFF: [&str; 6] = [
     "properties",
 ];
 
-/// Their rows, as one menu or another words them.
-fn turned_off() -> [String; 8] {
+/// Their rows, as one menu or another words them. Not "Remove from favorites", which a favorite
+/// keeps (#2785).
+fn turned_off() -> [String; 7] {
     [
         "sidebar.open_in_new_tab",
         "menu.open_in_new_tab",
         "menu.open_new_window",
         "sidebar.add_favorite",
-        "sidebar.remove_favorite",
         "menu.open_terminal",
         "menu.copy_path",
         "menu.properties",

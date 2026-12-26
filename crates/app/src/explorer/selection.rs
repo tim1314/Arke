@@ -388,13 +388,14 @@ impl Explorer {
         self.select_index(self.target(self.vertical_step(Step::Next), w), cx);
     }
 
-    /// Up or Down (`step`): in Quick Look over the photo wall, the previous or next item in the
-    /// list, as its hint says. The wall can't be seen behind it, so the picture under in the
-    /// same column would only look like a jump to some other one.
+    /// Up or Down (`step`): in Quick Look over icons or the photo wall, the previous or next item
+    /// in the list, as its hint says. The list can't be seen behind it, so the item under in the
+    /// same column would only look like a jump to some other one (#2774).
     fn vertical_step(&self, step: Step) -> Step {
+        let one_by_one = self.quick_look.open && (self.grid_active() || self.photos_active());
         match step {
-            Step::Prev if self.quick_look.open && self.photos_active() => Step::Left,
-            Step::Next if self.quick_look.open && self.photos_active() => Step::Right,
+            Step::Prev if one_by_one => Step::Left,
+            Step::Next if one_by_one => Step::Right,
             other => other,
         }
     }
@@ -523,6 +524,7 @@ impl Explorer {
         } else if let Some(view) = self.view() {
             self.reveal_item(ix);
             self.similar.unfocus();
+            self.drop_level_pick();
             self.selection.move_cursor(&view, ix);
             self.cursor = Some(ix);
             self.scroll_to_cursor = None;
@@ -670,6 +672,7 @@ impl Explorer {
             self.resolve_cursor();
         } else {
             self.selection.clear();
+            self.drop_level_pick();
         }
         cx.notify();
     }
@@ -699,7 +702,13 @@ impl Explorer {
                 return;
             }
         }
-        if let Some(ix) = self.current_cursor() {
+        // The folder shown was clicked in its parent's column: there is nothing to open there.
+        let picked = self
+            .level_pick_item()
+            .filter(|(path, _)| self.current_path() != Some(path.as_path()));
+        if let Some(target) = picked {
+            self.open_targets(&[target], cx);
+        } else if let Some(ix) = self.current_cursor() {
             self.open_index(ix, cx);
         }
     }
@@ -717,9 +726,7 @@ impl Explorer {
         if Self::open_folders_in_tabs(&targets, cx) {
             return;
         }
-        if let Some(ix) = self.current_cursor()
-            && let Some((path, true)) = self.path_at(ix)
-        {
+        if let Some((path, true)) = self.command_item() {
             cx.emit(ExplorerEvent::OpenInNewTab {
                 path,
                 activate: true,
@@ -756,11 +763,18 @@ impl Explorer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.current_cursor().and_then(|ix| self.path_at(ix)) {
+        match self.command_item() {
             Some((path, true)) => cx.emit(ExplorerEvent::OpenInSplit { path }),
             Some((path, false)) => self.open_archives_in(&[path], EnterIn::Split),
             None => {}
         }
+    }
+
+    /// The one item a command for a single item is for, and whether it is a folder: the one
+    /// pressed in the columns before the current one, else the one under the cursor.
+    fn command_item(&self) -> Option<(PathBuf, bool)> {
+        self.level_pick_item()
+            .or_else(|| self.path_at(self.current_cursor()?))
     }
 
     /// Alt+Enter: the Properties window for the selection (the folder itself when nothing is
@@ -1382,10 +1396,11 @@ impl Explorer {
     }
 
     /// Type-to-select with `text`, typed or committed by an input method (`list_ime.rs`). When no
-    /// name matches, the system's default sound says so, as in File Explorer (#1693); not for the
-    /// repeats of a key `held` down. False when the list takes no type-ahead now: Space outside a
-    /// name being typed, searching or filtering (the keys go to the search box), nothing listed.
-    pub(super) fn type_ahead(&mut self, text: &str, held: bool, cx: &mut Context<Self>) -> bool {
+    /// name matches, the system's default sound says so, as in File Explorer (#1693), unless
+    /// `quiet` (the repeats of a held key). False when the list takes no type-ahead now: Space
+    /// outside a name being typed, searching or filtering (the keys go to the search box), nothing
+    /// listed.
+    pub(super) fn type_ahead(&mut self, text: &str, quiet: bool, cx: &mut Context<Self>) -> bool {
         // Space starts no type-ahead: it is the Quick Look command's key (`space_preview_action`)
         // or selects (`on_list_key_down`). Inside a name being typed it is a letter.
         if text == " " && !self.typeahead.is_typing(Instant::now()) {
@@ -1403,7 +1418,7 @@ impl Explorer {
             .input(text, Instant::now(), &list, self.cursor);
         if let Some(ix) = found {
             self.select_index(ix, cx);
-        } else if !held {
+        } else if !quiet {
             self.services.shell.beep();
         }
         true

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::explorer::ViewMode;
-use crate::folder_views::{FolderView, FolderViewStore, MAX_FOLDERS, Picked};
+use crate::folder_views::{FolderView, FolderViewStore, Picked};
 use crate::settings::SettingsStore;
 
 fn view_mode(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> ViewMode {
@@ -368,9 +368,10 @@ fn reset_forgets_every_folder(cx: &mut TestAppContext) {
     assert_eq!(view_mode(&view, cx), ViewMode::Details);
 }
 
-/// Past the cap the least recently used folder is forgotten and opens with the defaults again.
+/// #2879: a folder opens as it was left, however many others got a view of their own since.
 #[gpui::test]
-fn oldest_folder_is_forgotten_past_the_cap(cx: &mut TestAppContext) {
+fn a_folder_is_remembered_after_thousands_of_others(cx: &mut TestAppContext) {
+    const OTHERS: usize = 3000;
     let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
     wait_until(cx, &view, "load a", loaded(r"C:\a"));
     cx.simulate_keystrokes("ctrl-shift-2");
@@ -385,15 +386,14 @@ fn oldest_folder_is_forgotten_past_the_cap(cx: &mut TestAppContext) {
     };
     cx.update(|_, cx| {
         FolderViewStore::global(cx).update(cx, |s, cx| {
-            for n in 0..MAX_FOLDERS {
+            for n in 0..OTHERS {
                 s.record(Path::new(&format!(r"D:\other{n}")), icons, cx);
             }
         });
     });
-    assert_eq!(remembered_count(cx), MAX_FOLDERS);
-    assert_eq!(remembered(cx, r"C:\a"), None);
+    assert_eq!(remembered_count(cx), OTHERS + 1);
     go(&view, cx, r"C:\a");
-    assert_eq!(view_mode(&view, cx), ViewMode::Details);
+    assert_eq!(view_mode(&view, cx), ViewMode::Icons);
 }
 
 /// The same folder written with another case or a trailing separator is one entry.

@@ -391,6 +391,20 @@ fn open(
         }
         Route::Arke(Target::Folder(path)) => (Some(path), None),
     };
+    // A print server goes to File Explorer too (#2142). Asked beside the hand over below, so that
+    // Arke's window doesn't wait for the server's answer.
+    if let Some(server) = path
+        .clone()
+        .filter(|p| arke_core::net::share_server(p).is_some())
+    {
+        let name = name.to_owned();
+        crate::platform::spawn_thread("print-server", move || {
+            let probe = crate::platform::sys::SystemNetProbe;
+            crate::open_request::hand_over_print_server(&probe, &server, |_| {
+                hand_to_explorer(&name, None);
+            });
+        });
+    }
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.
     // Nobody selects anything after "Open in new window".
     if let Some(folder) = path.clone().filter(|p| p.is_absolute() && !new_window) {

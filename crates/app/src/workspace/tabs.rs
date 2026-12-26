@@ -13,7 +13,7 @@ use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 
 use super::sides::{Pair, Slot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
-use crate::explorer::Explorer;
+use crate::explorer::{Explorer, Printers};
 use crate::settings::{SessionPage, SessionSearch, SessionTab, SettingsStore};
 
 /// Closed tabs remembered for Ctrl+Shift+T. Tabs closed together count as one.
@@ -147,7 +147,9 @@ impl Workspace {
             }
             return;
         }
-        self.open_tab(path, at, activate, window, cx);
+        let at = self.insert_tab(path, at, activate, window, cx);
+        let view = self.tabs[at].view().clone();
+        view.update(cx, |e, _| e.printers = Printers::HandOver);
     }
 
     /// Opens `path` in a new tab from the content of tab `opener`: it goes right after that tab,

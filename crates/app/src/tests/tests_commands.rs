@@ -129,7 +129,10 @@ fn the_list_agrees_with_the_keys_bound_by_default(cx: &mut TestAppContext) {
                 .default_keys()
                 .iter()
                 .chain(command.also_keys())
-                .map(|k| (*k).to_owned())
+                .copied()
+                .flat_map(|k| [Some(k), crate::commands::with_alt_gr(k)])
+                .flatten()
+                .map(str::to_owned)
                 .collect();
             assert_eq!(bound, listed, "keys of {}", command.id);
             for key in command.default_keys() {
@@ -378,6 +381,42 @@ fn a_recorded_shifted_symbol_is_stored_as_the_keyboard_reports_it_and_fires(
     assert_eq!(current(&ws, cx), PathBuf::from(r"C:\a"));
 }
 
+/// #2768: Tab can be a shortcut like any other key. It is another command's by default, which the
+/// choice says; there Tab goes to the buttons, as it does everywhere.
+#[gpui::test]
+fn tab_can_be_recorded(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    open_shortcuts(cx, "up one");
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), Some(("go_up", true)), "asked about");
+    cx.simulate_keystrokes("tab shift-tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), Some(("go_up", true)), "still asked about");
+    assert!(shortcuts(cx).is_empty());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), None);
+
+    // Free once its command has another key.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            let keys = vec!["f9".to_owned()];
+            store.update(
+                |s| _ = s.shortcuts.insert("focus_next_stop".to_owned(), keys),
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), None);
+    assert_eq!(shortcuts(cx)["go_up"], ["tab"]);
+}
+
 /// #883: a letter with Ctrl+Shift is recorded and shown as before.
 #[gpui::test]
 fn a_recorded_shifted_letter_is_unchanged(cx: &mut TestAppContext) {
@@ -498,6 +537,47 @@ fn the_cross_clears_a_key_and_reset_brings_it_back(cx: &mut TestAppContext) {
     click(cx, "shortcuts-reset-all");
     assert!(shortcuts(cx).is_empty());
     assert_eq!(go_up_keys(cx), default);
+}
+
+/// Another keyboard layout binds every key again, the user's own among them: a cleared key stays
+/// cleared and a changed one changed. (The test platform has one layout, so this calls what a
+/// change of layout calls.)
+#[gpui::test]
+fn another_keyboard_layout_binds_the_same_keys_again(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    let changed = Overrides::from([
+        ("go_up".to_owned(), Vec::new()),
+        ("refresh".to_owned(), vec!["ctrl-alt-j".to_owned()]),
+    ]);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.shortcuts = changed, cx);
+        });
+    });
+    cx.run_until_parked();
+    let bound = |cx: &mut VisualTestContext| -> Vec<(String, String)> {
+        cx.update(|_, cx| {
+            let map = cx.key_bindings();
+            let map = map.borrow();
+            map.bindings()
+                .map(|b| {
+                    let key = b.keystrokes()[0].unparse(gpui::OperatingSystem::Windows);
+                    (b.action().name().to_owned(), key)
+                })
+                .collect()
+        })
+    };
+    let before = bound(cx);
+    assert!(before.iter().any(|(_, key)| key == "ctrl-alt-j"));
+    assert!(before.iter().any(|(_, key)| key == "ctrl-shift-6"));
+
+    // As if the layout they were loaded with were gone.
+    cx.update(|_, cx| {
+        cx.clear_key_bindings();
+        crate::commands::rebind(cx);
+    });
+    assert_eq!(bound(cx), before);
+    assert_eq!(go_up_keys(cx), 0, "a key taken away stays away");
 }
 
 /// #508: Space opening Quick Look is the key of a command in the list, so clearing it turns the

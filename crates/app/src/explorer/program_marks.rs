@@ -15,6 +15,8 @@
 //!   drawn, first about what it wasn't silent on.
 //! - They are asked again when the listing changes, when a program tells the shell that an item
 //!   looks different, and when the window is come back to. What was known stays until then.
+//! - Nothing is asked about an item that is online-only, nor shown on it: some programs read a file
+//!   to tell its mark, which downloads it (#2836). `overlay_host.rs` looks once more before it asks.
 //! - Marks for Git and Subversion are not asked for in a working copy, nor shown on one seen from
 //!   the folder it is in: Arke reads those itself (`version_marks.rs`).
 
@@ -366,6 +368,7 @@ impl Explorer {
         let end = range.end.min(entries.len());
         let shown = entries.get(range.start.min(end)..end).unwrap_or_default();
         let mut any = false;
+        let mut lost = false;
         // The first part of this frame: what an earlier one drew may be off screen now.
         let first = !self.program_marks.due;
         for program in self.program_marks.programs.iter_mut().flatten() {
@@ -376,6 +379,12 @@ impl Explorer {
                 continue;
             }
             for entry in shown {
+                if entry.is_cloud_placeholder() {
+                    // Its mark is asked for anew once it is back on this PC.
+                    let mark = program.marks.remove(&entry.name);
+                    lost |= mark.is_some_and(|(_, picture)| picture.is_some());
+                    continue;
+                }
                 if program.source.versions && self.version_marks.marks(&entry.name) {
                     continue;
                 }
@@ -390,6 +399,11 @@ impl Explorer {
                 }
             }
             any |= !program.next.is_empty();
+        }
+        if lost {
+            self.program_marks.revision += 1;
+            let this = cx.entity();
+            cx.defer(move |cx| this.update(cx, |_, cx| cx.notify()));
         }
         // A frame draws the list in parts (its first row alone, to measure it): asked at its end.
         if any && !std::mem::replace(&mut self.program_marks.due, true) {

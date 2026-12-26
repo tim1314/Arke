@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Context, Entity, Pixels, Window};
+use rust_i18n::t;
 
 use super::menu::{
     line_before, list_command, menu_access, menu_checked, menu_glyph, menu_place, place_entry,
@@ -82,6 +83,16 @@ fn side_rows(
             children: Vec::new(),
         })
         .collect()
+}
+
+/// Whether the menu `rows` has "Remove from favorites", as a favorite's does.
+fn removes_favorite(rows: &[SidebarRow]) -> bool {
+    rows.iter().any(|(label, action)| {
+        matches!(
+            action,
+            SidebarAction::TogglePin(_) | SidebarAction::TogglePinFile(_)
+        ) && *label == *t!("sidebar.remove_favorite")
+    })
 }
 
 /// What row `ix` of a place's menu is to the file list's menus.
@@ -286,6 +297,7 @@ impl Workspace {
             }
             return;
         };
+        let keeps = removes_favorite(&items).then_some("pin");
         let mut rows = side_rows(&items, row_command, |action| self.menu_shortcut(action, cx));
         let mut actions: Vec<(MenuCommand, SidebarAction)> = items
             .into_iter()
@@ -310,6 +322,7 @@ impl Workspace {
             folder,
             rows,
             extended: !by_key && window.modifiers().shift,
+            keeps,
             by_key,
             position,
             back: self.keys_before_menu(window, cx),

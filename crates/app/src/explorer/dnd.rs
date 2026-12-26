@@ -2038,6 +2038,12 @@ fn moved<T: 'static>(
     let (target, dest) = place.seen(&drag, cx);
     let decision = drag.decide(target, zone, dest.as_deref(), window, cx);
     report(place, Some((zone, decision, dest.as_deref())), e, cx);
+    if drag.source == Source::External
+        && hovered_at(pos, cx).is_some_and(|answers| answers.key == place.key)
+    {
+        let may = place.tab.is_some() && drag.in_temp && can_wait(decision.op);
+        crate::platform::sys::let_drop_wait(may);
+    }
     let Some(tab) = &place.tab else {
         return;
     };
@@ -2177,6 +2183,50 @@ fn let_go_on_read(
     }
 }
 
+/// Whether a drop doing `op` can start before its program has made the files ([`wait_for_files`]).
+const fn can_wait(op: Op) -> bool {
+    matches!(op, Op::Transfer(_) | Op::Ask { .. })
+}
+
+/// `drag` let go on `dest` with files its program only makes now, as an archive manager extracts
+/// them (#2596): `coming` brings them, held, with whether they are ([`hold_temp_drop`]). What the
+/// drop does was settled as it was let go, by `decision`, wherever the tab went meanwhile.
+fn wait_for_files(
+    mut drag: FileDrag,
+    (decision, dest): (DropDecision, Option<PathBuf>),
+    coming: flume::Receiver<(Vec<PathBuf>, bool)>,
+    (runner, shown): (Entity<Explorer>, Option<Entity<Explorer>>),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut waited = Waited {
+        modifiers: window.modifiers(),
+        button: drag_button(drag.source, cx),
+        at: window.mouse_position(),
+        held: false,
+        virtual_files: None,
+    };
+    log::info!("drop {} items, not made yet", drag.paths.len());
+    finish_drop(cx);
+    window
+        .spawn(cx, async move |cx| {
+            let Ok((paths, held)) = coming.recv_async().await else {
+                log::info!("the dropped files weren't made");
+                return;
+            };
+            if paths.is_empty() {
+                return;
+            }
+            drag.paths = Arc::new(paths);
+            waited.held = held;
+            drag.waited = Some(waited);
+            let _ = cx.update(|window, cx| {
+                apply(drag, decision, dest, &runner, shown.as_ref(), window, cx);
+            });
+        })
+        .detach();
+}
+
 /// Shows `error` in the tab `runner`.
 fn say_error(runner: &Entity<Explorer>, error: String, cx: &mut App) {
     runner.update(cx, |e, cx| {
@@ -2227,6 +2277,17 @@ fn carry_out(
 ) -> bool {
     let (target, dest) = place.seen(&drag, cx);
     let decision = drag.decide(target, place.zone(window, cx), dest.as_deref(), window, cx);
+    if drag.source == Source::External
+        && can_wait(decision.op)
+        && let Some(runner) = &runner
+        && let Some(coming) = crate::platform::sys::files_after_drop(hold_temp_drop)
+    {
+        let dest = dest.as_deref().map(Path::to_path_buf);
+        let shown = place.tab.as_ref().and_then(|tab| tab.shown(cx));
+        let tabs = (runner.clone(), shown);
+        wait_for_files(drag, (decision, dest), coming, tabs, window, cx);
+        return false;
+    }
     let mut went_in = false;
     match (decision.op, place.on_add.as_ref()) {
         (Op::WaitForShortcut, _) => {
@@ -2329,10 +2390,25 @@ impl gpui::Global for EdgeScrolling {}
 /// While anything is dragged (files, a favorite, a tab), an area scrolled by `scroll` scrolls
 /// when the pointer rests in the band along its start or end edge, faster nearer the edge, as
 /// File Explorer and Total Commander do: places out of view can be reached without letting go.
-/// Placed in the area's element (it draws nothing).
+/// Placed in the area's element (it draws nothing). Not under an open layout editor, whose
+/// buttons are dragged over the window without going into it.
 pub(crate) fn edge_scroller(
     scroll: gpui::ScrollHandle,
     axis: ScrollAxis,
+    cx: &App,
+) -> Option<AnyElement> {
+    scroller(scroll, axis, false, cx)
+}
+
+/// [`edge_scroller`] for the sidebar's places, which the layout editor arranges where they are.
+pub(crate) fn places_edge_scroller(scroll: gpui::ScrollHandle, cx: &App) -> Option<AnyElement> {
+    scroller(scroll, ScrollAxis::Vertical, true, cx)
+}
+
+fn scroller(
+    scroll: gpui::ScrollHandle,
+    axis: ScrollAxis,
+    arranged: bool,
     cx: &App,
 ) -> Option<AnyElement> {
     if !cx.has_active_drag() {
@@ -2346,6 +2422,7 @@ pub(crate) fn edge_scroller(
                     if phase != DispatchPhase::Bubble
                         || !cx.has_active_drag()
                         || edge_step(&scroll, axis, e.position) == 0.
+                        || (!arranged && crate::layout::marks::on_in(window))
                     {
                         return;
                     }
@@ -2695,8 +2772,10 @@ pub(crate) fn apply(
         return false;
     }
     let paths = Arc::unwrap_or_clone(paths);
-    // A program's placeholder folders go through the shell's copy, at once (#699).
+    // A program's placeholder folders go through the shell's copy, at once (#699). Files that were
+    // waited for are none.
     if source == Source::External
+        && waited.is_none()
         && let Some(dest) = dest.as_deref()
         && may_be_placeholders(decision.op, allowed, dest)
         && let Some(result) = crate::platform::sys::copy_placeholders(&paths, dest)

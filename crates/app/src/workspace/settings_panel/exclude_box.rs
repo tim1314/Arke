@@ -30,7 +30,7 @@ const MAX_FOUND: usize = 6;
 const ASKED: usize = 60;
 
 pub(super) struct ExcludeBox {
-    input: Entity<TextInput>,
+    pub(super) input: Entity<TextInput>,
     /// The folders found for what is typed, best first; `None` before an answer.
     found: Option<Vec<PathBuf>>,
     /// The lookup under way; typing on replaces it.

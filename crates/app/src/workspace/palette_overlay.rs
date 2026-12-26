@@ -15,7 +15,7 @@ use rust_i18n::t;
 
 use super::sides::Spot;
 use super::{NewTab, OpenCommandPalette, OpenPalette, Workspace, home, sidebar};
-use crate::explorer::Explorer;
+use crate::explorer::{Explorer, Printers};
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
 
 use crate::settings::{NewTabAction, SettingsStore};
@@ -242,6 +242,8 @@ impl Workspace {
             }
         } else {
             self.split(tab_ix, path, window, cx);
+            self.active_view()
+                .update(cx, |e, _| e.printers = Printers::HandOver);
         }
     }
 

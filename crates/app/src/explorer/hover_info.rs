@@ -15,8 +15,9 @@
 //! - What the list knows shows at once; what has to be read from the file follows, read on a
 //!   thread of its own, one file at a time. Files that aren't on this PC (a cloud file, a server's
 //!   or a phone's) aren't read for it.
-//! - Screen readers don't hear it: it follows the mouse alone, and the preview pane and Properties
-//!   say the same of the item the keyboard is on.
+//! - Screen readers are told of it as of every tooltip (`workspace/tooltips.rs`), and read it to
+//!   whoever has them read tooltips (#2694). It follows the mouse alone; the preview pane and
+//!   Properties say the same of the item the keyboard is on.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -36,13 +37,13 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::Explorer;
 use super::sizes::FolderSize;
 use super::view::decor::Decoration;
 use super::view::tag_marks::tag_mark;
+use super::{Explorer, ViewMode};
 use crate::shell::Shell;
 use crate::theme;
-use crate::workspace::{below_pointer, tooltip_card, tooltips_hidden, wraps_in_tooltip};
+use crate::workspace::{below_pointer, heard, tooltip_card, tooltips_hidden, wraps_in_tooltip};
 
 /// Which item: one of the list or of the search results, or one of a column before the current
 /// one (the level and the row there).
@@ -66,6 +67,8 @@ pub(super) struct HoverInfo {
 }
 
 struct Hovered {
+    /// The view it was drawn in: in another one the same item is elsewhere.
+    view: ViewMode,
     spot: Spot,
     entry: Entry,
     path: PathBuf,
@@ -123,7 +126,9 @@ impl Explorer {
             return;
         };
         let now = (event.position, cx.background_executor().now());
+        let view = self.view_mode;
         if let Some(item) = self.hover_info.item.as_mut()
+            && item.view == view
             && item.spot == spot
             && item.path == path
             && item.entry.modified == entry.modified
@@ -140,6 +145,7 @@ impl Explorer {
         let wait: Duration =
             crate::platform::sys::mouse_hover_time() + crate::platform::sys::double_click_time();
         let shown = self.hover_info.item.replace(Hovered {
+            view,
             spot,
             entry,
             path,
@@ -256,8 +262,8 @@ impl Explorer {
     fn hover_told(&self) -> Option<Told> {
         let item = self.hover_info.item.as_ref().filter(|i| i.at.is_some())?;
         let entry = &item.entry;
-        // The list may have changed under a mouse that didn't move.
-        if self.item_at(item.spot)?.1 != item.path {
+        // The list or its view may have changed under a mouse that didn't move.
+        if item.view != self.view_mode || self.item_at(item.spot)?.1 != item.path {
             return None;
         }
         let mut kind = vec![type_label(entry)];
@@ -286,15 +292,7 @@ impl Explorer {
     /// The tip's lines, for tests.
     #[cfg(test)]
     pub(crate) fn hover_info_lines(&self) -> Option<Vec<String>> {
-        let told = self.hover_told()?;
-        let tags = super::tagging::names_of(&told.tags);
-        let name = told.name.map(|name| name.to_string());
-        Some(
-            name.into_iter()
-                .chain([told.kind, told.facts, tags])
-                .filter(|line| !line.is_empty())
-                .collect(),
-        )
+        Some(self.hover_told()?.lines())
     }
 
     /// The item at `spot`, and where it is.
@@ -362,11 +360,24 @@ impl Render for HoverTip {
         let told = (!tooltips_hidden(window))
             .then(|| self.explorer.upgrade()?.read(cx).hover_told())
             .flatten();
-        div().children(told.map(|told| below_pointer(told.card())))
+        div().children(told.map(|told| {
+            let text = told.lines().join("\n");
+            heard(below_pointer(told.card()), || text)
+        }))
     }
 }
 
 impl Told {
+    /// What it says, line by line.
+    fn lines(&self) -> Vec<String> {
+        let name = self.name.as_ref().map(ToString::to_string);
+        let tags = super::tagging::names_of(&self.tags);
+        name.into_iter()
+            .chain([self.kind.clone(), self.facts.clone(), tags])
+            .filter(|line| !line.is_empty())
+            .collect()
+    }
+
     fn card(self) -> AnyElement {
         let Self { name, tags, .. } = self;
         let tag_names = super::tagging::names_of(&tags);

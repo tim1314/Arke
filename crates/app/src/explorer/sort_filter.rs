@@ -90,6 +90,10 @@ pub(super) fn sectioned_sort(
     let mut spec = sort;
     if grouping.folders_own {
         spec.mixed = false;
+    } else if grouping.cuts_folders_up(&sort) {
+        // Their group goes first, as when the list is grouped by another column than the sort's.
+        spec.mixed = false;
+        spec.always_first = true;
     }
     if let Some(column) = grouping.by.filter(|c| *c != sort.column) {
         spec.group = Some(GroupKey {

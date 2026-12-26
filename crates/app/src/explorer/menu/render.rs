@@ -823,6 +823,9 @@ impl Explorer {
             tag,
         }) = RowParts::of(entry)
         else {
+            if level == 0 && menu.is_idle_line(ix) {
+                return div().into_any_element();
+            }
             return div()
                 // A screen reader tells the groups apart by the line, as the eye does.
                 .id(("menu-line", level * LEVEL_STRIDE + ix))

@@ -174,6 +174,9 @@ pub(in crate::workspace) struct Editor {
     said: Option<String>,
     /// Counts the changes, so the same words told twice in a row are read twice.
     turn: usize,
+    /// "Add separator" found no place for one: the turn it said so in and the row that was
+    /// selected ([`Self::selected`]). The page says why until either is another.
+    no_line: Option<(usize, Option<String>)>,
     /// The page's own focus, which the keys of the page are on until a row has them.
     pub(in crate::workspace) page: FocusHandle,
     /// The focus of "Add group" and of "Add separator", which puts them after the menu's list in
@@ -203,9 +206,26 @@ impl Editor {
             icons_h: Rc::default(),
             said: None,
             turn: 0,
+            no_line: None,
             page: cx.focus_handle(),
             add: [(); 2].map(|()| cx.focus_handle().tab_index(ADD_TAB)),
         }
+    }
+
+    /// The [`owner_key`] of the row the keyboard was last on, in the menu or the open group.
+    fn selected(&self) -> Option<String> {
+        let stop = if self.in_group.get() {
+            &self.group_stop
+        } else {
+            &self.menu_stop
+        };
+        stop.borrow().clone()
+    }
+
+    /// Whether "Add separator" just found no place for one, with the row selected now.
+    fn refused_line(&self) -> bool {
+        (self.no_line.as_ref())
+            .is_some_and(|(turn, row)| *turn == self.turn && *row == self.selected())
     }
 }
 
@@ -881,10 +901,10 @@ fn show_hidden(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) {
 /// A line put into the menu of `kind`: right below `below`, the row selected (#2013), where it
 /// has a row under it to be seen between; with none selected, below the menu's first row that has
 /// another right under it in its group, where it shows at once. Dragged from there to where it
-/// belongs.
-fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) {
-    if below.is_some_and(|owner| add_line_below(s, kind, owner)) {
-        return;
+/// belongs. Whether there was a place for it.
+fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) -> bool {
+    if let Some(added) = below.and_then(|owner| add_line_below(s, kind, owner)) {
+        return added;
     }
     let mut change = Change::of(s, kind);
     let mut above: Option<MenuOwner> = None;
@@ -897,36 +917,35 @@ fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) {
                     && change.put_line(up).is_some()
                 {
                     change.save(s);
-                    return;
+                    return true;
                 }
                 above.clone_from(&row.owner);
             }
             Shown::Icons(_) => {}
         }
     }
+    false
 }
 
 /// A line right below the rows of `owner` in the menu of `kind`, if there is a row under them for
-/// it to go between (a line already there, or the end of the menu, leaves the menu as it is). Whether
-/// `owner` was a place for one: not an icon button or another program's item, which a line can't
-/// follow, nor a line.
-fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
+/// it to go between: whether there is (a line already there, or the end of the menu, leaves the menu
+/// as it is). `None` for an icon button or another program's item, which a line can't follow.
+fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<bool> {
     let shown = menu_sample(kind, s);
     if icon_owners(&shown).contains(owner) || matches!(owner, MenuOwner::Item(_)) {
-        return false;
+        return None;
     }
-    let Some(level) = groups::level_of(&shown, owner) else {
-        return false;
-    };
-    let owners = groups::owners_at(&shown, level);
+    let owners = groups::owners_at(&shown, groups::level_of(&shown, owner)?);
     let next = owners.iter().skip_while(|o| *o != owner).nth(1);
-    if next.is_some_and(|next| line_fits(owner, next)) {
-        let mut change = Change::of(s, kind);
-        if change.put_line(owner).is_some() {
-            change.save(s);
-        }
+    if !next.is_some_and(|next| line_fits(owner, next)) {
+        return Some(false);
     }
-    true
+    let mut change = Change::of(s, kind);
+    let put = change.put_line(owner).is_some();
+    if put {
+        change.save(s);
+    }
+    Some(put)
 }
 
 /// What a row moved by the keyboard is now.
@@ -1327,6 +1346,7 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
             let _ = weak.update(cx, |panel, cx| {
                 if let Some(editor) = panel.menu_editor.as_mut() {
                     editor.kind = kind;
+                    editor.no_line = None;
                 }
                 cx.notify();
             });
@@ -1345,28 +1365,29 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
         .track_focus(&editor.add[1])
         .on_click(move |_: &ClickEvent, _, cx: &mut App| {
             // Below the row the keyboard was last on: the button has taken it by now.
-            let selected = weak.upgrade().and_then(|panel| {
-                let editor = panel.read(cx).menu_editor.as_ref()?;
-                let stop = if editor.in_group.get() {
-                    &editor.group_stop
-                } else {
-                    &editor.menu_stop
-                };
-                stop.borrow().clone()
-            });
-            edit(&weak, cx, move |s, kind| {
-                let below = selected.and_then(|key| {
+            let selected = weak
+                .upgrade()
+                .and_then(|panel| panel.read(cx).menu_editor.as_ref()?.selected());
+            let mut added = true;
+            edit(&weak, cx, |s, kind| {
+                let below = selected.as_ref().and_then(|key| {
                     let shown = menu_sample(kind, s);
                     let mut owners = icon_owners(&shown);
                     owners.append(&mut groups::all_owners(&shown));
-                    owners.into_iter().find(|owner| owner_key(owner) == key)
+                    owners.into_iter().find(|owner| owner_key(owner) == *key)
                 });
-                add_line(s, kind, below.as_ref());
-                None
+                added = add_line(s, kind, below.as_ref());
+                (!added).then(|| t!("menuorder.no_line").into_owned())
+            });
+            let _ = weak.update(cx, |panel, _| {
+                if let Some(editor) = panel.menu_editor.as_mut() {
+                    editor.no_line = (!added).then_some((editor.turn, selected));
+                }
             });
         })
     };
     let a11y = crate::a11y::active();
+    let refused = editor.refused_line();
     div()
         .px(theme::s_16())
         .py(theme::s_8())
@@ -1385,15 +1406,27 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
         .child(div().flex_none().child(kind))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         // Changing one kind of menu changes the others too, which nothing else here says (#2360).
+        // Why no separator was added goes in its place, where the button is (#2590).
         .child(
             div()
-                .debug_selector(|| "menu-editor-shared".to_owned())
+                .debug_selector(move || {
+                    let what = if refused { "no-line" } else { "shared" };
+                    format!("menu-editor-{what}")
+                })
                 .flex_basis(crate::theme::scaled_px(160.))
                 .flex_grow(1.)
                 .min_w_0()
                 .text_size(theme::fs_12())
-                .text_color(theme::text_muted())
-                .child(t!("menuorder.shared").into_owned()),
+                .text_color(if refused {
+                    theme::text()
+                } else {
+                    theme::text_muted()
+                })
+                .child(if refused {
+                    t!("menuorder.no_line").into_owned()
+                } else {
+                    t!("menuorder.shared").into_owned()
+                }),
         )
         .child(
             div()
@@ -2576,10 +2609,11 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         let label = name.rsplit(" › ").next().unwrap_or(name).trim().to_owned();
         let pinned = s.menu_pinned.iter().any(|k| k == name);
         let name = name.to_owned();
+        let icon = crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name));
         return Some(DraggedRow {
             label: label.into(),
             glyph: None,
-            image: crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name)),
+            image: icon.map(|icon| icon.shown()),
             submenu: pin_is_submenu(&name) || crate::menu_rows::is_submenu(&name),
             owner: if pinned {
                 MenuOwner::Pin(name)
@@ -2604,7 +2638,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
     }
     if let Some(command) = crate::custom_commands::find(&s.commands, key) {
         let key = command.key();
-        let image = crate::menu_pin_looks::icon(key);
+        let image = crate::menu_pin_looks::icon(key).map(|icon| icon.shown());
         return Some(DraggedRow {
             owner: MenuOwner::Entry(key),
             label: command.name.clone().into(),

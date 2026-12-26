@@ -127,6 +127,7 @@ impl Explorer {
         let base = if self.search.mode {
             self.search_marquee_base(additive)
         } else {
+            self.drop_level_pick();
             if !additive {
                 self.selection.clear();
                 self.cursor = None;
@@ -276,27 +277,12 @@ impl Explorer {
         let text_w = |text: &str, size: Pixels| {
             super::details::text_width(window, text, size, gpui::FontWeight::NORMAL)
         };
-        let mut start = cols.name;
-        for col in self.detail_columns() {
-            // The gap between two columns is blank.
-            start += layout::col_gap();
-            if x < start {
-                return true;
-            }
-            let width = self.col_width(col);
-            if x < start + width {
-                let text = self.cell_text_width(col, entry, &text_w).min(width);
-                let at = x - start;
-                // Size is aligned right, the others left.
-                return if col == Col::Size {
-                    at < width - text
-                } else {
-                    at >= text
-                };
-            }
-            start += width;
-        }
-        true
+        let cells = self
+            .detail_columns()
+            .map(|col| (col, self.col_width(col), col == Col::Size));
+        beside_text(x - cols.name, layout::col_gap(), cells, |col| {
+            self.cell_text_width(col, entry, &text_w)
+        })
     }
 
     fn marquee_move(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -663,6 +649,34 @@ pub(super) fn marquee_selection(
         .collect();
     kept.extend(added);
     kept
+}
+
+/// Whether `x` along a row misses the text of its `cells`, so a press there is on blank space
+/// (#917): in the `gap` before a cell, in what a cell's text leaves of it, or past the last one.
+/// `x` counts from where the gap before the first cell starts. A cell is what `text_width` knows
+/// it by, how wide it is, and whether its text is at its right edge; only the one at `x` is
+/// measured.
+pub(crate) fn beside_text<T>(
+    x: Pixels,
+    gap: Pixels,
+    cells: impl IntoIterator<Item = (T, Pixels, bool)>,
+    text_width: impl FnOnce(T) -> Pixels,
+) -> bool {
+    let mut start = px(0.);
+    for (cell, width, right) in cells {
+        // The gap between two columns is blank.
+        start += gap;
+        if x < start {
+            return true;
+        }
+        if x < start + width {
+            let text = text_width(cell).min(width);
+            let at = x - start;
+            return if right { at < width - text } else { at >= text };
+        }
+        start += width;
+    }
+    true
 }
 
 /// The marquee's box from `start` to `end` (relative to the list), cut to the list's `size`: once

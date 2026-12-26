@@ -98,6 +98,9 @@ pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, ctx),
+        // The same in a Windows edit box, and what some input methods send (#2565). With Ctrl as
+        // well it does nothing there, so it is left alone here.
+        KeyBinding::new("shift-backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("left", Left, ctx),
         KeyBinding::new("right", Right, ctx),
@@ -1127,12 +1130,8 @@ impl TextInput {
         else {
             return start;
         };
-        if position.y < bounds.top() {
-            return start;
-        }
-        if position.y > bounds.bottom() {
-            return (self.content.len(), CaretSide::default());
-        }
+        // One line: only how far along it the pointer is counts, so a drag that leaves the box
+        // above or below keeps its place, as in a Windows edit box (#2633).
         let (offset, side) = offset_for_x(line, position.x - bounds.left() + self.scroll_x);
         // `line` is from the last frame. If the text changed since (Tab completing the path during
         // a drag), the offset may be past the end or inside a character of the new text.
@@ -3316,6 +3315,37 @@ mod stale_layout_tests {
         // After the release, moving does not extend the selection any more.
         cx.simulate_mouse_move(left, None, gpui::Modifiers::none());
         assert_eq!(range(cx), 5..11);
+    }
+
+    /// Dragged out above or below, the selection of a one-line field stays where the pointer is
+    /// along the text, as in a Windows edit box, instead of jumping to its start or end (#2633).
+    #[gpui::test]
+    fn dragging_above_or_below_the_field_keeps_the_place_in_the_text(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (input, cx) = cx.add_window_view(|_, cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_text("hello world", cx);
+            input
+        });
+        cx.run_until_parked();
+        let (bounds, line) = input.update(cx, |input, _| {
+            (
+                input.last_bounds.expect("drawn"),
+                input.last_layout.clone().expect("drawn"),
+            )
+        });
+        let at = |ix: usize, y| point(bounds.left() + line.x_for_index(ix), y);
+        cx.simulate_mouse_down(
+            at(2, bounds.center().y),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        for y in [bounds.top() - px(40.), bounds.bottom() + px(40.)] {
+            cx.simulate_mouse_move(at(8, y), Some(MouseButton::Left), gpui::Modifiers::none());
+            let range = input.update(cx, |input, _| input.selected_range.clone());
+            assert_eq!(range, 2..8, "the pointer at {y:?}");
+        }
     }
 }
 

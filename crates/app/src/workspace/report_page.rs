@@ -25,8 +25,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::Workspace;
-use super::settings_panel::{SettingsEvent, SettingsPanel, expander};
+use super::settings_panel::{SettingsEvent, SettingsPanel, expander, readable};
 use super::update_page::{button, open_url};
+use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::build_info;
 use crate::settings::{Settings, SettingsStore};
@@ -850,7 +851,9 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(t!("report.email", address = SUPPORT_EMAIL).into_owned()),
+                .child(readable(
+                    t!("report.email", address = SUPPORT_EMAIL).into_owned(),
+                )),
         )
         .child(button(
             "report-email-copy",
@@ -918,19 +921,22 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(what.into_owned()),
+                .child(readable(what.into_owned())),
         )
         .children((!repo.is_empty()).then(|| {
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(t!("report.paste_hint").into_owned())
+                .child(readable(t!("report.paste_hint").into_owned()))
         }))
         .child(options)
         .child(crate::scrollbar::nested(
             div()
                 .id("report-preview")
                 .debug_selector(|| "report-preview".to_owned())
+                // On the box, not on the text in it, which reaches over what is around the box
+                // once it scrolls.
+                .a11y_text_only(|| preview.clone())
                 .max_h(crate::theme::scaled_px(280.))
                 .overflow_y_scroll()
                 .track_scroll(scroll)
@@ -948,11 +954,14 @@ pub(super) fn report_card(
         .child(actions)
         .child(email)
         .children(note.map(|note| {
-            let (icon, color, text) = match note {
-                Ok(text) => (Icon::Check, theme::signal(), text),
-                Err(e) => (Icon::Close, theme::danger(), e),
+            // As the backup's result: a failure interrupts the screen reader.
+            let (icon, color, text, role) = match note {
+                Ok(text) => (Icon::Check, theme::signal(), text, gpui::Role::Status),
+                Err(e) => (Icon::Close, theme::danger(), e, gpui::Role::Alert),
             };
             div()
+                .id("report-note")
+                .a11y_live(role, text.clone())
                 .flex()
                 .items_center()
                 .gap(theme::s_8())

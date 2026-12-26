@@ -474,18 +474,54 @@ end;
 
 { Deletes `Key`\command when it starts this program file, and the keys above it once they are
   empty (an empty one hides Windows' own), up to but not including `Top`. }
-procedure HandBack(Key, Top: String);
+function HandBack(Key, Top: String): Boolean;
 var
   Command: String;
 begin
+  Result := False;
   if not RegQueryStringValue(HKCU, Key + '\command', '', Command) then
     Exit;
   if Pos(Lowercase('"' + Exe + '"'), Lowercase(Command)) <> 1 then
     Exit;
+  Result := True;
   RegDeleteKeyIncludingSubkeys(HKCU, Key + '\command');
   while (CompareText(Key, Top) <> 0) and RegDeleteKeyIfEmpty(HKCU, Key) do
     Key := ExtractFileDir(Key);
   Log('Handed back to File Explorer: ' + Key);
+end;
+
+{ Removes the copy of Windows' "Open in new window" that Arke gives a place Win+E opens
+  (home_specs in crates/core/src/folder_handler.rs), when it is still exactly that. Anything else
+  in the key leaves all of it: it runs File Explorer as it is, and a key with no command would not
+  (#2539). }
+procedure HandBackHome(Clsid: String);
+var
+  Key, Text: String;
+  Flags: Cardinal;
+  Values, Keys: TArrayOfString;
+begin
+  Key := 'Software\Classes\CLSID\' + Clsid + '\shell\opennewwindow';
+  if not RegGetValueNames(HKCU, Key, Values) or (GetArrayLength(Values) <> 3) then
+    Exit;
+  if not RegGetSubkeyNames(HKCU, Key, Keys) or (GetArrayLength(Keys) <> 1) then
+    Exit;
+  if not RegQueryDWordValue(HKCU, Key, 'LaunchExplorerFlags', Flags) or (Flags <> 1) then
+    Exit;
+  if not RegQueryStringValue(HKCU, Key, 'OnlyInBrowserWindow', Text) or (Text <> '') then
+    Exit;
+  if not RegQueryStringValue(HKCU, Key, 'MultiSelectModel', Text) or (Text <> 'Document') then
+    Exit;
+  if not RegGetValueNames(HKCU, Key + '\command', Values) or (GetArrayLength(Values) <> 1) then
+    Exit;
+  if not RegGetSubkeyNames(HKCU, Key + '\command', Keys) or (GetArrayLength(Keys) <> 0) then
+    Exit;
+  if not RegQueryStringValue(HKCU, Key + '\command', 'DelegateExecute', Text)
+    or (CompareText(Text, '{11dbb47c-a525-400b-9e80-a54615a090c0}') <> 0) then
+    Exit;
+  RegDeleteKeyIncludingSubkeys(HKCU, Key);
+  repeat
+    Key := ExtractFileDir(Key);
+  until (CompareText(Key, 'Software\Classes\CLSID') = 0) or not RegDeleteKeyIfEmpty(HKCU, Key);
 end;
 
 { No Arke is left to open folders with: File Explorer opens them again, and Win+E. What
@@ -493,11 +529,21 @@ end;
   (crates/core/src/folder_handler.rs). The setting and Arke's own record of what was there before
   stay, so an Arke installed later takes folders over again. }
 procedure HandFoldersBack;
+var
+  Opened, NewWindow: Boolean;
 begin
-  HandBack('Software\Classes\Folder\shell\open', 'Software\Classes\Folder');
+  Opened := HandBack('Software\Classes\Folder\shell\open', 'Software\Classes\Folder');
   HandBack('Software\Classes\Folder\shell\explore', 'Software\Classes\Folder');
+  NewWindow := HandBack('Software\Classes\Folder\shell\opennewwindow', 'Software\Classes\Folder');
   HandBack('Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow',
     'Software\Classes\CLSID');
+  { These name no program: only beside verbs that were this install's, as another install may
+    still want them. }
+  if not (Opened or NewWindow) then
+    Exit;
+  HandBackHome('{679f85cb-0220-4080-b29b-5540cc05aab6}');
+  HandBackHome('{f874310e-b6b7-47dc-bc84-b9e6b38f5903}');
+  HandBackHome('{20D04FE0-3AEA-1069-A2D8-08002B30309D}');
 end;
 
 { Ask a running Arke to quit. Nothing happens when none is running. }

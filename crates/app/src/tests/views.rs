@@ -1340,6 +1340,33 @@ fn rename_box_shows_the_name_in_every_view(cx: &mut TestAppContext) {
     }
 }
 
+/// On the photo wall too, over a tile that cuts off everything else at its edge (#2773).
+#[gpui::test]
+fn the_rename_box_on_the_photo_wall_shows_a_long_name_whole(cx: &mut TestAppContext) {
+    let long = format!("{}.txt", "quarterly report draft ".repeat(5).trim_end());
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file(&long, 1), file("zz.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Photos, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("home f2");
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let rows = view.update(cx, |v, cx| {
+        v.renaming
+            .as_ref()
+            .map_or(0, |r| r.input.read(cx).rows_drawn())
+    });
+    assert!(rows > 2, "a 118-character name on {rows} rows");
+    let tile = cx.debug_bounds("photo-0").expect("the tile");
+    let shown = cx.debug_bounds("rename-box").expect("the box");
+    assert!(shown.size.width >= tile.size.width - px(16.), "{shown:?}");
+    assert!(shown.bottom() > tile.bottom(), "{shown:?} in {tile:?}");
+}
+
 /// Under an icon the rename box shows a long name whole, on as many lines as it takes, and grows
 /// down as more is typed, up to its cap (then it scrolls inside), as in File Explorer (#982).
 /// Enter still commits, the whole name; Details keeps the box on one line.

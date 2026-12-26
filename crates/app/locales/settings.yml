@@ -1603,6 +1603,24 @@ menuorder.add_line:
   uk: Додати роздільник
   sk: Pridať oddeľovač
   cs: Přidat oddělovač
+menuorder.no_line:
+  en: "A separator goes between two items. Select one that has another right below it"
+  zh-TW: "分隔線要放在兩個項目之間，請選取下面緊接著另一個項目的項目"
+  zh-CN: "分隔线要放在两个项目之间，请选择下面紧接着另一个项目的项目"
+  de: "Eine Trennlinie steht zwischen zwei Einträgen. Einen Eintrag auswählen, auf den direkt ein weiterer folgt"
+  es: "Un separador va entre dos elementos. Selecciona uno que tenga otro justo debajo"
+  pt-BR: "Um separador fica entre dois itens. Selecione um que tenha outro logo abaixo"
+  ja: "区切り線は 2 つの項目の間に入ります。すぐ下に別の項目がある項目を選んでください"
+  ru: "Разделитель ставится между двумя пунктами. Выберите пункт, сразу под которым есть другой"
+  fr: "Un séparateur se place entre deux éléments. Sélectionnez-en un suivi directement d'un autre"
+  ko: "구분선은 두 항목 사이에 들어갑니다. 바로 아래에 다른 항목이 있는 항목을 선택하세요"
+  th: "เส้นคั่นต้องอยู่ระหว่างสองรายการ เลือกรายการที่มีอีกรายการอยู่ถัดลงไปทันที"
+  vi: "Đường phân cách nằm giữa hai mục. Hãy chọn mục có một mục khác ngay bên dưới"
+  it: "Un separatore va tra due elementi. Selezionane uno con un altro subito sotto"
+  pl: "Separator trafia między dwa elementy. Wybierz element, pod którym od razu jest następny"
+  uk: "Роздільник ставиться між двома пунктами. Виберіть пункт, одразу під яким є інший"
+  sk: Oddeľovač patrí medzi dve položky. Vyberte položku, pod ktorou je hneď ďalšia
+  cs: Oddělovač patří mezi dvě položky. Vyberte položku, pod kterou je hned další
 menuorder.line:
   en: "Separator"
   zh-TW: "分隔線"
@@ -5202,41 +5220,41 @@ settings.new_window_opens_new_desc:
   pl: "Z menu ikony obszaru powiadomień; wyłączone przywraca ostatnie okno"
   uk: "З меню значка в області повідомлень; вимкнено: повертає останнє вікно"
 settings.win_e:
-  en: "Win+E and the File Explorer icon open Arke too"
-  zh-TW: "Win+E 和檔案總管圖示也開 Arke"
-  zh-CN: "Win+E 和文件资源管理器图标也打开 Arke"
-  de: Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Arke
-  es: Win+E y el icono del Explorador de archivos también abren Arke
-  pt-BR: Win+E e o ícone do Explorador de Arquivos também abrem o Arke
-  ja: Win+E とエクスプローラーのアイコンでも Arke を開く
-  ru: "Win+E и значок Проводника тоже открывают Arke"
-  fr: "Win+E et l'icône de l'Explorateur de fichiers ouvrent aussi Arke"
-  ko: "Win+E와 파일 탐색기 아이콘으로도 Arke 열기"
-  th: "Win+E และไอคอน File Explorer จะเปิด Arke ด้วย"
-  vi: Win+E và biểu tượng File Explorer cũng mở Arke
-  it: Win+E e l’icona di Esplora file aprono anche Arke
-  pl: Win+E i ikona Eksploratora plików również otwierają Arke
-  uk: Win+E і значок Провідника теж відкривають Arke
-  sk: Win+E a ikona Prieskumníka otvoria tiež Arke
-  cs: Win+E a ikona Průzkumníku souborů otevřou také Arke
+  en: "Win+E opens Arke too"
+  zh-TW: "Win+E 也開 Arke"
+  zh-CN: "Win+E 也打开 Arke"
+  de: Win+E öffnet ebenfalls Arke
+  es: Win+E también abre Arke
+  pt-BR: Win+E também abre o Arke
+  ja: Win+E でも Arke を開く
+  ru: "Win+E тоже открывает Arke"
+  fr: "Win+E ouvre aussi Arke"
+  ko: "Win+E로도 Arke 열기"
+  th: "Win+E จะเปิด Arke ด้วย"
+  vi: Win+E cũng mở Arke
+  it: Win+E apre anche Arke
+  pl: Win+E również otwiera Arke
+  uk: Win+E теж відкриває Arke
+  sk: Win+E otvorí tiež Arke
+  cs: Win+E otevře také Arke
 settings.win_e_desc:
-  en: "Off: File Explorer you start yourself stays File Explorer"
-  zh-TW: "關閉時，自己開的檔案總管仍是檔案總管"
-  zh-CN: "关闭时，自己打开的文件资源管理器仍是文件资源管理器"
-  de: "Aus: Ein selbst gestarteter Datei-Explorer bleibt der Datei-Explorer"
-  es: "Desactivado: el Explorador de archivos que inicie usted sigue siendo el Explorador de archivos"
-  pt-BR: "Desativado: o Explorador de Arquivos iniciado por você continua sendo o Explorador de Arquivos"
-  ja: "オフ: 自分で起動したエクスプローラーはエクスプローラーのままです"
-  ru: "Выкл.: запущенный вами Проводник остается Проводником"
-  fr: "Désactivé : l'Explorateur de fichiers que vous lancez vous-même reste l'Explorateur de fichiers"
-  ko: "끄면 직접 실행한 파일 탐색기는 파일 탐색기로 유지됩니다"
-  th: "ปิด: File Explorer ที่คุณเปิดเองจะยังเป็น File Explorer"
-  vi: "Tắt: File Explorer do bạn tự khởi động vẫn là File Explorer"
-  it: "Disattivato: Esplora file avviato da te resta Esplora file"
-  pl: "Wyłączone: uruchomiony przez Ciebie Eksplorator plików pozostaje Eksploratorem plików"
-  uk: "Вимкнено: Провідник, який ви запускаєте самі, лишається Провідником"
-  sk: "Vypnuté: Prieskumník, ktorý spustíte sami, zostane Prieskumníkom"
-  cs: "Vypnuto: Průzkumník souborů, který spustíte sami, zůstane Průzkumníkem souborů"
+  en: "The File Explorer icon too, on PCs where Windows allows it"
+  zh-TW: "檔案總管圖示也會，但有些電腦的 Windows 不允許"
+  zh-CN: "文件资源管理器图标也会，但有些电脑的 Windows 不允许"
+  de: "Das Datei-Explorer-Symbol auch, sofern Windows es auf dem PC zulässt"
+  es: "También el icono del Explorador de archivos, en los equipos en que Windows lo permite"
+  pt-BR: "O ícone do Explorador de Arquivos também, nos PCs em que o Windows permite"
+  ja: "Windows が許可する PC では、エクスプローラーのアイコンも同様です"
+  ru: "Значок Проводника тоже, если Windows на этом ПК это позволяет"
+  fr: "L'icône de l'Explorateur de fichiers aussi, sur les PC où Windows le permet"
+  ko: "Windows가 허용하는 PC에서는 파일 탐색기 아이콘도 마찬가지입니다"
+  th: "ไอคอน File Explorer ก็เช่นกัน ในพีซีที่ Windows อนุญาต"
+  vi: "Biểu tượng File Explorer cũng vậy, trên PC mà Windows cho phép"
+  it: "Anche l'icona di Esplora file, sui PC in cui Windows lo consente"
+  pl: "Ikona Eksploratora plików też, na komputerach, na których Windows na to pozwala"
+  uk: "Значок Провідника теж, якщо Windows на цьому ПК це дозволяє"
+  sk: "Ikona Prieskumníka tiež, na počítačoch, kde to Windows povolí"
+  cs: "Ikona Průzkumníku souborů také, na počítačích, kde to Windows povolí"
 settings.nav_scope:
   en: "Back and forward"
   zh-TW: "上一頁／下一頁"

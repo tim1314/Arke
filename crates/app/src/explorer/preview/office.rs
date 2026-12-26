@@ -1192,9 +1192,17 @@ fn sheet_grid_at(
         .collect();
     let digits = rows.to_string().len();
     let num_w = px((8. * digits as f32 + 16.) * zoom);
+    // The numbers and letters are placed here, the cells by the scroll area at its layout, which
+    // holds a wheel turn past the end back to the end: do the same here, or they part (#2534).
     let offset = scroll.offset();
-    let (off_x, off_y) = ((-offset.x).max(px(0.)), (-offset.y).max(px(0.)));
-    let viewport = scroll.bounds().size.height;
+    let area = scroll.bounds().size;
+    let held =
+        |offset: Pixels, content: Pixels, area: Pixels| (-offset).min(content - area).max(px(0.));
+    let (off_x, off_y) = (
+        held(offset.x, total_w, area.width),
+        held(offset.y, tops[rows], area.height),
+    );
+    let viewport = area.height;
     let first = tops
         .partition_point(|top| *top <= off_y)
         .saturating_sub(1)
@@ -1226,6 +1234,7 @@ fn sheet_grid_at(
                     .justify_center()
                     .border_r_1(),
             )
+            .debug_selector(|| format!("sheet-column-{}", c + 1))
             .child(column_name(u32::try_from(c).unwrap_or(0)))
         }));
     let header = hairline(
@@ -1264,6 +1273,7 @@ fn sheet_grid_at(
                     .pr(theme::s_6())
                     .border_b_1(),
             )
+            .debug_selector(|| format!("sheet-number-{}", r + 1))
             .child((r + 1).to_string())
         }));
     let gutter = hairline(
@@ -1293,6 +1303,7 @@ fn sheet_grid_at(
         .flex_col()
         .children((first..last).map(|r| {
             div()
+                .debug_selector(|| format!("sheet-row-{}", r + 1))
                 .h(heights[r])
                 .flex()
                 .flex_none()
@@ -1304,6 +1315,17 @@ fn sheet_grid_at(
                     }
                 }))
         }));
+    // The area is known from the last layout: draw again when this one gave it another size.
+    let laid_out = scroll.clone();
+    let resized = gpui::canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            if laid_out.bounds().size != area {
+                crate::redraw::after_this_frame(window);
+            }
+        },
+    )
+    .absolute();
     // Both axes scroll, so the plain wheel goes up and down and Shift+wheel (or a sideways swipe)
     // goes along the columns. The bars sit over the cells, not over the header or the note.
     let body = div()
@@ -1320,6 +1342,7 @@ fn sheet_grid_at(
                 .track_scroll(scroll)
                 .child(div().w(total_w).h(row_y(rows)).relative().child(cells)),
         )
+        .child(resized)
         .when_some(bars, |d, (bar, hbar)| {
             d.child(crate::scrollbar::scrollbar(scroll.clone(), bar))
                 .child(crate::scrollbar::hscrollbar(scroll.clone(), hbar))

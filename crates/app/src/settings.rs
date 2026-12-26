@@ -596,6 +596,18 @@ pub(crate) struct SessionWindow {
     pub(crate) taskbar: Option<u32>,
 }
 
+impl SessionTab {
+    /// Whether the two show the same: the same page or none, over the same folders, however they
+    /// are spelled.
+    pub(crate) fn shows_same(&self, other: &Self) -> bool {
+        (self.home, self.page) == (other.home, other.page)
+            && self.panes.len() == other.panes.len()
+            && (self.panes.iter())
+                .zip(&other.panes)
+                .all(|(a, b)| arke_core::path::same(a, b))
+    }
+}
+
 impl Session {
     /// Whether the window showed two folders beside each other: its two sides, or its tab in
     /// front was split.
@@ -2665,7 +2677,7 @@ pub(crate) fn turn_off_takeover(path: &Path) -> bool {
     save(path, &settings).is_ok()
 }
 
-/// The "Win+E and the File Explorer icon open Arke too" switch, read straight from the settings
+/// The "Win+E opens Arke too" switch, read straight from the settings
 /// file before anything else starts (the folder handler deciding where Home goes). Off when the
 /// file is missing or unreadable; nothing is written.
 pub(crate) fn home_opens_arke() -> bool {

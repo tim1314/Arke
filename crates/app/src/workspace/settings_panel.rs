@@ -71,8 +71,8 @@ pub(crate) use rows::flyout_switch;
 #[cfg(windows)]
 pub(in crate::workspace) use rows::card;
 pub(in crate::workspace) use rows::{
-    Ui, card_min_h, choice_with, expander, expander_spoken, group, row_control, row_icon, row_text,
-    set, text_button,
+    Ui, card_min_h, choice_with, expander, expander_spoken, group, read_row, readable, row_control,
+    row_icon, row_text, set, text_button, text_column,
 };
 pub(in crate::workspace) use startup::{AUTOSTART_TITLE, START_MENU_TITLE};
 pub(in crate::workspace) use tiles::{Held, OnPick, TileLook, radio_group_with};
@@ -212,6 +212,8 @@ pub(crate) struct SettingsPanel {
     preview_input: Entity<TextInput>,
     /// The message the external preview program is sent when the selection changes.
     switch_input: Entity<TextInput>,
+    /// The language the boxes' placeholders are in ([`Self::translate_boxes`]).
+    boxes_language: crate::settings::Language,
     /// Keyboard shortcuts: search and the key being recorded.
     shortcuts: shortcuts::Page,
     backup: Option<backup::BackupNote>,
@@ -846,6 +848,7 @@ impl SettingsPanel {
         subscriptions.push(cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync_accent_input(window, cx);
             this.read_font_weights(cx);
+            this.translate_boxes(cx);
             this.sync_text_boxes(window, cx);
             this.sync_exclude_box(window, cx);
             cx.notify();
@@ -921,6 +924,7 @@ impl SettingsPanel {
             copy_input,
             preview_input,
             switch_input,
+            boxes_language: settings.language,
             shortcuts,
             backup: None,
             dropdown: None,
@@ -1254,8 +1258,11 @@ impl SettingsPanel {
         &self,
         search_box: AnyElement,
         window: &Window,
-        cx: &App,
+        cx: &mut App,
     ) -> impl IntoElement + use<> {
+        let workspace = self.workspace.upgrade();
+        let caption =
+            workspace.map_or_default(|ws| ws.update(cx, |ws, cx| ws.page_caption(window, cx)));
         let middle = Workspace::page_title_middle(
             t!("settings.title").into_owned(),
             Icon::Settings,
@@ -1277,7 +1284,7 @@ impl SettingsPanel {
                 d.child(Workspace::window_lead_of(self.workspace.clone(), cx))
             })
             .children(middle)
-            .child(crate::explorer::caption_buttons(window))
+            .children(caption)
     }
 
     /// The category list on the left of the paper. As icons (`compact`), resting the pointer on

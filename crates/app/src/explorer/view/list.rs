@@ -595,8 +595,7 @@ impl Explorer {
         let images = self.media_for(&entries, range.clone(), false, cx);
         let marks = self.marks(&entries, &visible, range.clone(), images, theme::icon(), cx);
         let renaming = self
-            .renaming
-            .as_ref()
+            .list_renaming()
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
         let columns = self.columns_active();
         // The List view's rows are the name alone.
@@ -1076,8 +1075,7 @@ impl Explorer {
         let cursor = self.cursor;
         let single = self.selection.len() <= 1;
         let renaming = self
-            .renaming
-            .as_ref()
+            .list_renaming()
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
         let (left, gap) = (self.measured.grid_left, self.measured.grid_gap);
         rows.iter()
@@ -1799,8 +1797,6 @@ impl Explorer {
         let rel = Arc::clone(rel);
         location_box(crate::prefs::width(crate::prefs::Col::Location))
             .debug_selector(move || format!("location:{rel}"))
-            .text_size(theme::fs_12())
-            .text_color(theme::text_muted())
             .cursor_pointer()
             .hover(|s| s.text_color(theme::text()).underline())
             .on_mouse_down(

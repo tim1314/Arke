@@ -215,6 +215,9 @@ impl Explorer {
                 parent,
                 names,
             } => self.handle_clipboard_set(result, cut, count, parent, names, cx),
+            AppEvent::CutLeft { from, seq, left } => {
+                super::ops::CutMarks::keep(from, seq, &left, cx);
+            }
             AppEvent::OpFinished {
                 verb,
                 result,
@@ -364,6 +367,7 @@ impl Explorer {
                 if complete {
                     // Mostly pictures and videos: Icons (#916), from this listing.
                     self.folder_view_on_listed(cx);
+                    self.hand_over_printers();
                 }
             }
             IoEvent::ListFailed {
@@ -960,9 +964,11 @@ impl Explorer {
         }
         if pending.kind != NavKind::Refresh {
             // Going up selects the folder we came from (not from a page, Home: the folder under
-            // it was not entered from); "Open file location" selects the given item.
+            // it was not entered from); "Open file location" selects the given item. Going up by a
+            // click in a column of the column view leaves the folder clicked the one picked.
             let mut keep = pending.select;
             if keep.is_empty()
+                && !self.has_level_pick()
                 && let Some(came_from) = previous
                     .as_deref()
                     .filter(|_| !from_page)

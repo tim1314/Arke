@@ -50,7 +50,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   lists the columns to group by instead of the sort's.
 - The Recycle Bin says how many of its items it couldn't read, when there are any.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
-  remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
+  remembers which; its Sort button sorts either, as a folder's does. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
   Explorer, other programs) on every drive, and Refresh lists it again.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
@@ -349,7 +349,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   is on screen (a big picture's read stops once it scrolls away), not while Arke copies from or to
   that server, and nothing at all for a thumbnail Arke already keeps. Files of any size get one:
   camera raw and design files are read only where their preview is, and videos, Office documents
-  and PDFs are asked of Windows. Program and shortcut icons are not read from a share.
+  and PDFs are asked of Windows. Programs show their own icons; shortcuts there keep the plain one.
 - Files on a server or a phone can be dragged to other programs. Those that read the contents (File
   Explorer, browsers, VS Code) get them straight from there; for the others Arke downloads the files
   (up to 4 GB) as you let go, with progress and Cancel.
@@ -480,7 +480,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   apps included), also "Show in folder" from browsers and "Open file location" from other apps.
   Turning it on also turns on "Keep running after closing windows", which it needs. File
   Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on
-  "Win+E and the File Explorer icon open Arke too". On a PC where Windows opens File Explorer
+  "Win+E opens Arke too". On a PC where Windows opens File Explorer
   directly from its taskbar icon, Settings says so under the option: pin Arke to the taskbar
   instead (#1281). A copy you didn't install hands folders back to File Explorer whenever it quits,
   so moving or deleting it never leaves folders that don't open, and renaming or moving Arke's exe

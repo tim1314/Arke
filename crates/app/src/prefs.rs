@@ -259,7 +259,7 @@ impl Col {
         })
     }
 
-    fn default_width(self) -> Pixels {
+    pub(crate) fn default_width(self) -> Pixels {
         match self {
             Self::Name => theme::col_name_max(),
             // Full date-times are longer.

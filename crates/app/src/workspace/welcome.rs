@@ -271,7 +271,7 @@ impl Workspace {
                     ),
             )
             .child(super::drag_area("welcome-drag", cx).flex_1().h_full())
-            .children(Self::page_caption(window, cx));
+            .children(self.page_caption(window, cx));
         Some(
             div()
                 .id("welcome-tab")

@@ -496,12 +496,13 @@ fn submenu_row(submenu: &Submenu) -> ShownRow {
 /// with the icon it last had.
 fn pinned_row(key: &str) -> ShownRow {
     let label = key.rsplit(" › ").next().unwrap_or(key).trim().to_owned();
+    // Just pinned, it has the icon it had as an item.
+    let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
     ShownRow {
         label: label.into(),
         access: None,
         glyph: None,
-        // Just pinned, it has the icon it had as an item.
-        image: crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key)),
+        image: icon.map(|icon| icon.shown()),
         shortcut: None,
         key_of: None,
         submenu: super::pin_is_submenu(key),
@@ -517,7 +518,7 @@ fn item_row(row: &crate::menu_rows::Row) -> ShownRow {
         label: row.text.clone().into(),
         access: row.access,
         glyph: None,
-        image: row.icon.clone(),
+        image: row.icon.as_ref().map(crate::media::MenuIcon::shown),
         shortcut: None,
         key_of: None,
         submenu: row.submenu,
@@ -967,6 +968,34 @@ mod tests {
                 Shown::Line(_) | Shown::Icons(_) => None,
             })
             .collect()
+    }
+
+    /// A black icon of another program's item or pinned command is drawn in the light text's color
+    /// in the dark theme here too, as the menu draws it, and is the same picture every time.
+    #[test]
+    fn a_black_icon_is_light_in_the_dark_theme() {
+        use crate::media::MenuIcon;
+        use crate::menu_pin_looks::{picture, remember};
+        let icon = MenuIcon::new(picture(1, 1, vec![0, 0, 0, 255], 16).unwrap());
+        remember("Share", Some(&icon), false);
+        let row = crate::menu_rows::Row {
+            text: "Share".to_owned(),
+            submenu: false,
+            enabled: true,
+            access: None,
+            icon: Some(icon.clone()),
+            apart: false,
+        };
+        let was = crate::theme::is_dark();
+        for dark in [false, true] {
+            crate::theme::set_dark(dark);
+            for of in [super::item_row(&row), super::pinned_row("Share")] {
+                let image = of.image.expect("its icon");
+                assert_eq!(image.as_bytes(0).unwrap()[0] > 100, dark);
+                assert_eq!(image, icon.shown());
+            }
+        }
+        crate::theme::set_dark(was);
     }
 
     /// Every entry of the layout is in some kind of menu Settings shows, so each can be placed.
