@@ -66,9 +66,26 @@ pub(crate) fn check_box(state: Check, visible: bool) -> gpui::Div {
 }
 
 impl Explorer {
-    /// Group name for the row (or cell) so the box shows on hover.
+    /// Group name for the row (or cell) so the box shows on hover. Built on the stack: a
+    /// `SharedString` up to 23 bytes stays inline, so drawing a row allocates nothing for it.
     pub(super) fn check_group(ix: usize) -> SharedString {
-        SharedString::from(format!("item-{ix}"))
+        const PREFIX: &[u8] = b"item-";
+        let mut digits = [0u8; 20];
+        let mut n = ix;
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (n % 10) as u8;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        let mut buf = [0u8; PREFIX.len() + 20];
+        buf[..PREFIX.len()].copy_from_slice(PREFIX);
+        let len = PREFIX.len() + digits.len() - at;
+        buf[PREFIX.len()..len].copy_from_slice(&digits[at..]);
+        SharedString::from(std::str::from_utf8(&buf[..len]).unwrap_or_default())
     }
 
     /// Per-item checkbox. Always visible while something is selected, otherwise only on hover.

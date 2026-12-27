@@ -535,32 +535,37 @@ impl Explorer {
         rename_input: Option<(Entity<TextInput>, Option<NameError>)>,
         decor: &Decoration,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let press: NamePress =
             Box::new(cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
                 this.on_name_pressed(ix);
             }));
         // The Name column of a split pane, and of the views without columns, is a narrow one.
         let room = !self.pane.split && self.measured.cols.is_some();
+        let name = name_cell(
+            entry,
+            rename_input,
+            decor.name_text(),
+            RenamePlace::Row,
+            Some(press),
+            rename_box_h(self.row_height()),
+            Self::row_tags(decor, room, cx),
+        );
+        let compare = super::super::compare::compare_badge(self.compare_mark(&entry.name));
+        let states = states_together(decor, ix);
+        if compare.is_none() && states.is_none() {
+            return name;
+        }
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .gap(states_gap())
-            .child(name_cell(
-                entry,
-                rename_input,
-                decor.name_text(),
-                RenamePlace::Row,
-                Some(press),
-                rename_box_h(self.row_height()),
-                Self::row_tags(decor, room, cx),
-            ))
-            .children(super::super::compare::compare_badge(
-                self.compare_mark(&entry.name),
-            ))
-            .children(states_together(decor, ix))
+            .child(name)
+            .children(compare)
+            .children(states)
+            .into_any_element()
     }
 
     /// A row's Name column: checkbox, tree lead, icon and name, as wide as the header's Name
@@ -601,12 +606,12 @@ impl Explorer {
         // The List view's rows are the name alone.
         let cells = !columns && !self.flow_active();
         // Each row's cells and their widths: worked out once for the rows drawn, not per row.
-        let detail_columns: Vec<_> = if cells {
+        let detail_columns: smallvec::SmallVec<[_; 8]> = if cells {
             self.detail_columns()
                 .map(|col| (col, self.col_width(col)))
                 .collect()
         } else {
-            Vec::new()
+            smallvec::SmallVec::new()
         };
         let rows = range
             .filter_map(|ix| entries.get(ix).map(|entry| (ix, entry)))

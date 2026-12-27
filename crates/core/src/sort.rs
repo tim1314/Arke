@@ -594,6 +594,65 @@ impl SortSpec {
         }
     }
 
+    /// Whether the order is a plain name sort: the name key alone, no groups or date sections,
+    /// and no secondary keys.
+    fn is_plain_name(&self) -> bool {
+        matches_column(self.column, SortColumn::Name)
+            && self.group.is_none()
+            && self.sections.is_none()
+            && self.then.iter().all(Option::is_none)
+    }
+
+    /// Sorts `entries` by name alone, after their collision keys were prepared. Folders are
+    /// partitioned out first so the common sort compares only names.
+    fn sort_plain_name(&self, entries: &mut [Entry]) {
+        let collate = crate::collate::available();
+        let ascending = self.ascending;
+        let sort = |part: &mut [Entry]| {
+            part.sort_unstable_by(|a, b| name_key_cmp(a, b, collate, ascending));
+        };
+        if self.folders_apart() {
+            let lead = self.folders_lead();
+            let mut split = 0usize;
+            for i in 0..entries.len() {
+                if entries[i].is_dir_like() == lead {
+                    entries.swap(split, i);
+                    split += 1;
+                }
+            }
+            let (first, rest) = entries.split_at_mut(split);
+            sort(first);
+            sort(rest);
+        } else {
+            sort(entries);
+        }
+    }
+
+    /// [`Self::compare_with`] for a plain name sort, without the generic key walk.
+    fn plain_name_cmp(&self, a: &Entry, b: &Entry, collate: bool) -> Ordering {
+        if self.folders_apart() {
+            let lead = self.folders_lead();
+            match (a.is_dir_like(), b.is_dir_like()) {
+                (true, false) => {
+                    return if lead {
+                        Ordering::Less
+                    } else {
+                        Ordering::Greater
+                    };
+                }
+                (false, true) => {
+                    return if lead {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    };
+                }
+                _ => {}
+            }
+        }
+        name_key_cmp(a, b, collate, self.ascending)
+    }
+
     /// Sorts `entries` in place by [`Self::compare`].
     pub fn sort(&self, entries: &mut [Entry]) {
         // Unstable sort is faster, and the comparator is a total order, so the result is
@@ -603,6 +662,10 @@ impl SortSpec {
         // Other columns only need them to break ties, made as they come.
         if matches_column(self.column, SortColumn::Name) {
             crate::collate::prepare(entries);
+            if self.is_plain_name() {
+                self.sort_plain_name(entries);
+                return;
+            }
         }
         if let Some(group) = self.group {
             // Each item's group is worked out once, not in every comparison; the order is found
@@ -681,7 +744,15 @@ impl SortSpec {
         }
         let types = TypeKeys::for_entries(self, sorted.iter().chain(&fresh));
         let mut out = Vec::with_capacity(sorted.len() + fresh.len() + room);
-        let before = |a: &Entry, b: &Entry| self.compare_with(a, b, &types) == Ordering::Less;
+        let plain_name = self.is_plain_name();
+        let collate = crate::collate::available();
+        let before = |a: &Entry, b: &Entry| {
+            if plain_name {
+                self.plain_name_cmp(a, b, collate) == Ordering::Less
+            } else {
+                self.compare_with(a, b, &types) == Ordering::Less
+            }
+        };
         match Arc::try_unwrap(sorted) {
             Ok(old) => merge_into(&mut out, old.into_iter(), fresh, before),
             Err(shared) => merge_into(&mut out, shared.iter().cloned(), fresh, before),
@@ -967,6 +1038,18 @@ fn type_cmp(a: &Entry, b: &Entry, types: &TypeKeys) -> Ordering {
         return Ordering::Equal;
     }
     types.cmp(a, b)
+}
+
+/// Name order for a plain name sort, with `collate` checked once for the whole sort.
+fn name_key_cmp(a: &Entry, b: &Entry, collate: bool, ascending: bool) -> Ordering {
+    let ord = if collate {
+        a.collation()
+            .cmp(b.collation())
+            .then_with(|| a.name.cmp(&b.name))
+    } else {
+        natural_cmp(&a.shown_key(), &b.shown_key()).then_with(|| a.name.cmp(&b.name))
+    };
+    if ascending { ord } else { ord.reverse() }
 }
 
 /// File Explorer's name order (`collate.rs`), or the natural, case-insensitive order where Windows

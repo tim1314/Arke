@@ -36,7 +36,8 @@ pub struct Entry {
     pub(crate) collation: OnceLock<Arc<[u8]>>,
     /// The name File Explorer shows for a folder whose `desktop.ini` names it (#370), such as
     /// "文件" for Documents; it sorts, filters and jumps by that name. Paths use [`Self::name`].
-    pub shown: Option<Arc<str>>,
+    /// Boxed: absent for nearly every item, so the common `Entry` keeps only a thin pointer.
+    pub(crate) shown: Option<Box<Arc<str>>>,
 }
 
 /// What an [`Entry`] is.
@@ -185,7 +186,19 @@ impl Entry {
 
     /// The name shown: the one `desktop.ini` gives (#370), else the file name.
     pub fn shown_name(&self) -> &str {
-        self.shown.as_deref().unwrap_or(&self.name)
+        self.shown
+            .as_deref()
+            .map_or(&*self.name, |shown| shown.as_ref())
+    }
+
+    /// The name `desktop.ini` gives this item, if it has one (`None`: its own file name).
+    pub fn shown(&self) -> Option<&str> {
+        self.shown.as_deref().map(AsRef::as_ref)
+    }
+
+    /// [`Self::shown`] as a shared name, for keeping beside an item without its [`Entry`].
+    pub fn shown_arc(&self) -> Option<Arc<str>> {
+        self.shown.as_deref().cloned()
     }
 
     /// [`Self::shown_name`] in lowercase, as [`Self::sort_key`] is for the file name.
@@ -200,7 +213,7 @@ impl Entry {
     #[must_use]
     pub fn with_shown(&self, shown: Option<Arc<str>>) -> Self {
         Self {
-            shown,
+            shown: shown.map(Box::new),
             collation: OnceLock::new(),
             ..self.clone()
         }

@@ -139,8 +139,12 @@ fn rename_inset() -> gpui::Pixels {
     crate::theme::scaled_px(4. + 1.)
 }
 
-/// Names of the entries in `range` (indexes past the end are skipped).
-pub(super) fn names_in(entries: &[Entry], range: Range<usize>) -> Vec<Arc<str>> {
+/// Names of the entries in `range` (indexes past the end are skipped). Inline up to a screenful:
+/// a row batch drawn while scrolling makes no heap list for them.
+pub(super) fn names_in(
+    entries: &[Entry],
+    range: Range<usize>,
+) -> smallvec::SmallVec<[Arc<str>; 64]> {
     range
         .filter_map(|ix| entries.get(ix).map(|e| Arc::clone(&e.name)))
         .collect()

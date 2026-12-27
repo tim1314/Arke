@@ -816,7 +816,11 @@ impl Explorer {
 
     /// A Details row's cells after Name, in the header's order: `columns` (each with its width)
     /// worked out once for the rows drawn, not for each of them.
-    pub(super) fn detail_cells(&self, entry: &Entry, columns: &[(Col, Pixels)]) -> Vec<AnyElement> {
+    pub(super) fn detail_cells(
+        &self,
+        entry: &Entry,
+        columns: &[(Col, Pixels)],
+    ) -> smallvec::SmallVec<[AnyElement; 8]> {
         columns
             .iter()
             .map(|&(col, width)| {

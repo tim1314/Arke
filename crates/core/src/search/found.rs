@@ -135,7 +135,7 @@ impl Store {
     fn hit(&self, kept: Kept) -> Option<SearchHit> {
         let extra = self.extra.get(&kept);
         let (in_index, at) = kept.place();
-        let (prefix, mut entry) = if in_index {
+        let (prefix, entry) = if in_index {
             let id = *self.indexed.get(at)?;
             (self.run_folder(at)?, self.index.as_ref()?.entry_of(id)?)
         } else {
@@ -151,7 +151,8 @@ impl Store {
             .with_mode(item.mode);
             (self.text(*self.folders.get(item.folder as usize)?), entry)
         };
-        entry.shown = extra.and_then(|e| e.shown.clone());
+        let mut entry = entry;
+        entry = entry.with_shown(extra.and_then(|e| e.shown.clone()));
         let mut rel = String::with_capacity(prefix.len() + entry.name.len());
         rel.push_str(prefix);
         rel.push_str(&entry.name);
@@ -208,12 +209,12 @@ impl Found {
             modified: stamp(entry.modified),
             created: stamp(entry.created),
         });
-        if snippet.is_some() || entry.shown.is_some() {
+        if snippet.is_some() || entry.shown().is_some() {
             store.extra.insert(
                 kept,
                 Extra {
                     snippet,
-                    shown: entry.shown.clone(),
+                    shown: entry.shown_arc(),
                 },
             );
         }
@@ -395,7 +396,7 @@ mod tests {
             Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
             0x21,
         );
-        entry.shown = Some(Arc::from("Shown"));
+        entry = entry.with_shown(Some(Arc::from("Shown")));
         let a = found.keep_listed("", &entry, None).unwrap();
         let b = found
             .keep_listed(r"docs\deep\", &entry, Some(Arc::from("line")))
@@ -423,7 +424,7 @@ mod tests {
         );
         assert_eq!(hits[2].entry.modified, entry.modified);
         assert_eq!(hits[2].entry.attributes, 0x21);
-        assert_eq!(hits[2].entry.shown.as_deref(), Some("Shown"));
+        assert_eq!(hits[2].entry.shown(), Some("Shown"));
         assert_eq!(hits[0].entry.kind, EntryKind::Dir);
         // The folder's path is in the text once.
         assert_eq!(found.store.read().folders.len(), 2);
