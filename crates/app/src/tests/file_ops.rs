@@ -24,6 +24,7 @@ fn delete_after_filtering_never_hits_hidden_items(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\s");
     wait_until(cx, &view, "load", loaded(r"C:\s"));
+    super::search::set_search_subfolders(cx, false);
 
     // beta selected, then a filter that hides it: nothing is selected any more and Delete does
     // nothing.

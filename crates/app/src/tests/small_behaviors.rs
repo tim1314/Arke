@@ -258,47 +258,85 @@ fn home_hides_recent_files_when_windows_does(cx: &mut TestAppContext) {
     assert_eq!(*shell.recent_limit.lock(), None, "the list wasn't read");
 }
 
-/// Ctrl+F opens the search box where the setting says (#513); the default is this folder, and
-/// Ctrl+F in the box goes back to this folder.
+/// Ctrl+F opens the search box where the settings say (#513): this folder (with subfolders on by
+/// default), or this PC; and Ctrl+F in the box goes back to the folder scope.
 #[gpui::test]
 fn ctrl_f_opens_the_search_box_in_the_default_scope(cx: &mut TestAppContext) {
     use crate::explorer::scope::Scope;
     assert_eq!(Settings::default().search_default, Scope::Here);
+    assert!(
+        Settings::default().search_subfolders,
+        "subfolders are included by default"
+    );
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\t"));
     let scope = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.scope());
+    let out_of_box = |cx: &mut VisualTestContext| {
+        let list = view.update(cx, |v, _| v.list_bounds_for_test());
+        cx.simulate_click(list.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
 
     cx.dispatch_action(FocusFilter);
     cx.run_until_parked();
-    assert_eq!(scope(cx), Scope::Here, "the default is this folder");
+    assert_eq!(
+        scope(cx),
+        Scope::Subfolders,
+        "the folder default includes subfolders"
+    );
 
-    for wanted in [Scope::Subfolders, Scope::Computer] {
-        cx.update(|_, cx| {
-            SettingsStore::global(cx).update(cx, |s, cx| {
-                s.update(|st| st.search_default = wanted, cx);
-            });
-        });
-        // Out of the box (a click on the list's empty space), then Ctrl+F.
-        view.update(cx, |v, cx| v.set_scope(Scope::Here, cx));
-        let list = view.update(cx, |v, _| v.list_bounds_for_test());
-        cx.simulate_click(list.center(), Modifiers::none());
-        cx.dispatch_action(FocusFilter);
-        cx.run_until_parked();
-        assert_eq!(scope(cx), wanted);
-        // In the box already: back to this folder.
-        cx.dispatch_action(FocusFilter);
-        cx.run_until_parked();
-        assert_eq!(scope(cx), Scope::Here);
-    }
+    // Subfolders off: the folder default is this folder alone.
+    set_search_subfolders(false, cx);
+    out_of_box(cx);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Here);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Here);
+
+    // This PC as the default: from the list it opens there; in the box already Ctrl+F goes back
+    // to the folder scope.
+    set_search_default(Scope::Computer, cx);
+    view.update(cx, |v, cx| v.set_scope(Scope::Here, cx));
+    out_of_box(cx);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Computer);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Here, "folder scope with subfolders off");
+
+    set_search_subfolders(true, cx);
+    view.update(cx, |v, cx| v.set_scope(Scope::Here, cx));
+    out_of_box(cx);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Computer);
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(
+        scope(cx),
+        Scope::Subfolders,
+        "folder scope with subfolders on"
+    );
 }
 
 fn set_search_default(wanted: crate::explorer::scope::Scope, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.search_default = wanted, cx);
+        });
+    });
+}
+
+fn set_search_subfolders(on: bool, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.search_subfolders = on, cx);
         });
     });
 }
@@ -314,7 +352,10 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\t"));
     cx.simulate_resize(gpui::size(px(1400.), px(800.)));
-    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
     let scope = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.scope());
     let click_box = |cx: &mut VisualTestContext| {
         let at = cx
@@ -330,12 +371,11 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
         cx.run_until_parked();
     };
 
-    set_search_default(Scope::Subfolders, cx);
     click_box(cx);
     assert_eq!(
         scope(cx),
         Scope::Subfolders,
-        "a click starts on the default"
+        "a click starts on the default folder scope (with subfolders)"
     );
     assert!(
         view.update(cx, |v, _| v.query.is_empty()),
@@ -356,13 +396,14 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
     assert_eq!(scope(cx), Scope::Subfolders);
 
     // A box holding a query keeps its scope when clicked.
+    set_search_subfolders(false, cx);
     view.update(cx, |v, cx| v.set_scope(Scope::Here, cx));
     set_search_default(Scope::Here, cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("abc");
     cx.run_until_parked();
     click_list(cx);
-    set_search_default(Scope::Subfolders, cx);
+    set_search_default(Scope::Computer, cx);
     click_box(cx);
     assert_eq!(scope(cx), Scope::Here, "the query's scope stays");
     assert_eq!(view.update(cx, |v, _| v.query.clone()), "abc");

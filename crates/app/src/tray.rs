@@ -75,16 +75,7 @@ pub(crate) fn install_tray(
                 }
                 platform::tray::TrayCommand::NewWindow => {
                     platform::tray::apply_activation_token(cx);
-                    // The setting can keep the menu bringing back the last window instead.
-                    let new = settings::SettingsStore::global(cx)
-                        .read(cx)
-                        .settings
-                        .new_window_opens_new;
-                    if new {
-                        open_where_last(cx, &services);
-                    } else {
-                        open_or_bring_back(cx, &services);
-                    }
+                    new_window_from_tray(cx, &services);
                 }
                 platform::tray::TrayCommand::ToggleTakeover => {
                     toggle_takeover(cx);
@@ -128,6 +119,22 @@ pub(crate) fn install_tray(
         });
     })
     .detach();
+}
+
+/// The icon menu's "New window": another window where "New windows open to" says, or brings back
+/// the window used last when that setting asks for it.
+pub(crate) fn new_window_from_tray(cx: &mut App, services: &Services) {
+    let new = settings::SettingsStore::global(cx)
+        .read(cx)
+        .settings
+        .new_window_opens_new;
+    if new {
+        if open_explorer(cx, services, None, None, Instant::now()) {
+            cx.activate(true);
+        }
+    } else {
+        open_or_bring_back(cx, services);
+    }
 }
 
 /// Brings back the window used last (restored if minimized), or opens one when none is open.

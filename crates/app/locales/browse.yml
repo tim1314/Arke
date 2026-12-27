@@ -565,6 +565,24 @@ scope.section:
   uk: Де шукати
   sk: Hľadať v
   cs: Hledat v
+scope.settings:
+  en: Search scope options
+  zh-TW: 搜尋範圍選項
+  zh-CN: 搜索范围选项
+  de: Suchbereich-Optionen
+  es: Opciones del ámbito de búsqueda
+  pt-BR: Opções do escopo de pesquisa
+  ja: 検索範囲のオプション
+  ru: "Параметры области поиска"
+  fr: "Options de la portée de recherche"
+  ko: "검색 범위 옵션"
+  th: "ตัวเลือกขอบเขตการค้นหา"
+  vi: Tùy chọn phạm vi tìm kiếm
+  it: Opzioni dell'ambito di ricerca
+  pl: Opcje zakresu wyszukiwania
+  uk: Параметри області пошуку
+  sk: Možnosti rozsahu vyhľadávania
+  cs: Možnosti rozsahu hledání
 search.panel:
   en: Search options
   zh-TW: 搜尋選項

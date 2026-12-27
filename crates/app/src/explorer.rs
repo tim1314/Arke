@@ -1440,6 +1440,8 @@ pub(crate) struct DisplayPrefs {
     /// The tab strip is in the title bar (settings): the search is in the path box
     /// (`top_bar.rs`).
     pub(crate) search_in_path: bool,
+    /// "This folder" searches its subfolders too (settings, on by default).
+    search_subfolders: bool,
     /// The pane bar as arranged (`layout.rs`), worked out when the settings change.
     pub(crate) bar: crate::layout::Bar,
 }
@@ -1461,6 +1463,7 @@ impl DisplayPrefs {
             density: settings.density,
             preview_pane: settings.preview_pane,
             search_in_path: top_bar::tabs_in_title_bar_of(settings),
+            search_subfolders: settings.search_subfolders,
             bar: crate::layout::Bar::of(settings),
         }
     }
@@ -1471,6 +1474,7 @@ impl DisplayPrefs {
         self.density = settings.density;
         self.preview_pane = settings.preview_pane;
         self.search_in_path = top_bar::tabs_in_title_bar_of(settings);
+        self.search_subfolders = settings.search_subfolders;
         self.show_extensions = settings.show_extensions;
         self.show_checkboxes = settings.show_checkboxes;
         self.status_chip = settings.status_chip;
@@ -1877,12 +1881,32 @@ impl Explorer {
         (events_tx, dir_service, search, event_loop)
     }
 
+    /// Follows the "Include subfolders" setting while a folder scope is in use.
+    fn sync_search_subfolders(
+        &mut self,
+        language: crate::settings::Language,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.scope(), scope::Scope::Here | scope::Scope::Subfolders) {
+            let want = if self.display.search_subfolders {
+                scope::Scope::Subfolders
+            } else {
+                scope::Scope::Here
+            };
+            if self.scope() != want {
+                self.set_scope(want, cx);
+            }
+        }
+        self.refresh_placeholders(&language.locale(), cx);
+    }
+
     fn on_settings_changed(&mut self, settings: Entity<SettingsStore>, cx: &mut Context<Self>) {
         // Every pane of every window runs this at each change: what it needs is read from the
         // shared settings, which are not copied (only the names map, when it changed).
         // The font or the language change what text measures: the path bar's crumbs are laid out
         // again.
         self.path_bar.forget_crumb_widths();
+        let search_subfolders_was = self.display.search_subfolders;
         let (bar, group, language, remember_views, defaults, show_hidden, hidden_rules) = {
             let settings = &settings.read(cx).settings;
             // Saved SFTP locations may sign in with a key file (settings load after startup).
@@ -1927,6 +1951,9 @@ impl Explorer {
             // Use the language from settings rather than the global locale; main's observer may not
             // have run yet.
             self.refresh_placeholders(&language.locale(), cx);
+        }
+        if self.display.search_subfolders != search_subfolders_was {
+            self.sync_search_subfolders(language, cx);
         }
         // New default sort/view: with per-folder memory on, folders without a remembered view
         // show the defaults and remembered ones keep theirs. With it off, tabs still on the old

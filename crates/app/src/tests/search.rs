@@ -139,6 +139,8 @@ pub(super) fn panel_name(item: crate::explorer::scope::PanelItem) -> String {
     use crate::explorer::scope::PanelItem;
     match item {
         PanelItem::Scope(scope) => scope.label().into_owned(),
+        PanelItem::ScopeSettings => t!("scope.settings").into_owned(),
+        PanelItem::Subfolders => t!("settings.search_subfolders").into_owned(),
         PanelItem::Filter(facet) => filter_name(facet),
         PanelItem::ClearFilters => t!("filter.clear_all").into_owned(),
         PanelItem::Contents => t!("filter.contents_tip").into_owned(),
@@ -161,6 +163,15 @@ pub(super) fn filter_name(facet: arke_core::index_query::Facet) -> String {
     .into_owned()
 }
 
+/// Sets the persisted "Include subfolders" setting.
+pub(super) fn set_search_subfolders(cx: &mut VisualTestContext, on: bool) {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.search_subfolders = on, cx);
+        });
+    });
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn live_filter_small_and_large_directories(cx: &mut TestAppContext) {
@@ -178,6 +189,7 @@ fn live_filter_small_and_large_directories(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\f");
     wait_until(cx, &view, "load", loaded(r"C:\f"));
+    set_search_subfolders(cx, false);
 
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("bra");
@@ -228,6 +240,7 @@ fn live_filter_ignores_case(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, shell, r"C:\f");
     wait_until(cx, &view, "load", loaded(r"C:\f"));
+    set_search_subfolders(cx, false);
 
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("Heronite");
@@ -387,6 +400,7 @@ fn filter_chips_and_content_search(cx: &mut TestAppContext) {
     fs.set_content(r"C:\c\sub\deep.md", b"# notes\nold invoice 7\n".to_vec());
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\c");
     wait_until(cx, &view, "load", loaded(r"C:\c"));
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     let chip = |cx: &mut VisualTestContext, facet: Facet, term: Option<&str>| {
         cx.update(|window, cx| {
@@ -452,6 +466,7 @@ fn network_content_search_reads_files_at_once(cx: &mut TestAppContext) {
     fs.hang(r"\\nas\share\a.txt");
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"\\nas\share");
     wait_until(cx, &view, "load", loaded(r"\\nas\share"));
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("invoice");
     cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_contents(window, cx)));
@@ -492,6 +507,7 @@ fn content_search_finds_text_inside_documents(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\c");
     wait_until(cx, &view, "load", loaded(r"C:\c"));
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("invoice");
     cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_contents(window, cx)));
@@ -576,13 +592,21 @@ fn ctrl_k_searches_the_whole_computer(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes("ctrl-k");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
-    // Ctrl+F with the cursor already in the box goes back to this folder (#388).
+    // Ctrl+F with the cursor already in the box goes back to the folder scope, which includes
+    // subfolders by default (#388).
     cx.simulate_keystrokes("ctrl-f");
     view.update(cx, |v, _| {
-        assert_eq!(v.scope(), Scope::Here);
+        assert_eq!(v.scope(), Scope::Subfolders);
         assert_eq!(v.query, "report", "the text stays");
     });
     assert!(in_box(cx));
+    // With "Include subfolders" off, Ctrl+F goes back to this folder alone.
+    set_search_subfolders(cx, false);
+    cx.simulate_keystrokes("ctrl-k");
+    cx.run_until_parked();
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
+    cx.simulate_keystrokes("ctrl-f");
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
 }
 
 /// #388: Ctrl+F from this PC or subfolders with the cursor in the box (and the scope strip open)
@@ -597,23 +621,23 @@ fn ctrl_f_in_the_box_returns_to_this_folder(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\t"));
     let in_box = in_search_box;
     cx.simulate_keystrokes("ctrl-f");
-    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
     cx.simulate_keystrokes("ctrl-k");
     cx.run_until_parked();
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
     assert!(in_box(cx));
     cx.simulate_keystrokes("ctrl-f");
     cx.run_until_parked();
-    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
     assert!(in_box(cx));
     // Pressed again in this folder: only selects the box's text, the scope stays.
     cx.simulate_keystrokes("ctrl-f");
-    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
-    // Subfolders too.
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
+    // Ctrl+Shift+F searches subfolders too.
     cx.simulate_keystrokes("ctrl-shift-f");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
     cx.simulate_keystrokes("ctrl-f");
-    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
     // From the list: focus the box, scope unchanged.
     cx.simulate_keystrokes("ctrl-k down");
     cx.run_until_parked();
@@ -621,6 +645,15 @@ fn ctrl_f_in_the_box_returns_to_this_folder(cx: &mut TestAppContext) {
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
     cx.simulate_keystrokes("ctrl-f");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
+    assert!(in_box(cx));
+
+    // With "Include subfolders" off, Ctrl+F in the box goes back to this folder alone.
+    set_search_subfolders(cx, false);
+    cx.simulate_keystrokes("ctrl-k");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-f");
+    cx.run_until_parked();
+    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
     assert!(in_box(cx));
 }
 
@@ -682,6 +715,7 @@ fn content_search_on_an_indexed_share_uses_the_index(cx: &mut TestAppContext) {
     // share again whenever it refreshes, which says nothing about the search.
     let team = Path::new(r"\\nas\share\team");
     let listed = fs.listings_of(team);
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("invoice");
     cx.update(|window, cx| {
@@ -737,9 +771,9 @@ fn whole_computer_search_includes_chosen_network_locations(cx: &mut TestAppConte
     });
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("report");
-    // Into the search panel, End: the last scope (this PC).
+    // Into the search panel; Right goes from the folder scope to this PC.
     cx.simulate_keystrokes("alt-down");
-    cx.simulate_keystrokes("end");
+    cx.simulate_keystrokes("right");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Computer));
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -780,8 +814,8 @@ fn whole_computer_search_includes_chosen_network_locations(cx: &mut TestAppConte
     }
 }
 
-/// Search box scope: this folder, subfolders, whole PC (index) from the search panel, keeping the
-/// query.
+/// Search box scope: this folder (with subfolders by default) and this PC (index) from the search
+/// panel, keeping the query.
 /// Whole-PC results open with Enter in the default app; Shift+Enter opens the containing folder
 /// and selects the item. Ctrl+T lists only locations, not files.
 #[gpui::test]
@@ -814,24 +848,23 @@ fn search_box_scopes_reach_the_whole_computer(cx: &mut TestAppContext) {
     });
     assert!(!global.update(cx, |g, _| g.enabled()), "off by default");
 
-    // This folder, subfolders, whole PC; the query stays.
+    // This folder (with subfolders, on by default), then whole PC; the query stays.
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("quarterly");
-    view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
-    // Alt+Down goes into the search panel, onto the selected scope; Right selects the next one.
-    cx.simulate_keystrokes("alt-down");
-    cx.simulate_keystrokes("right");
     wait_until(cx, &view, "nothing found in subfolders", |v| {
         v.scope() == Scope::Subfolders && v.search.results.as_ref().is_some_and(|r| !r.searching)
     });
     view.update(cx, |v, _| assert!(final_hits(v).is_empty()));
+    // Alt+Down goes into the search panel, onto the selected (folder) scope; Right selects this
+    // PC.
+    cx.simulate_keystrokes("alt-down");
     cx.simulate_keystrokes("right");
     view.update(cx, |v, _| {
         assert_eq!(v.scope(), Scope::Computer);
         assert_eq!(v.query, "quarterly");
         assert!(v.search.results.is_none(), "index not enabled yet");
     });
-    // Left goes back, Right forward again; typing goes on into the box, Esc closes the panel.
+    // Left goes back to the folder scope (subfolders), Right forward again; Esc closes the panel.
     cx.simulate_keystrokes("left");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Subfolders));
     cx.simulate_keystrokes("right");
@@ -898,6 +931,7 @@ fn search_panel_keyboard(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\k");
     wait_until(cx, &view, "load", loaded(r"C:\k"));
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     cx.run_until_parked();
     let state = panel_read;
@@ -1149,6 +1183,7 @@ fn no_filter_match_offers_wider_scopes(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\w\sub", vec![file("needle.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
+    set_search_subfolders(cx, false);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("needle");
     wait_until(cx, &view, "no filter match", |v| view_names(v).is_empty());
@@ -1161,6 +1196,219 @@ fn no_filter_match_offers_wider_scopes(cx: &mut TestAppContext) {
         v.scope() == Scope::Subfolders && final_hits(v) == [r"sub\needle.txt"]
     });
     view.update(cx, |v, _| assert_eq!(v.query, "needle"));
+}
+
+/// The search panel offers only "This folder" and "This PC"; "Include subfolders" is a checked
+/// switch in the gear's popup, toggled by mouse and keyboard, and closes on Esc or outside click.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one test walks the whole scope settings popup flow"
+)]
+fn search_scope_has_two_segments_and_a_subfolders_switch(cx: &mut TestAppContext) {
+    use crate::explorer::scope::{PanelItem, Scope};
+    use gpui::{Modifiers, point, px};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![dir("sub"), file("top.txt", 1)]);
+    fs.insert_dir(r"C:\p\sub", vec![file("inside.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let setting = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .search_subfolders
+        })
+    };
+    let checkbox = |cx: &mut VisualTestContext| -> Option<bool> {
+        screen::connect(cx);
+        let screen = screen::Screen::read(cx);
+        screen
+            .with_role("CheckBox")
+            .find(|n| n.label() == t!("settings.search_subfolders"))
+            .map(|n| n.toggled() == Some("True"))
+    };
+    assert!(setting(cx), "include subfolders is on by default");
+
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-settings").is_some());
+    assert!(
+        cx.debug_bounds("scope-subfolders").is_none(),
+        "the closed popup has no switch, and the scope row has no third segment"
+    );
+    screen::connect(cx);
+    let radios: Vec<String> = screen::Screen::read(cx)
+        .with_role("RadioButton")
+        .filter(|n| {
+            [
+                t!("scope.here"),
+                t!("scope.subfolders"),
+                t!("scope.computer"),
+            ]
+            .iter()
+            .any(|name| n.label() == &**name)
+        })
+        .map(|n| n.label().to_owned())
+        .collect();
+    assert_eq!(
+        radios,
+        [
+            t!("scope.here").into_owned(),
+            t!("scope.computer").into_owned()
+        ],
+        "only two visible scopes"
+    );
+
+    cx.simulate_input("inside");
+    wait_until(cx, &view, "found in subfolders", |v| {
+        v.scope() == Scope::Subfolders && final_hits(v) == [r"sub\inside.txt"]
+    });
+
+    // Keyboard: End lands on the settings button, Enter opens the popup, Down moves to the
+    // checkbox, Enter unchecks it and the folder scope follows.
+    cx.simulate_keystrokes("alt-down end");
+    assert_eq!(
+        panel_read(cx),
+        (true, Some(panel_name(PanelItem::ScopeSettings)), None)
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-settings-popup").is_some());
+    assert!(cx.debug_bounds("scope-subfolders").is_some());
+    assert_eq!(checkbox(cx), Some(true), "checked by default");
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        panel_read(cx),
+        (true, Some(panel_name(PanelItem::Subfolders)), None)
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!setting(cx), "Enter unchecks include subfolders");
+    assert_eq!(checkbox(cx), Some(false));
+    view.update(cx, |v, _| {
+        assert_eq!(v.scope(), Scope::Here, "the folder scope follows");
+        assert!(final_hits(v).is_empty());
+    });
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "found in subfolders again", |v| {
+        v.scope() == Scope::Subfolders && final_hits(v) == [r"sub\inside.txt"]
+    });
+    assert!(setting(cx));
+    assert_eq!(checkbox(cx), Some(true));
+
+    // Esc closes the popup first, the panel second.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-settings-popup").is_none());
+    assert!(panel_shown(cx), "the panel stays");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!panel_shown(cx), "Esc closes the panel");
+
+    // Mouse: the gear opens it, clicking outside closes it; clicking the gear closes it too.
+    cx.simulate_keystrokes("alt-down");
+    cx.run_until_parked();
+    let gear = cx
+        .debug_bounds("scope-settings")
+        .expect("gear drawn")
+        .center();
+    cx.simulate_click(gear, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-settings-popup").is_some());
+    let switch = cx
+        .debug_bounds("scope-subfolders")
+        .expect("switch drawn")
+        .center();
+    cx.simulate_click(switch, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!setting(cx), "clicking the box unchecks include subfolders");
+    assert!(
+        cx.debug_bounds("scope-settings-popup").is_some(),
+        "the popup stays open"
+    );
+    cx.simulate_click(switch, Modifiers::none());
+    cx.run_until_parked();
+    assert!(setting(cx), "clicking it again checks it");
+    assert_eq!(checkbox(cx), Some(true));
+    let panel = view
+        .update(cx, |v, _| {
+            v.panel_geometry_for_test(arke_core::index_query::Facet::Type)
+                .0
+        })
+        .expect("panel drawn");
+    cx.simulate_click(
+        point(panel.right() - px(24.), panel.top() + px(8.)),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("scope-settings-popup").is_none(),
+        "a press outside closes the popup"
+    );
+    assert!(panel_shown(cx), "the panel stays");
+    cx.simulate_click(gear, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-settings-popup").is_some());
+    cx.simulate_click(gear, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("scope-settings-popup").is_none(),
+        "press on the gear closes it"
+    );
+}
+
+/// Alt+S flips "Include subfolders" in the folder scope (or returns to it from this PC), and
+/// Ctrl+Shift+F turns subfolders back on.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn search_mode_keys_follow_include_subfolders(cx: &mut TestAppContext) {
+    use crate::explorer::scope::Scope;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![dir("sub"), file("top.txt", 1)]);
+    fs.insert_dir(r"C:\p\sub", vec![file("inside.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let setting = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .search_subfolders
+        })
+    };
+    let scope = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.scope());
+
+    cx.simulate_keystrokes("alt-s");
+    cx.run_until_parked();
+    assert!(!setting(cx));
+    assert_eq!(scope(cx), Scope::Here);
+    cx.simulate_keystrokes("alt-s");
+    cx.run_until_parked();
+    assert!(setting(cx));
+    assert_eq!(scope(cx), Scope::Subfolders);
+
+    // A change from Settings follows into a pane on a folder scope.
+    set_search_subfolders(cx, false);
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Here);
+
+    // Ctrl+Shift+F turns subfolders back on and searches them.
+    cx.simulate_keystrokes("ctrl-shift-f");
+    cx.run_until_parked();
+    assert!(setting(cx));
+    assert_eq!(scope(cx), Scope::Subfolders);
+
+    // From this PC, Alt+S returns to the folder scope without toggling the setting.
+    cx.simulate_keystrokes("ctrl-k");
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Computer);
+    cx.simulate_keystrokes("alt-s");
+    cx.run_until_parked();
+    assert_eq!(scope(cx), Scope::Subfolders);
+    assert!(setting(cx));
 }
 
 /// A filter's menu closes on a press anywhere outside it, like any menu: blank space in the

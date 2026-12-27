@@ -1111,6 +1111,9 @@ pub(crate) struct Settings {
     pub(crate) external_preview_switch: String,
     /// Where the search box searches when Ctrl+F opens it (#513).
     pub(crate) search_default: crate::explorer::scope::Scope,
+    /// "This folder" also searches its subfolders. On by default; off searches only the folder
+    /// shown.
+    pub(crate) search_subfolders: bool,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
@@ -1542,6 +1545,7 @@ impl Default for Settings {
             external_preview: String::new(),
             external_preview_switch: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
+            search_subfolders: true,
             global_search: false,
             search_network: Vec::new(),
             search_network_auto: true,

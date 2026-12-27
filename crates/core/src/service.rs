@@ -667,7 +667,7 @@ impl Job {
             let dir = path.clone();
             let outdated = listed.outdated;
             watch_pool().execute(Box::new(move || {
-                job.watch_dir(&dir, opts.show_hidden, outdated)
+                job.watch_dir(&dir, opts.show_hidden, outdated);
             }));
         }
 

@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! Search box scope: **this folder** (live filter), **subfolders** (background walk),
-//! **this PC** (index).
+//! Search box scope: **this folder** (live filter, and the folders inside it when "Include
+//! subfolders" is on, which it is by default) and **this PC** (index).
 //!
 //! This is the only place to find files; scopes differ only in reach (Ctrl+T is just "go to").
 //! While the box has focus the search panel shows below it: where to search, the filters
 //! (`explorer/filters.rs`) and, for "this PC", index status (building, live updates, rebuild,
-//! background service).
+//! background service). The "Include subfolders" switch lives in the gear's popup beside the
+//! two scope segments.
 //!
 //! Keyboard: Tab passes the panel by, from the box to the window's next stop, as in File
 //! Explorer (#795). Alt+Down, or Enter in the empty box, moves into it on the selected scope;
@@ -31,11 +32,12 @@ use arke_core::index_query::Facet;
 use arke_core::index_service::{Listed, OpenSearch};
 use arke_core::{Entry, EntryKind, SearchHit, SearchResults};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, SharedString, Window, actions, anchored, deferred, div,
-    prelude::*, svg,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, SharedString, Window, actions, anchored,
+    deferred, div, prelude::*, svg,
 };
 use rust_i18n::t;
+use smallvec::{SmallVec, smallvec};
 
 use super::filters::PanelGeometry;
 use super::search_select::Fresh;
@@ -99,6 +101,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanelItem {
     Scope(Scope),
+    /// The scope settings button (gear).
+    ScopeSettings,
+    /// "Include subfolders" in the scope settings popup.
+    Subfolders,
     /// "This PC": live updates (background service).
     IndexService,
     /// "This PC": rebuild the index.
@@ -108,8 +114,17 @@ pub(crate) enum PanelItem {
     Contents,
 }
 
+/// One row of the search panel's keyboard stops (at most a handful of items).
+pub(crate) type PanelRow = SmallVec<[PanelItem; 8]>;
+/// The panel's keyboard stops, top to bottom (at most five rows).
+pub(crate) type PanelRows = SmallVec<[PanelRow; 8]>;
+
 /// The search panel's own state: the filter menu open in it and its highlighted row, the
 /// keyboard position, where it was drawn, and whether it is open or was dismissed.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent panel state flags read clearer than a state machine"
+)]
 pub(super) struct SearchPanel {
     /// Filter whose menu is open in the panel.
     pub(super) menu: Option<Facet>,
@@ -118,6 +133,8 @@ pub(super) struct SearchPanel {
     /// Whether that row is lit: only once a key moved it or the menu was opened with the keys.
     /// Opened with the mouse, the row under the pointer is the only one lit.
     pub(super) menu_keys: bool,
+    /// The scope settings popup (under the gear) is open.
+    pub(super) scope_settings_open: bool,
     /// Keyboard focus inside the panel (Alt+Down from the box). Mouse use keeps focus in the box so
     /// typing goes on there.
     pub(super) focus: FocusHandle,
@@ -138,6 +155,7 @@ impl SearchPanel {
             menu: None,
             menu_cursor: 0,
             menu_keys: false,
+            scope_settings_open: false,
             focus,
             cursor: PanelItem::Scope(Scope::Here),
             geometry: Rc::default(),
@@ -151,6 +169,7 @@ impl SearchPanel {
         self.dismissed = false;
         self.strip_open = true;
         self.menu = None;
+        self.scope_settings_open = false;
         self.cursor = at;
     }
 
@@ -158,6 +177,7 @@ impl SearchPanel {
     const fn dismiss(&mut self) {
         self.dismissed = true;
         self.strip_open = false;
+        self.scope_settings_open = false;
     }
 }
 
@@ -179,7 +199,7 @@ pub(crate) enum Move {
 /// Where `mv` from `at` lands in `rows` (non-empty rows, top to bottom); `None` leaves the panel
 /// for the box (up from the first row, Tab past the last, Shift+Tab before the first). Left and
 /// right stop at the ends of a row; up and down keep the column as far as the row reaches.
-pub(crate) fn step(rows: &[Vec<PanelItem>], at: PanelItem, mv: Move) -> Option<PanelItem> {
+pub(crate) fn step(rows: &[PanelRow], at: PanelItem, mv: Move) -> Option<PanelItem> {
     let (r, c) = rows
         .iter()
         .enumerate()
@@ -234,7 +254,9 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    const ALL: [Self; 3] = [Self::Here, Self::Subfolders, Self::Computer];
+    /// The scopes the panel offers as segments: "This folder" (with or without its subfolders,
+    /// depending on the setting) and "This PC".
+    const SEGMENTS: [Self; 2] = [Self::Here, Self::Computer];
 
     pub(crate) fn label(self) -> Cow<'static, str> {
         match self {
@@ -368,6 +390,63 @@ impl PcQuery {
 }
 
 impl Explorer {
+    /// Whether "This folder" searches its subfolders too (settings, on by default).
+    pub(crate) fn search_subfolders_enabled(cx: &App) -> bool {
+        crate::settings::SettingsStore::try_global(cx)
+            .is_none_or(|s| s.read(cx).settings.search_subfolders)
+    }
+
+    /// The scope the "This folder" segment stands for: this folder and its subfolders while
+    /// "Include subfolders" is on, else only this folder.
+    pub(crate) fn effective_folder_scope(cx: &App) -> Scope {
+        if Self::search_subfolders_enabled(cx) {
+            Scope::Subfolders
+        } else {
+            Scope::Here
+        }
+    }
+
+    /// The panel item of the visible scope: "This folder" stands for both Here and Subfolders.
+    const fn scope_item(&self) -> PanelItem {
+        match self.scope() {
+            Scope::Computer => PanelItem::Scope(Scope::Computer),
+            Scope::Here | Scope::Subfolders => PanelItem::Scope(Scope::Here),
+        }
+    }
+
+    /// Closes the scope settings popup, putting the keyboard back on its button.
+    pub(super) fn close_scope_settings(&mut self) {
+        self.panel.scope_settings_open = false;
+        if self.panel.cursor == PanelItem::Subfolders {
+            self.panel.cursor = PanelItem::ScopeSettings;
+        }
+    }
+
+    /// Selects the scope a visible segment stands for: "This folder" follows the include-subfolders
+    /// setting; "This PC" is itself.
+    fn select_scope_segment(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        let target = match scope {
+            Scope::Computer => Scope::Computer,
+            Scope::Here | Scope::Subfolders => Self::effective_folder_scope(cx),
+        };
+        self.set_scope(target, cx);
+    }
+
+    /// Persists "Include subfolders" and, while a folder scope is in use, switches to what the
+    /// setting now means.
+    pub(crate) fn set_search_subfolders(&mut self, on: bool, cx: &mut Context<Self>) {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.search_subfolders = on, cx);
+        });
+        if matches!(self.scope(), Scope::Here | Scope::Subfolders) {
+            let target = if on { Scope::Subfolders } else { Scope::Here };
+            if self.scope() != target {
+                self.set_scope(target, cx);
+            }
+        }
+        cx.notify();
+    }
+
     /// The scope the box shows: the one waiting for the first character, else the one in use.
     pub(crate) const fn scope(&self) -> Scope {
         match self.search.waiting {
@@ -467,7 +546,7 @@ impl Explorer {
             // Already waiting for subfolders: the box names the new root all the same.
             self.refresh_placeholders(&rust_i18n::locale(), cx);
         }
-        self.panel.cursor = PanelItem::Scope(Scope::Subfolders);
+        self.panel.cursor = PanelItem::Scope(Scope::Here);
         self.focus_filter_input(window, cx);
     }
 
@@ -520,16 +599,23 @@ impl Explorer {
         if self.shows_shelf() {
             return;
         }
-        let at = PanelItem::Scope(self.scope());
+        let at = self.scope_item();
         self.focus_panel(at, window, cx);
     }
 
     /// Keyboard stops of the panel, row by row, as drawn.
-    pub(crate) fn panel_rows(&self, cx: &App) -> Vec<Vec<PanelItem>> {
-        let mut rows = vec![Scope::ALL.map(PanelItem::Scope).to_vec()];
+    pub(crate) fn panel_rows(&self, cx: &App) -> PanelRows {
+        let mut rows: PanelRows = smallvec![smallvec![
+            PanelItem::Scope(Scope::Here),
+            PanelItem::Scope(Scope::Computer),
+            PanelItem::ScopeSettings,
+        ]];
+        if self.panel.scope_settings_open {
+            rows.push(smallvec![PanelItem::Subfolders]);
+        }
         if self.scope() == Scope::Computer {
             let (service, rebuild) = index_control_state(cx);
-            let controls: Vec<PanelItem> = [
+            let controls: PanelRow = [
                 service.map(|_| PanelItem::IndexService),
                 rebuild.then_some(PanelItem::IndexRebuild),
             ]
@@ -540,25 +626,30 @@ impl Explorer {
                 rows.push(controls);
             }
         }
-        let mut filters: Vec<PanelItem> = super::filters::FACETS.map(PanelItem::Filter).to_vec();
+        let mut filters: PanelRow = super::filters::FACETS
+            .into_iter()
+            .map(PanelItem::Filter)
+            .collect();
         if self.any_filter() {
             filters.push(PanelItem::ClearFilters);
         }
         rows.push(filters);
-        rows.push(vec![PanelItem::Contents]);
+        rows.push(smallvec![PanelItem::Contents]);
         rows
     }
 
     /// The keyboard position, moved to a neighbour when its item went away (Clear filters after
     /// clearing, index controls after leaving "this PC").
-    pub(crate) fn panel_at(&self, rows: &[Vec<PanelItem>]) -> PanelItem {
+    pub(crate) fn panel_at(&self, rows: &[PanelRow]) -> PanelItem {
         let at = self.panel.cursor;
         if rows.iter().any(|row| row.contains(&at)) {
             return at;
         }
         match at {
             PanelItem::ClearFilters => PanelItem::Filter(Facet::Date),
-            _ => PanelItem::Scope(self.scope()),
+            PanelItem::Subfolders => PanelItem::ScopeSettings,
+            PanelItem::Scope(Scope::Subfolders) => PanelItem::Scope(Scope::Here),
+            _ => self.scope_item(),
         }
     }
 
@@ -569,9 +660,27 @@ impl Explorer {
         cx.notify();
     }
 
+    /// Opens or closes the scope settings popup, closing any filter menu.
+    fn toggle_scope_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel.scope_settings_open {
+            self.close_scope_settings();
+        } else {
+            self.panel.menu = None;
+            self.panel.scope_settings_open = true;
+            self.panel.dismissed = false;
+            self.panel.strip_open = true;
+        }
+        self.panel.cursor = PanelItem::ScopeSettings;
+        if !self.panel.focus.is_focused(window) {
+            self.keep_filter_focus(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Back to the box, the panel staying open.
     fn panel_to_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panel.menu = None;
+        self.close_scope_settings();
         self.keep_filter_focus(window, cx);
     }
 
@@ -624,14 +733,28 @@ impl Explorer {
             return;
         };
         match (next, mv) {
-            // Scopes are radio buttons: Left, Right, Home and End select.
+            // Scopes are radio buttons: Left, Right, Home and End select. The settings button is
+            // only a stop; "Include subfolders" switches the folder scope.
             (PanelItem::Scope(scope), Move::Left | Move::Right | Move::Home | Move::End) => {
                 self.panel.cursor = next;
-                self.set_scope(scope, cx);
+                self.close_scope_settings();
+                self.select_scope_segment(scope, cx);
             }
             // Coming into the scope row from another row: the selected one.
-            (PanelItem::Scope(_), _) => self.panel.cursor = PanelItem::Scope(self.scope()),
-            _ => self.panel.cursor = next,
+            (PanelItem::Scope(_), _) => {
+                self.close_scope_settings();
+                self.panel.cursor = self.scope_item();
+            }
+            (PanelItem::ScopeSettings, _) => {
+                self.panel.cursor = PanelItem::ScopeSettings;
+            }
+            (PanelItem::Subfolders, _) => {
+                self.panel.cursor = PanelItem::Subfolders;
+            }
+            _ => {
+                self.close_scope_settings();
+                self.panel.cursor = next;
+            }
         }
         cx.notify();
     }
@@ -644,7 +767,12 @@ impl Explorer {
         }
         let rows = self.panel_rows(cx);
         match self.panel_at(&rows) {
-            PanelItem::Scope(scope) => self.set_scope(scope, cx),
+            PanelItem::Scope(scope) => self.select_scope_segment(scope, cx),
+            PanelItem::ScopeSettings => self.toggle_scope_settings(window, cx),
+            PanelItem::Subfolders => {
+                let on = !Self::search_subfolders_enabled(cx);
+                self.set_search_subfolders(on, cx);
+            }
             PanelItem::Filter(facet) => self.toggle_filter_menu(facet, true, window, cx),
             PanelItem::ClearFilters => {
                 self.clear_filters(window, cx);
@@ -675,6 +803,11 @@ impl Explorer {
     /// Esc: closes the open menu, else the panel (back to the box, which keeps its text).
     fn panel_close(&mut self, _: &PanelClose, window: &mut Window, cx: &mut Context<Self>) {
         if self.panel.menu.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.panel.scope_settings_open {
+            self.close_scope_settings();
             cx.notify();
             return;
         }
@@ -714,6 +847,7 @@ impl Explorer {
         });
         self.query = arke_core::index_query::join_conditions(&self.filter_terms, &typed);
         self.panel.menu = None;
+        self.close_scope_settings();
         self.panel.strip_open = false;
         self.on_query_changed(cx);
         self.keep_filter_focus(window, cx);
@@ -1072,7 +1206,7 @@ impl Explorer {
                 div()
                     .text_size(theme::fs_15())
                     .text_color(theme::text_muted())
-                    .child(t!("scope.computer_off").to_string()),
+                    .child(t!("scope.computer_off")),
             )
             .child(
                 div()
@@ -1080,21 +1214,18 @@ impl Explorer {
                     .text_center()
                     .text_size(theme::fs_12())
                     .text_color(theme::text_subtle())
-                    .child(t!("search.index_enable_tip").to_string()),
+                    .child(t!("search.index_enable_tip")),
             )
             .child(Self::own_press(
-                crate::components::Button::new(
-                    "scope-enable-index",
-                    t!("scope.enable").into_owned(),
-                )
-                .variant(crate::components::ButtonVariant::Primary)
-                .size(crate::components::ButtonSize::Regular)
-                .into_div()
-                .mt(theme::s_8())
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    GlobalSearch::enable(cx);
-                    this.run_global(cx);
-                })),
+                crate::components::Button::new("scope-enable-index", t!("scope.enable"))
+                    .variant(crate::components::ButtonVariant::Primary)
+                    .size(crate::components::ButtonSize::Regular)
+                    .into_div()
+                    .mt(theme::s_8())
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        GlobalSearch::enable(cx);
+                        this.run_global(cx);
+                    })),
                 cx,
             ))
             .into_any_element()
@@ -1160,7 +1291,7 @@ impl Explorer {
         let scope = self.scope();
         let folder = match scope {
             Scope::Here => self.folder_label(),
-            Scope::Subfolders => self.search_in_name(),
+            Scope::Subfolders => self.search_in_name().or_else(|| self.folder_label()),
             Scope::Computer => None,
         };
         folder.unwrap_or_else(|| scope.label().to_string())
@@ -1271,7 +1402,7 @@ impl Explorer {
             div()
                 .id("scope-chip")
                 .a11y_button(t!("scope.chip_tip"))
-                .aria_description(scope.label().to_string())
+                .aria_description(scope.label())
                 .h(theme::s_20())
                 .px(theme::s_6())
                 .flex()
@@ -1343,7 +1474,7 @@ impl Explorer {
         scope: Scope,
         on: bool,
         at: bool,
-        key: Option<String>,
+        key: Option<&SharedString>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
@@ -1390,9 +1521,18 @@ impl Explorer {
                         theme::text_muted()
                     }),
             )
-            .child(div().min_w_0().truncate().child(scope.label().to_string()))
+            .child(div().min_w_0().truncate().child(scope.label()))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.set_scope(scope, cx);
+                this.close_scope_settings();
+                this.panel.menu = None;
+                this.set_scope(
+                    if scope == Scope::Computer {
+                        Scope::Computer
+                    } else {
+                        Self::effective_folder_scope(cx)
+                    },
+                    cx,
+                );
                 this.panel.cursor = PanelItem::Scope(scope);
                 if !this.panel.focus.is_focused(window) {
                     this.keep_filter_focus(window, cx);
@@ -1401,24 +1541,21 @@ impl Explorer {
             .into_any_element()
     }
 
-    /// The keys that choose each scope, in the order of [`Scope::ALL`], as set in Settings
-    /// (`None`: cleared).
-    fn scope_keys(cx: &App) -> [Option<String>; 3] {
-        let overrides = crate::settings::SettingsStore::try_global(cx)
-            .map_or_else(Default::default, |s| s.read(cx).settings.shortcuts.clone());
-        ["focus_filter", "focus_search", "focus_computer_search"].map(|id| {
-            crate::commands::find(id)
-                .and_then(|command| crate::commands::shown_key(command, &overrides, cx))
-        })
+    /// The keys that choose each visible scope, in the order of [`Scope::SEGMENTS`], as set in
+    /// Settings (`None`: cleared).
+    fn scope_keys(cx: &App) -> [Option<SharedString>; 2] {
+        ["focus_filter", "focus_computer_search"]
+            .map(|id| crate::commands::key_now(id, cx).map(SharedString::from))
     }
 
     /// The keys that choose each scope, under its segment, as they are set in Settings (#1033): a
     /// segment is too narrow to hold its name and "Ctrl+Shift+F" side by side. A scope whose key
     /// was cleared leaves its place empty, so the others stay under their segments.
-    fn scope_keys_row(keys: [Option<String>; 3]) -> AnyElement {
-        let cells = keys.into_iter().enumerate().map(|(ix, key)| {
+    fn scope_keys_row(keys: &[Option<SharedString>; 2]) -> AnyElement {
+        let cells = keys.iter().enumerate().map(|(ix, key)| {
             div().flex_1().min_w_0().flex().justify_center().children(
-                key.map(|key| crate::components::Keycap::new(key).readable(("scope-key", ix))),
+                key.as_ref()
+                    .map(|key| crate::components::Keycap::new(key).readable(("scope-key", ix))),
             )
         });
         // The track's padding and gap, so each key is centered under its segment.
@@ -1431,8 +1568,130 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// The gear beside the scope segments: opens the scope settings popup.
+    fn render_scope_settings_button(
+        &self,
+        cursor: Option<PanelItem>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.panel.scope_settings_open;
+        let at = cursor == Some(PanelItem::ScopeSettings);
+        let label = t!("scope.settings");
+        let button =
+            crate::components::IconButton::new("scope-settings", Icon::Settings, label.clone())
+                .size(crate::components::IconButtonSize::Medium)
+                .selected(open)
+                .into_div()
+                .relative()
+                .a11y_open_close(open, cx.entity().downgrade(), |this, window, cx| {
+                    this.toggle_scope_settings(window, cx);
+                })
+                .when(at, |d| {
+                    d.aria_active_descendant().shadow(theme::focus_ring())
+                })
+                .when(!open, |d| d.tooltip_below(label))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.toggle_scope_settings(window, cx);
+                }))
+                .child(super::filters::scope_settings_measure(&self.panel.geometry));
+        div()
+            .h(theme::h_ctl_md() + theme::s_4())
+            .flex()
+            .items_center()
+            .child(button)
+            .into_any_element()
+    }
+
+    /// The scope settings popup, placed under the gear. Drawn last inside the panel so it covers
+    /// what is below its button.
+    fn render_scope_settings_popup(
+        &self,
+        cursor: Option<PanelItem>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.panel.scope_settings_open {
+            return None;
+        }
+        let width = theme::width_for_text(220.);
+        let (left, top) = self.panel.geometry.borrow().scope_popup_rect(width)?;
+        let on = Self::search_subfolders_enabled(cx);
+        let at = cursor == Some(PanelItem::Subfolders);
+        let label = t!("settings.search_subfolders");
+        let this = cx.entity().downgrade();
+        let checkbox = crate::components::Checkbox::new("scope-subfolders", label, on)
+            .claim(at)
+            .on_toggle(move |want, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.panel.cursor = PanelItem::Subfolders;
+                    this.set_search_subfolders(want, cx);
+                    if !this.panel.focus.is_focused(window) {
+                        this.keep_filter_focus(window, cx);
+                    }
+                    cx.notify();
+                });
+            });
+        Some(
+            div()
+                .absolute()
+                .left(left)
+                .top(top)
+                .child(
+                    div()
+                        .id("scope-settings-popup")
+                        .debug_selector(|| "scope-settings-popup".to_owned())
+                        .a11y(gpui::Role::Group, t!("scope.settings"))
+                        .occlude()
+                        .min_w(width)
+                        .p(theme::s_8())
+                        .flex()
+                        .flex_col()
+                        .rounded(theme::r_12())
+                        .bg(theme::overlay())
+                        .shadow(theme::elev_menu())
+                        .ui_font()
+                        .text_size(theme::fs_13())
+                        .text_color(theme::text())
+                        .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        // A press anywhere else closes it, like any menu. Its own button is left
+                        // to the button's click, which closes it (closing here would reopen it).
+                        .on_mouse_down_out({
+                            let geometry = Rc::clone(&self.panel.geometry);
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                if !geometry.borrow().on_scope_settings(e.position)
+                                    && this.panel.scope_settings_open
+                                {
+                                    this.close_scope_settings();
+                                    cx.notify();
+                                }
+                            })
+                        })
+                        .child(
+                            div()
+                                .rounded(theme::r_4())
+                                .px(theme::s_4())
+                                .py(theme::s_4())
+                                .when(at, |d| d.shadow(theme::focus_ring()))
+                                .child(checkbox),
+                        )
+                        // A dropdown's list appears as a menu does: a short fade in place.
+                        .with_animation(
+                            ("scope-settings-appear", 0usize),
+                            crate::motion::menu_enter(),
+                            crate::motion::fade_in,
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The search panel below the focused box (floats over the content): where to search, what
     /// that scope does (index status for "this PC"), the filters, and a keyboard hint.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the strip is one layout: segments, keys, settings, status and footer"
+    )]
     pub(super) fn render_scope_strip(
         &self,
         box_width: Pixels,
@@ -1445,26 +1704,55 @@ impl Explorer {
         // The keyboard position, while the panel has focus and no menu is open.
         let cursor = (keyboard && self.panel.menu.is_none()).then(|| self.panel_at(&rows));
         let keys = Self::scope_keys(cx);
-        let mut shortcuts = keys.clone().into_iter();
-        let segments = Scope::ALL.map(|scope| {
+        let mut shortcuts = keys.iter().map(Option::as_ref);
+        let folder_on = matches!(current, Scope::Here | Scope::Subfolders);
+        let segments = Scope::SEGMENTS.map(|scope| {
+            let on = if scope == Scope::Computer {
+                current == Scope::Computer
+            } else {
+                folder_on
+            };
             Self::scope_segment(
                 scope,
-                scope == current,
+                on,
                 cursor == Some(PanelItem::Scope(scope)),
                 shortcuts.next().flatten(),
                 cx,
             )
         });
-        let hint = match current {
-            Scope::Here => t!("scope.here_hint").to_string(),
+        let hint: Cow<'_, str> = match current {
+            Scope::Here => t!("scope.here_hint"),
             Scope::Subfolders => self.search_in_name().map_or_else(
-                || t!("scope.subfolders_hint").to_string(),
-                |name| t!("scope.search_in_hint", name = name).to_string(),
+                || t!("scope.subfolders_hint"),
+                |name| t!("scope.search_in_hint", name = name),
             ),
             Scope::Computer => {
-                index_status_text(cx).unwrap_or_else(|| t!("scope.computer_off").into_owned())
+                index_status_text(cx).map_or_else(|| t!("scope.computer_off"), Cow::Owned)
             }
         };
+        let settings = self.render_scope_settings_button(cursor, cx);
+        let scope_row = div()
+            .flex()
+            .items_start()
+            .gap(theme::s_8())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::s_4())
+                    .child(
+                        crate::components::Segmented::new()
+                            .into_div()
+                            .id("scope-group")
+                            .debug_selector(|| "scope-group".to_owned())
+                            .a11y(gpui::Role::RadioGroup, t!("scope.section"))
+                            .children(segments),
+                    )
+                    .child(Self::scope_keys_row(&keys)),
+            )
+            .child(settings);
         let status = div()
             .min_h(theme::s_24())
             .flex()
@@ -1489,9 +1777,9 @@ impl Explorer {
             .child(crate::a11y::readable(
                 "scope-keys-hint",
                 if keyboard {
-                    t!("scope.keys_hint").into_owned()
+                    t!("scope.keys_hint")
                 } else {
-                    t!("scope.open_hint").into_owned()
+                    t!("scope.open_hint")
                 },
             ));
         let panel = div()
@@ -1524,21 +1812,14 @@ impl Explorer {
                     .flex_col()
                     .gap(theme::s_8())
                     .child(panel_heading(t!("scope.section"), None))
-                    .child(
-                        crate::components::Segmented::new()
-                            .into_div()
-                            .id("scope-group")
-                            .debug_selector(|| "scope-group".to_owned())
-                            .a11y(gpui::Role::RadioGroup, t!("scope.section"))
-                            .children(segments),
-                    )
-                    .child(Self::scope_keys_row(keys))
+                    .child(scope_row)
                     .child(status),
             )
             .child(self.render_filter_section(cursor, cx))
             .child(footer)
             // Last, so it covers what is below its button.
-            .children(self.render_filter_menu(keyboard, cx));
+            .children(self.render_filter_menu(keyboard, cx))
+            .children(self.render_scope_settings_popup(cursor, cx));
         let panel = Self::bind_panel_actions(panel, cx);
         float_under_box(
             box_width,
@@ -1781,28 +2062,30 @@ fn panel_icon_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Move, PanelItem, Scope, step};
+    use super::{Move, PanelItem, PanelRows, Scope, step};
     use arke_core::index_query::Facet;
+    use smallvec::smallvec;
 
     #[test]
     fn panel_moves_by_row_and_column_and_leaves_at_the_edges() {
-        use PanelItem::{ClearFilters, Contents, Filter};
-        let rows = vec![
-            Scope::ALL.map(PanelItem::Scope).to_vec(),
-            vec![
+        use PanelItem::{ClearFilters, Contents, Filter, ScopeSettings, Subfolders};
+        let rows: PanelRows = smallvec![
+            smallvec![
+                PanelItem::Scope(Scope::Here),
+                PanelItem::Scope(Scope::Computer),
+                ScopeSettings,
+            ],
+            smallvec![
                 Filter(Facet::Type),
                 Filter(Facet::Size),
                 Filter(Facet::Date),
                 ClearFilters,
             ],
-            vec![Contents],
+            smallvec![Contents],
         ];
         let here = PanelItem::Scope(Scope::Here);
         let computer = PanelItem::Scope(Scope::Computer);
-        assert_eq!(
-            step(&rows, here, Move::Right),
-            Some(PanelItem::Scope(Scope::Subfolders))
-        );
+        assert_eq!(step(&rows, here, Move::Right), Some(computer));
         assert_eq!(
             step(&rows, here, Move::Left),
             Some(here),
@@ -1810,12 +2093,22 @@ mod tests {
         );
         assert_eq!(
             step(&rows, computer, Move::Right),
-            Some(computer),
+            Some(ScopeSettings),
+            "the settings button follows the scopes"
+        );
+        assert_eq!(
+            step(&rows, ScopeSettings, Move::Right),
+            Some(ScopeSettings),
             "stops at the end"
         );
-        assert_eq!(step(&rows, here, Move::End), Some(computer));
+        assert_eq!(step(&rows, ScopeSettings, Move::Left), Some(computer));
+        assert_eq!(step(&rows, here, Move::End), Some(ScopeSettings));
         // Down keeps the column; a shorter row takes its last item.
-        assert_eq!(step(&rows, computer, Move::Down), Some(Filter(Facet::Date)));
+        assert_eq!(step(&rows, computer, Move::Down), Some(Filter(Facet::Size)));
+        assert_eq!(
+            step(&rows, ScopeSettings, Move::Down),
+            Some(Filter(Facet::Date))
+        );
         assert_eq!(step(&rows, ClearFilters, Move::Down), Some(Contents));
         assert_eq!(step(&rows, Contents, Move::Down), Some(Contents));
         assert_eq!(step(&rows, Contents, Move::Up), Some(Filter(Facet::Type)));
@@ -1833,5 +2126,22 @@ mod tests {
         );
         // Gone from the rows (Clear filters after clearing): no move.
         assert_eq!(step(&rows[..1], ClearFilters, Move::Left), None);
+
+        // The scope settings popup adds the "Include subfolders" row under the scopes.
+        let rows_open: PanelRows = smallvec![
+            rows[0].clone(),
+            smallvec![Subfolders],
+            rows[1].clone(),
+            rows[2].clone(),
+        ];
+        assert_eq!(
+            step(&rows_open, ScopeSettings, Move::Down),
+            Some(Subfolders)
+        );
+        assert_eq!(
+            step(&rows_open, Subfolders, Move::Down),
+            Some(Filter(Facet::Type))
+        );
+        assert_eq!(step(&rows_open, Subfolders, Move::Up), Some(here));
     }
 }

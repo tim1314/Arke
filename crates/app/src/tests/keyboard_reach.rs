@@ -443,7 +443,7 @@ const SURFACES: &[Surface] = &[
         open: |ws, cx| {
             on_a_file(ws, cx);
             let view = view_of(ws, cx);
-            view.update_in(cx, |v, window, cx| v.open_batch_rename(window, cx));
+            view.update_in(cx, super::super::explorer::Explorer::open_batch_rename);
             wait_until(cx, &view, "batch rename", |v| v.batch_rename.is_some());
         },
         sources: &["dialog:batch-rename"],

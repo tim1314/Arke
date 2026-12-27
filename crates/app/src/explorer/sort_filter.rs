@@ -444,6 +444,7 @@ impl Explorer {
                     self.query = query;
                     self.panel.strip_open = false;
                     self.panel.menu = None;
+                    self.close_scope_settings();
                     self.on_query_changed(cx);
                 }
             }
@@ -566,14 +567,18 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         // Already in the box while searching subfolders or this PC (Ctrl+K, Ctrl+Shift+F): Ctrl+F
-        // goes back to this folder, the typed text kept (#388).
+        // goes back to the folder scope (with or without subfolders, per the setting), the typed
+        // text kept (#388).
         let in_box = self
             .filter_input
             .read(cx)
             .focus_handle(cx)
             .is_focused(window);
-        if in_box && self.scope() != scope::Scope::Here {
-            self.set_scope(scope::Scope::Here, cx);
+        if in_box {
+            let folder = Self::effective_folder_scope(cx);
+            if self.scope() != folder {
+                self.set_scope(folder, cx);
+            }
         }
         self.enter_search_box(in_box, window, cx);
     }
@@ -589,10 +594,15 @@ impl Explorer {
         {
             return None;
         }
-        let wanted = SettingsStore::try_global(cx)?
-            .read(cx)
-            .settings
-            .search_default;
+        let store = SettingsStore::try_global(cx)?;
+        let settings = &store.read(cx).settings;
+        let wanted = if settings.search_default == scope::Scope::Computer {
+            scope::Scope::Computer
+        } else if settings.search_subfolders {
+            scope::Scope::Subfolders
+        } else {
+            scope::Scope::Here
+        };
         (wanted != scope::Scope::Here).then_some(wanted)
     }
 
@@ -616,6 +626,11 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Ctrl+Shift+F always searches subfolders: keep the include-subfolders setting in step with
+        // the scope it forces.
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.search_subfolders = true, cx);
+        });
         self.set_scope(scope::Scope::Subfolders, cx);
         self.focus_filter_input(window, cx);
     }
@@ -636,17 +651,19 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let next = if self.scope() == scope::Scope::Here {
-            scope::Scope::Subfolders
+        if self.scope() == scope::Scope::Computer {
+            let folder = Self::effective_folder_scope(cx);
+            self.set_scope(folder, cx);
         } else {
-            scope::Scope::Here
-        };
-        self.set_scope(next, cx);
+            let on = !Self::search_subfolders_enabled(cx);
+            self.set_search_subfolders(on, cx);
+        }
         self.focus_filter_input(window, cx);
     }
 
     pub(super) fn focus_filter_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panel.dismissed = false;
+        self.close_scope_settings();
         self.filter_input.update(cx, TextInput::select_all_text);
         let focus = self.filter_input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);

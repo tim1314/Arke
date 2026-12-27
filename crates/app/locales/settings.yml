@@ -4339,6 +4339,42 @@ settings.search_default_desc:
   uk: Звідки починається порожнє поле пошуку, незалежно від способу входу в нього
   sk: Odkiaľ začína prázdne vyhľadávacie pole, bez ohľadu na to, ako sa doň dostanete
   cs: Čím začíná prázdné vyhledávací pole, bez ohledu na to, jak se k němu dostanete
+settings.search_subfolders:
+  en: Include subfolders
+  zh-TW: 包含子資料夾
+  zh-CN: 包含子文件夹
+  de: Unterordner einbeziehen
+  es: Incluir subcarpetas
+  pt-BR: Incluir subpastas
+  ja: サブフォルダーを含める
+  ru: "Включать подпапки"
+  fr: "Inclure les sous-dossiers"
+  ko: "하위 폴더 포함"
+  th: "รวมโฟลเดอร์ย่อย"
+  vi: Bao gồm thư mục con
+  it: Includi sottocartelle
+  pl: Uwzględniaj podfoldery
+  uk: Включати вкладені папки
+  sk: Zahrnúť podpriečinky
+  cs: Zahrnout podsložky
+settings.search_subfolders_desc:
+  en: Searching this folder also searches the folders inside it
+  zh-TW: 搜尋這個資料夾時，也搜尋其中的所有資料夾
+  zh-CN: 搜索当前文件夹时，也搜索其中的所有子文件夹
+  de: Die Suche in diesem Ordner durchsucht auch alle Unterordner
+  es: Buscar en esta carpeta también busca en sus subcarpetas
+  pt-BR: Pesquisar nesta pasta também pesquisa as pastas dentro dela
+  ja: このフォルダーを検索すると、その中のフォルダーも検索します
+  ru: "Поиск в этой папке также ищет во вложенных папках"
+  fr: "Rechercher dans ce dossier recherche aussi les dossiers qu'il contient"
+  ko: "이 폴더를 검색할 때 안의 폴더도 함께 검색합니다"
+  th: "การค้นหาโฟลเดอร์นี้จะค้นหาโฟลเดอร์ที่อยู่ภายในด้วย"
+  vi: Tìm trong thư mục này cũng tìm cả các thư mục bên trong
+  it: Cercare in questa cartella cerca anche le cartelle al suo interno
+  pl: Wyszukiwanie w tym folderze obejmuje też foldery w nim
+  uk: Пошук у цій папці також шукає в її вкладених папках
+  sk: Hľadanie v tomto priečinku prehľadá aj priečinky v ňom
+  cs: Hledání v této složce prohledá i složky v ní
 settings.search_history:
   en: "Put what you open first"
   zh-TW: "常用的排前面"

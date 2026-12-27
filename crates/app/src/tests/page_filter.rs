@@ -278,6 +278,7 @@ fn search_results_name_the_search_in_the_tab_and_path_bar(cx: &mut TestAppContex
     let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\t"));
+    super::search::set_search_subfolders(cx, false);
     let titles = tab_names;
     let tagged = |cx: &mut VisualTestContext| {
         cx.run_until_parked();

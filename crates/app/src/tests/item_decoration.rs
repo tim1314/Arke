@@ -572,6 +572,7 @@ fn the_words_searched_for_are_marked_in_every_view(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\words\reports", Vec::new());
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\words");
     wait_until(cx, &view, "load", loaded(r"C:\words"));
+    super::search::set_search_subfolders(cx, false);
     assert!(found(cx).is_empty(), "nothing is searched for");
     let want = pairs(&[
         ("Quarterly Report.txt", "Report"),
@@ -619,6 +620,7 @@ fn only_what_is_shown_of_the_words_is_marked(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\shown");
     wait_until(cx, &view, "load", loaded(r"C:\shown"));
+    super::search::set_search_subfolders(cx, false);
     change_settings(cx, |s| s.show_extensions = false);
     for (query, want) in [
         ("report.txt", pairs(&[("annual report.txt", "report")])),

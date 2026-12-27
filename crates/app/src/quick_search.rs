@@ -105,7 +105,7 @@ pub(crate) struct QuickSearch {
     shown_height: f32,
     _input: Subscription,
     /// The query in flight: dropped (and so stopped) by the next one.
-    _search: Task<()>,
+    search_task: Task<()>,
 }
 
 impl Focusable for QuickSearch {
@@ -136,7 +136,7 @@ impl QuickSearch {
             focus,
             shown_height: input_only_height(),
             _input: input_subscription,
-            _search: Task::ready(()),
+            search_task: Task::ready(()),
         }
     }
 
@@ -166,7 +166,7 @@ impl QuickSearch {
                     self.open_hit(ix, window, cx);
                 }
             }
-            InputEvent::Cancel => self.close(window, cx),
+            InputEvent::Cancel => Self::close(window, cx),
         }
     }
 
@@ -194,11 +194,11 @@ impl QuickSearch {
             })
             .flatten();
         let Some(search) = search else {
-            self._search = Task::ready(());
+            self.search_task = Task::ready(());
             cx.notify();
             return;
         };
-        self._search = cx.spawn(async move |this, cx| {
+        self.search_task = cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
                 this.hits = crate::explorer::scope::to_results(found, 0).hits;
@@ -228,7 +228,7 @@ impl QuickSearch {
             }
         })
         .detach();
-        self.close(window, cx);
+        Self::close(window, cx);
     }
 
     /// Opens the folder holding hit `ix`, with it selected, in the main window, and closes the
@@ -248,10 +248,10 @@ impl QuickSearch {
             &[name],
             None,
         );
-        self.close(window, cx);
+        Self::close(window, cx);
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close(window: &mut Window, cx: &mut Context<Self>) {
         window.remove_window();
         cx.notify();
     }
@@ -371,7 +371,7 @@ impl QuickSearch {
                 "quick-menu-open",
                 Icon::ViewList,
                 t!("menu.open").into_owned(),
-                |this, ix, window, cx| this.open_hit(ix, window, cx),
+                Self::open_hit,
             ))
             .child(row(
                 "quick-menu-location",
@@ -399,7 +399,7 @@ impl gpui::Render for QuickSearch {
         } else {
             input_only_height()
         };
-        if self.shown_height != height {
+        if (self.shown_height - height).abs() > f32::EPSILON {
             self.shown_height = height;
             window.resize(size(px(WIDTH), px(height)));
         }
@@ -419,10 +419,10 @@ impl gpui::Render for QuickSearch {
             .track_focus(&self.focus)
             // Esc closes the box wherever the keys are in it (the input's own handling may not
             // reach the action binding).
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.close(window, cx);
+                    Self::close(window, cx);
                 }
             }))
             .flex()
@@ -432,7 +432,7 @@ impl gpui::Render for QuickSearch {
             .relative()
             .bg(theme::paper())
             .text_color(theme::text())
-            .on_action(cx.listener(|this, _: &QuickSearchClose, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|_, _: &QuickSearchClose, window, cx| Self::close(window, cx)))
             .on_action(cx.listener(|this, _: &QuickSearchDown, _, cx| this.move_cursor(true, cx)))
             .on_action(cx.listener(|this, _: &QuickSearchUp, _, cx| this.move_cursor(false, cx)))
             .child(
@@ -456,8 +456,8 @@ impl gpui::Render for QuickSearch {
                             .p(theme::s_4())
                             .hover(|d| d.bg(theme::wash()))
                             .child(icon_element(Icon::Close))
-                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
-                                this.close(window, cx);
+                            .on_click(cx.listener(|_, _: &gpui::ClickEvent, window, cx| {
+                                Self::close(window, cx);
                             })),
                     ),
             )

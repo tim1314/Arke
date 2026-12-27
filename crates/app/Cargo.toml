@@ -49,6 +49,7 @@ thiserror.workspace = true
 # The interface texts (`texts.rs`): unpacked, and looked up as rust-i18n does, which brings it
 flate2.workspace = true
 foldhash = "0.2"
+smallvec.workspace = true
 # The program out of a Linux release tarball (`update.rs`); arke-core has it already
 tar.workspace = true
 

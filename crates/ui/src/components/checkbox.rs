@@ -53,6 +53,7 @@ pub struct Checkbox {
     state: CheckState,
     disabled: bool,
     key_stop: bool,
+    claim: bool,
     on_toggle: Option<ToggleHandler>,
     children: Vec<AnyElement>,
     refine: StyleRefinement,
@@ -72,10 +73,17 @@ impl Checkbox {
             state: state.into(),
             disabled: false,
             key_stop: false,
+            claim: false,
             on_toggle: None,
             children: Vec::new(),
             refine: StyleRefinement::default(),
         }
+    }
+
+    /// Read as focused: the flyout it sits in has the keyboard on it.
+    pub fn claim(mut self, claim: bool) -> Self {
+        self.claim = claim;
+        self
     }
 
     /// Grey and inert: no click, not a Tab stop, and read as unavailable.
@@ -184,6 +192,7 @@ impl RenderOnce for Checkbox {
             state,
             disabled,
             key_stop,
+            claim,
             on_toggle,
             children,
             refine,
@@ -201,6 +210,7 @@ impl RenderOnce for Checkbox {
                 CheckState::Mixed => Toggled::Mixed,
             })
             .a11y_disabled(disabled)
+            .when(claim, StatefulInteractiveElement::aria_active_descendant)
             .when(key_stop && enabled, KeyStop::key_stop)
             .when_some(group.clone(), InteractiveElement::group)
             .flex()

@@ -766,13 +766,11 @@ impl Explorer {
 
     // ───────────────────────── The search in the path box ─────────────────────────
 
-    /// The search holds something: text, conditions, results, or a scope waiting for the first
-    /// character.
+    /// The search holds something: text, conditions or results. A scope only waiting for the
+    /// first character leaves the box empty, so leaving it goes back to the path; the next time
+    /// the box is focused that scope is still there.
     pub(super) const fn search_held(&self) -> bool {
-        !self.query.is_empty()
-            || !self.filter_terms.is_empty()
-            || self.searching()
-            || self.search.waiting.is_some()
+        !self.query.is_empty() || !self.filter_terms.is_empty() || self.searching()
     }
 
     /// Tabs in the title bar: whether this pane's path box shows the search box now (see the

@@ -178,12 +178,14 @@ struct Reading {
     tx: flume::Sender<Found>,
 }
 
-/// Where the panel and its filter buttons were drawn last frame, so a filter's menu can open
-/// right under its button inside the panel (screen readers then keep it in the panel's tree).
+/// Where the panel, its filter buttons and the scope settings button were drawn last frame, so a
+/// menu can open right under its button inside the panel (screen readers then keep it in the
+/// panel's tree).
 #[derive(Default)]
 pub(crate) struct PanelGeometry {
     panel: Option<Bounds<Pixels>>,
     buttons: [Option<Bounds<Pixels>>; 3],
+    scope_settings: Option<Bounds<Pixels>>,
 }
 
 /// Which bounds a [`measure`] element records.
@@ -191,6 +193,7 @@ pub(crate) struct PanelGeometry {
 enum Measured {
     Panel,
     Button(usize),
+    ScopeSettings,
 }
 
 impl PanelGeometry {
@@ -199,11 +202,32 @@ impl PanelGeometry {
         let slot = match what {
             Measured::Panel => &mut self.panel,
             Measured::Button(ix) => &mut self.buttons[ix],
+            Measured::ScopeSettings => &mut self.scope_settings,
         };
         let moved = *slot != Some(bounds);
         *slot = Some(bounds);
         moved
     }
+
+    /// Whether `at` is on the scope settings button.
+    pub(crate) fn on_scope_settings(&self, at: gpui::Point<Pixels>) -> bool {
+        self.scope_settings.is_some_and(|b| b.contains(&at))
+    }
+
+    /// Where the scope settings popup goes: under its button, right-aligned, inside the panel.
+    pub(crate) fn scope_popup_rect(&self, width: Pixels) -> Option<(Pixels, Pixels)> {
+        let (panel, button) = (self.panel?, self.scope_settings?);
+        let room = (panel.size.width - width).max(gpui::px(0.));
+        let left = (button.right() - panel.left() - width)
+            .max(gpui::px(0.))
+            .min(room);
+        Some((left, button.bottom() - panel.top() + theme::s_4()))
+    }
+}
+
+/// Records where the scope settings button was drawn (place it inside the button).
+pub(crate) fn scope_settings_measure(geometry: &Rc<RefCell<PanelGeometry>>) -> impl IntoElement {
+    measure(geometry, Measured::ScopeSettings)
 }
 
 /// Invisible element recording where its parent was drawn.
@@ -518,6 +542,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_scope_settings();
         if self.panel.menu == Some(facet) {
             self.panel.menu = None;
         } else {

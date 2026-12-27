@@ -310,6 +310,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             &[
                 "settings.global_search",
                 "settings.search_default",
+                "settings.search_subfolders",
                 "settings.skip_build_dirs",
                 "settings.service",
                 "settings.search_network_auto",
@@ -476,6 +477,34 @@ fn a_category_ends_the_search(cx: &mut TestAppContext) {
     assert_eq!(typed(cx), "");
     assert!(cx.debug_bounds("settings-search-results").is_none());
     assert_eq!(target(&ws, cx), (2, None), "the Browsing page is shown");
+}
+
+/// Settings › Search › Include subfolders: on by default and flips the setting.
+#[gpui::test]
+fn the_include_subfolders_switch_toggles_the_setting(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_window(cx);
+    settings_category(cx, &t!("settings.search"));
+    cx.run_until_parked();
+    let on = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .search_subfolders
+        })
+    };
+    assert!(on(cx), "on by default");
+    let click = |cx: &mut VisualTestContext| {
+        let bounds = cx
+            .debug_bounds("search-subfolders")
+            .expect("the include subfolders switch is drawn");
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx);
+    assert!(!on(cx));
+    click(cx);
+    assert!(on(cx));
 }
 
 /// What a drag with no key does is found by its name, on the File operations page.

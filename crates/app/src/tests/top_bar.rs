@@ -239,6 +239,7 @@ fn splitting_the_tab_does_not_move_the_title_row(cx: &mut TestAppContext) {
 #[gpui::test]
 fn each_pane_keeps_its_own_filter(cx: &mut TestAppContext) {
     let (ws, left, cx) = open_deep(cx, 1600.);
+    super::search::set_search_subfolders(cx, false);
     let right = split(&ws, &left, cx);
     left.update(cx, |_, cx| cx.emit(ExplorerEvent::Activated));
     settle(cx);
@@ -353,6 +354,7 @@ fn a_press_outside_the_path_input_ends_editing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_pane_row_has_no_query_description(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open_deep(cx, 1000.);
+    super::search::set_search_subfolders(cx, false);
     let before = bounds(cx, "path-bar").size.width;
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("file");

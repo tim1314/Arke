@@ -82,7 +82,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 memmap2 = "0.9"
 # Search index name dedup: `HashTable` stores only a node id per name (std's HashMap would need
 # the key too); already in the build through accesskit
-hashbrown = { version = "0.16", default-features = false }
+hashbrown = { version = "0.17", default-features = false }
+# Small inline lists on hot UI paths (the search panel's keyboard rows); already in the build
+smallvec = "1"
 # Fuzzy matching (Helix's engine). MPL-2.0, used unmodified; see THIRD_PARTY_NOTICES.md
 nucleo = "0.5"
 # Archive support: zip, tar and .tar.gz. Every method 7-Zip, WinRAR and Bandizip write into a zip
@@ -111,7 +113,7 @@ sevenz-rust2 = { version = "0.25", default-features = false, features = ["ppmd",
 # files are images to `filetype`, and the preview pane decodes them.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff", "ico"] }
 # SVG icons of Linux icon themes: the version gpui draws its own SVGs with, so one copy is built
-resvg = { version = "0.46", default-features = false }
+resvg = { version = "0.49", default-features = false }
 # Thumbnails: JPEGs decoded at 1/2 to 1/8 size in the DCT, so a big photo is never held at full size
 jpeg-decoder = { version = "0.3", default-features = false }
 log = "0.4"
@@ -144,7 +146,7 @@ sha2 = "0.11"
 minisign-verify = "0.2.5"
 minisign = { version = "0.7.9", default-features = false }
 # The release tooling reads the signing key's bytes itself (xtask `signing_key`).
-base64 = "0.22"
+base64 = "0.23"
 
 # ─── Lints (crates opt in with `[lints] workspace = true`)
 [workspace.lints.rust]
@@ -251,15 +253,27 @@ strip = "debuginfo"
 [profile.release.package]
 crypto-bigint = { opt-level = "s" }
 crypto-primes = { opt-level = "s" }
+# SVG icons are parsed and rasterized once per icon, never on the hot frame path: size matters
+# here, not speed.
+font-types = { opt-level = "s" }
+fontdb = { opt-level = "s" }
+harfrust = { opt-level = "s" }
 p256 = { opt-level = "s" }
 p384 = { opt-level = "s" }
 p521 = { opt-level = "s" }
 primeorder = { opt-level = "s" }
+read-fonts = { opt-level = "s" }
 regex-syntax = { opt-level = "s" }
+resvg = { opt-level = "s" }
 rsa = { opt-level = "s" }
 russh = { opt-level = "s" }
 russh-sftp = { opt-level = "s" }
+skrifa = { opt-level = "s" }
 ssh-key = { opt-level = "s" }
+svgtypes = { opt-level = "s" }
+tiny-skia = { opt-level = "s" }
+tiny-skia-path = { opt-level = "s" }
+usvg = { opt-level = "s" }
 
 # For trying a build on a device (`cargo xtask build ... --fast`, ARM64 especially): fat LTO with
 # one codegen unit is the slowest combination to build, so this one has no LTO and builds the
@@ -285,11 +299,14 @@ incremental = false
 # gpui-pre-windows = { path = "third_party/gpui-pre-windows" }
 # gpui-pre-linux = { path = "third_party/gpui-pre-linux" }
 # gpui-pre-wgpu = { path = "third_party/gpui-pre-wgpu" }
+# SPIKE: gpui-fast uses accesskit_windows 0.35, so the gpui-pre patch doesn't apply to the crate
+# graph. Re-enable with the gpui-pre patches above.
 # AccessKit's Windows adapter, which GPUI's uses: a menu item's key and access key reach UI
 # Automation (#795). Re-apply when GPUI moves to another accesskit_windows.
-accesskit_windows = { path = "third_party/accesskit_windows" }
+# accesskit_windows = { path = "third_party/accesskit_windows" }
 # The COMPOUND_TEXT decoder of GPUI's X11 input method client: it read only UTF-8 segments and
-# zed-xim panicked on the rest, so typing Chinese with ibus on X11 ended Arke.
+# zed-xim panicked on the rest, so typing Chinese with ibus on X11 ended Arke. Used on Linux
+# (Windows warns that the patch is unused because the X11 platform isn't in its graph).
 xim-ctext = { path = "third_party/xim-ctext" }
 # The matcher of nucleo: a substring that ends a name with a non-ASCII char in it was not found
 # (#1648). Drop this once a nucleo-matcher after 0.3.1 has the fix.

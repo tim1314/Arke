@@ -16,4 +16,7 @@
 # folders side by side add 0.8 MB; its other four are the same files as in what's new, stored once.
 # Raising it is a deliberate change: do it in the pull request that adds the weight, with a reason
 # in the commit message.
-71100000
+# SPIKE (spike/gpui-fast): swapping gpui-pre for the gpui-fast fork adds about 0.9 MB of renderer
+# and platform code (the fork's D3D11 fast paths); building the SVG/font rasterizers for size
+# recovered about 0.4 MB of that. A local release build is 72,031,744 bytes.
+72500000

@@ -208,7 +208,7 @@ settings! {
     plain:
         recycle_pinned one_tab_per_folder
         double_click_closes_tab preview_pane
-        external_preview external_preview_switch global_search search_skip_build_dirs
+        external_preview external_preview_switch global_search search_subfolders search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files
         search_network_auto
         dav_redirects place_names favorite_names favorite_icons sidebar_collapsed

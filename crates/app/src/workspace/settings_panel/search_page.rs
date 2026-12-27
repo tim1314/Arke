@@ -42,6 +42,11 @@ pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Any
 /// Where an empty search box starts: Ctrl+F, a click into it, its magnifier (#513, #896).
 pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     use crate::explorer::scope::Scope;
+    let current = if p.s.search_default == Scope::Computer {
+        Scope::Computer
+    } else {
+        Scope::Here
+    };
     sub_row_with(
         t!("settings.search_default"),
         Some(t!("settings.search_default_desc")),
@@ -49,13 +54,24 @@ pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
             "search-default",
             &[
                 (Scope::Here, Scope::Here.label()),
-                (Scope::Subfolders, Scope::Subfolders.label()),
                 (Scope::Computer, Scope::Computer.label()),
             ],
-            p.s.search_default,
+            current,
             |st, v| st.search_default = v,
             p.ui,
         ),
+    )
+}
+
+/// "This folder" searches its subfolders too.
+pub(super) fn search_subfolders(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Subfolders,
+        t!("settings.search_subfolders"),
+        Some(t!("settings.search_subfolders_desc")),
+        switch("search-subfolders", p.s.search_subfolders, |st| {
+            st.search_subfolders = !st.search_subfolders;
+        }),
     )
 }
 

@@ -1323,7 +1323,21 @@ pub(super) static ROWS: &[Row] = &[
     )
     .sub()
     .words(&["ctrl+f"])
-    .holds(plain!(search_default, |s| s.search_default.label())),
+    .holds(plain!(search_default, |s| if s.search_default
+        == crate::explorer::scope::Scope::Computer
+    {
+        crate::explorer::scope::Scope::Computer.label()
+    } else {
+        crate::explorer::scope::Scope::Here.label()
+    })),
+    Row::new(
+        (P::Search, G::SearchTop, 30),
+        "search-subfolders",
+        "settings.search_subfolders",
+        search_page::search_subfolders,
+    )
+    .words(&["subfolders", "recursive", "include", "folder"])
+    .holds(on_off!(search_subfolders)),
     Row::new(
         (P::Search, G::Index, 5),
         "index-status",

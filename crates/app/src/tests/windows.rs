@@ -277,6 +277,44 @@ fn single_window_mode_opens_what_comes_from_outside_as_tabs(cx: &mut TestAppCont
     assert_eq!(shown, 5, "a tab in the window used last");
 }
 
+/// The notification area icon's "New window" follows "New windows open to" when the setting asks
+/// for a new window; off, it brings back the last window instead.
+#[gpui::test]
+fn tray_new_window_opens_where_new_windows_do(cx: &mut TestAppContext) {
+    let fs = fake_fs();
+    let (ws, vcx) = setup_workspace(cx, Arc::clone(&fs), r"C:\a");
+    let first = ws.update(vcx, |ws, _| ws.active_view().clone());
+    wait_until(vcx, &first, "a", loaded(r"C:\a"));
+    let cx = &mut vcx.cx;
+    settings(cx, |s| {
+        s.start_location = StartLocation::HomePage;
+        s.new_window_opens_new = true;
+    });
+    let services = services(&fs);
+    let old = workspaces(cx)[0];
+
+    cx.update(|cx| crate::tray::new_window_from_tray(cx, &services));
+    cx.run_until_parked();
+    let windows = workspaces(cx);
+    assert_eq!(
+        windows.len(),
+        2,
+        "a new window, not the old one brought back"
+    );
+    let new = windows.into_iter().find(|&w| w != old).expect("new window");
+    assert_eq!(
+        page_of(new, cx),
+        Some(t!("home.title").into_owned()),
+        "where new windows open, not where the last window showed"
+    );
+
+    // Off: the menu brings back the window used last instead of opening another.
+    settings(cx, |s| s.new_window_opens_new = false);
+    cx.update(|cx| crate::tray::new_window_from_tray(cx, &services));
+    cx.run_until_parked();
+    assert_eq!(workspaces(cx).len(), 2);
+}
+
 /// Single window mode off: as before, each folder from outside gets a window of its own.
 #[gpui::test]
 fn with_single_window_off_each_folder_gets_a_window(cx: &mut TestAppContext) {

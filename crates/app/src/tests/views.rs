@@ -629,6 +629,7 @@ fn flat_view_comes_back_after_a_filter(cx: &mut TestAppContext) {
     wait_until(cx, &view, "all folders and files listed", |v| {
         view_names(v).len() == 7
     });
+    super::search::set_search_subfolders(cx, false);
     cx.simulate_keystrokes("ctrl-f");
     cx.simulate_input("top");
     cx.run_until_parked();
