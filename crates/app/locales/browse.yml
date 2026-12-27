@@ -1813,6 +1813,8 @@ quick_search.title:
   it: "Ricerca rapida"
   pl: "Szybkie wyszukiwanie"
   uk: "Швидкий пошук"
+  sk: "Rýchle hľadanie"
+  cs: "Rychlé hledání"
 quick_search.placeholder:
   en: Search this folder and its subfolders
   zh-TW: 搜尋這個資料夾和它的子資料夾
@@ -1829,6 +1831,8 @@ quick_search.placeholder:
   it: "Cerca in questa cartella e nelle sottocartelle"
   pl: "Przeszukaj ten folder i podfoldery"
   uk: "Пошук у цій папці та підпапках"
+  sk: "Hľadať v tomto priečinku a jeho podpriečinkoch"
+  cs: "Hledat v této složce a jejích podsložkách"
 view.flat_desc:
   en: "Click once: every folder below opens in place. Again: all folders above all files"
   zh-TW: "點一次：展開下面所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1845,6 +1849,8 @@ view.flat_desc:
   it: "Un clic: ogni cartella sotto si apre sul posto. Di nuovo: tutte le cartelle sopra, tutti i file sotto"
   pl: "Jedno kliknięcie: wszystkie foldery poniżej otwierają się w miejscu. Kolejne: wszystkie foldery u góry, pliki poniżej"
   uk: "Один клік: усі папки нижче розкриваються на місці. Ще раз: усі папки зверху, усі файли знизу"
+  sk: "Jedným kliknutím: každý priečinok nižšie sa otvorí na mieste. Znova: všetky priečinky nad všetkými súbormi"
+  cs: "Jedním kliknutím: každá složka níže se otevře na místě. Znovu: všechny složky nad všemi soubory"
 view.flat_expanded_desc:
   en: "Every folder is open. Click again: all folders above all files"
   zh-TW: "已展開所有資料夾；再點一次：所有資料夾在上、全部檔案在下"
@@ -1861,6 +1867,8 @@ view.flat_expanded_desc:
   it: "Ogni cartella è aperta. Di nuovo: tutte le cartelle sopra, tutti i file sotto"
   pl: "Wszystkie foldery są otwarte. Kliknij ponownie: wszystkie foldery u góry, pliki poniżej"
   uk: "Усі папки розкрито. Ще раз: усі папки зверху, усі файли знизу"
+  sk: "Každý priečinok je otvorený. Kliknite znova: všetky priečinky nad všetkými súbormi"
+  cs: "Každá složka je otevřená. Klikněte znovu: všechny složky nad všemi soubory"
 view.flat_flat_desc:
   en: "All folders above, every file below. Click again: back to the normal list"
   zh-TW: "所有資料夾在上、全部檔案在下；再點一次恢復一般清單"
@@ -1877,6 +1885,8 @@ view.flat_flat_desc:
   it: "Tutte le cartelle sopra, tutti i file sotto. Di nuovo: torna all'elenco normale"
   pl: "Wszystkie foldery u góry, pliki poniżej. Kliknij ponownie: powrót do zwykłej listy"
   uk: "Усі папки зверху, усі файли знизу. Ще раз: звичайний список"
+  sk: "Všetky priečinky navrchu, všetky súbory pod nimi. Kliknite znova: späť na bežný zoznam"
+  cs: "Všechny složky nahoře, všechny soubory dole. Klikněte znovu: zpět na běžný seznam"
 sel.count:
   en: "%{count} selected"
   zh-TW: 已選取 %{count} 個
@@ -7398,6 +7408,8 @@ batch.title:
   it: Rinomina in blocco
   pl: Zbiorcza zmiana nazw
   uk: Масове перейменування
+  sk: "Hromadné premenovanie"
+  cs: "Hromadné přejmenování"
 batch.find:
   en: Find
   zh-TW: 尋找
@@ -7414,6 +7426,8 @@ batch.find:
   it: Trova
   pl: Znajdź
   uk: Знайти
+  sk: "Nájsť"
+  cs: "Najít"
 batch.find_hint:
   en: "Wildcards: * any text, ? one character"
   zh-TW: "萬用字元：* 任意文字，? 單一字元"
@@ -7430,6 +7444,8 @@ batch.find_hint:
   it: "Caratteri jolly: * qualsiasi testo, ? un carattere"
   pl: "Symbole wieloznaczne: * dowolny tekst, ? jeden znak"
   uk: "Шаблони: * будь-який текст, ? один символ"
+  sk: "Zástupné znaky: * ľubovoľný text, ? jeden znak"
+  cs: "Zástupné znaky: * libovolný text, ? jeden znak"
 batch.replace:
   en: Replace
   zh-TW: 取代
@@ -7446,6 +7462,8 @@ batch.replace:
   it: Sostituisci
   pl: Zamień
   uk: Замінити
+  sk: "Nahradiť"
+  cs: "Nahradit"
 batch.prefix:
   en: Prefix
   zh-TW: 前置
@@ -7462,6 +7480,8 @@ batch.prefix:
   it: Prefisso
   pl: Przedrostek
   uk: Префікс
+  sk: "Predpona"
+  cs: "Předpona"
 batch.suffix:
   en: Suffix
   zh-TW: 後置
@@ -7478,6 +7498,8 @@ batch.suffix:
   it: Suffisso
   pl: Przyrostek
   uk: Суфікс
+  sk: "Prípona"
+  cs: "Přípona"
 batch.numbering:
   en: Number
   zh-TW: 編號
@@ -7494,6 +7516,8 @@ batch.numbering:
   it: Numera
   pl: Numeruj
   uk: Нумерувати
+  sk: "Číslo"
+  cs: "Číslo"
 batch.start:
   en: Start
   zh-TW: 起始
@@ -7510,6 +7534,8 @@ batch.start:
   it: Inizio
   pl: Początek
   uk: Початок
+  sk: "Začiatok"
+  cs: "Začátek"
 batch.step:
   en: Step
   zh-TW: 間隔
@@ -7526,6 +7552,8 @@ batch.step:
   it: Passo
   pl: Krok
   uk: Крок
+  sk: "Krok"
+  cs: "Krok"
 batch.digits:
   en: Digits
   zh-TW: 位數
@@ -7542,6 +7570,8 @@ batch.digits:
   it: Cifre
   pl: Cyfry
   uk: Розряди
+  sk: "Číslice"
+  cs: "Číslice"
 batch.number_after:
   en: "Number: after the name"
   zh-TW: 編號：在名稱後
@@ -7558,6 +7588,8 @@ batch.number_after:
   it: "Numero: dopo il nome"
   pl: "Numer: po nazwie"
   uk: "Номер: після назви"
+  sk: "Číslo: za názvom"
+  cs: "Číslo: za názvem"
 batch.number_before:
   en: "Number: before the name"
   zh-TW: 編號：在名稱前
@@ -7574,6 +7606,8 @@ batch.number_before:
   it: "Numero: prima del nome"
   pl: "Numer: przed nazwą"
   uk: "Номер: перед назвою"
+  sk: "Číslo: pred názvom"
+  cs: "Číslo: před názvem"
 batch.case_unchanged:
   en: "Case: as is"
   zh-TW: 大小寫：不變
@@ -7590,6 +7624,8 @@ batch.case_unchanged:
   it: "Maiuscole: invariate"
   pl: "Wielkość liter: bez zmian"
   uk: "Регістр: як є"
+  sk: "Veľkosť písmen: bez zmeny"
+  cs: "Velikost písmen: beze změny"
 batch.case_lower:
   en: "Case: lowercase"
   zh-TW: 大小寫：小寫
@@ -7606,6 +7642,8 @@ batch.case_lower:
   it: "Maiuscole: minuscole"
   pl: "Wielkość liter: małe"
   uk: "Регістр: малі літери"
+  sk: "Veľkosť písmen: malé"
+  cs: "Velikost písmen: malá"
 batch.case_upper:
   en: "Case: UPPERCASE"
   zh-TW: 大小寫：大寫
@@ -7622,6 +7660,8 @@ batch.case_upper:
   it: "Maiuscole: MAIUSCOLE"
   pl: "Wielkość liter: WIELKIE"
   uk: "Регістр: ВЕЛИКІ ЛІТЕРИ"
+  sk: "Veľkosť písmen: VEĽKÉ"
+  cs: "Velikost písmen: VELKÁ"
 batch.change_extension:
   en: Extension
   zh-TW: 副檔名
@@ -7638,6 +7678,8 @@ batch.change_extension:
   it: Estensione
   pl: Rozszerzenie
   uk: Розширення
+  sk: "Prípona"
+  cs: "Přípona"
 batch.extension_hint:
   en: e.g. jpg (empty removes it)
   zh-TW: 例如 jpg（留空則移除）
@@ -7654,6 +7696,8 @@ batch.extension_hint:
   it: "es. jpg (vuoto la toglie)"
   pl: "np. jpg (puste usuwa)"
   uk: "напр. jpg (порожньо: прибрати)"
+  sk: "napr. jpg (prázdna ju odstráni)"
+  cs: "např. jpg (prázdná ji odstraní)"
 batch.preview:
   en: Preview
   zh-TW: 預覽
@@ -7670,6 +7714,8 @@ batch.preview:
   it: Anteprima
   pl: Podgląd
   uk: Попередній перегляд
+  sk: "Náhľad"
+  cs: "Náhled"
 batch.more:
   en: "%{count} more"
   zh-TW: 還有 %{count} 項
@@ -7686,6 +7732,8 @@ batch.more:
   it: "altri %{count}"
   pl: "jeszcze %{count}"
   uk: "ще %{count}"
+  sk: "Ďalšie %{count}"
+  cs: "Dalších %{count}"
 batch.nothing:
   en: The rules change no name.
   zh-TW: 目前規則不會改變任何名稱。
@@ -7702,6 +7750,8 @@ batch.nothing:
   it: "Le regole non cambiano nessun nome."
   pl: "Reguły nie zmieniają żadnej nazwy."
   uk: "Правила не змінюють жодної назви."
+  sk: "Pravidlá nezmenia žiadny názov."
+  cs: "Pravidla nezmění žádný název."
 batch.no_match:
   en: No name contains the text to find.
   zh-TW: 沒有名稱包含尋找文字。
@@ -7718,6 +7768,8 @@ batch.no_match:
   it: "Nessun nome contiene il testo da trovare."
   pl: "Żadna nazwa nie zawiera szukanego tekstu."
   uk: "Жодна назва не містить шуканого тексту."
+  sk: "Žiadny názov neobsahuje hľadaný text."
+  cs: "Žádný název neobsahuje hledaný text."
 batch.will_rename:
   en: "%{count} will be renamed."
   zh-TW: 將重新命名 %{count} 項。
@@ -7734,6 +7786,8 @@ batch.will_rename:
   it: "%{count} verranno rinominati."
   pl: "Zmieni się nazw: %{count}."
   uk: "Буде перейменовано: %{count}."
+  sk: "%{count} bude premenovaných."
+  cs: "%{count} bude přejmenováno."
 batch.conflicts:
   en: "%{count} names can't be used: they clash or are empty."
   zh-TW: 有 %{count} 個名稱無法使用：與其他名稱重複或為空。
@@ -7750,6 +7804,8 @@ batch.conflicts:
   it: "%{count} nomi non si possono usare: doppi o vuoti."
   pl: "Nie można użyć nazw: %{count}: powtarzają się lub są puste."
   uk: "Не можна використати назв: %{count}: вони збігаються або порожні."
+  sk: "Nedá sa použiť %{count} názvov: kolidujú alebo sú prázdne."
+  cs: "Nelze použít %{count} názvů: kolidují nebo jsou prázdné."
 batch.apply:
   en: Rename
   zh-TW: 重新命名
@@ -7766,3 +7822,5 @@ batch.apply:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+  sk: "Premenovať"
+  cs: "Přejmenovat"

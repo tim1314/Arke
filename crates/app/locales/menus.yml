@@ -167,6 +167,8 @@ ctx.flat_expand:
   it: "Vista piatta: espandi tutto"
   pl: "Widok płaski: rozwiń wszystko"
   uk: "Плоский список: розгорнути все"
+  sk: "Ploché zobrazenie: rozbaliť všetko"
+  cs: "Ploché zobrazení: rozbalit vše"
 ctx.flat_flat:
   en: "Flat view: folders above, files below"
   zh-TW: "平面檢視：資料夾在上、檔案在下"
@@ -183,6 +185,8 @@ ctx.flat_flat:
   it: "Vista piatta: cartelle sopra, file sotto"
   pl: "Widok płaski: foldery u góry, pliki poniżej"
   uk: "Плоский список: папки зверху, файли знизу"
+  sk: "Ploché zobrazenie: priečinky navrchu, súbory pod nimi"
+  cs: "Ploché zobrazení: složky nahoře, soubory dole"
 ctx.flat_off:
   en: "Flat view: off"
   zh-TW: "平面檢視：關閉"
@@ -199,6 +203,8 @@ ctx.flat_off:
   it: "Vista piatta: disattivata"
   pl: "Widok płaski: wyłączony"
   uk: "Плоский список: вимкнено"
+  sk: "Ploché zobrazenie: vypnuté"
+  cs: "Ploché zobrazení: vypnuto"
 ctx.view_icons:
   en: Large icons
   zh-TW: 大圖示

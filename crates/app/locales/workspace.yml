@@ -3993,6 +3993,8 @@ cmd.toggle_flat:
   it: "Vista piatta"
   pl: "Widok płaski"
   uk: "Плоский список"
+  sk: "Ploché zobrazenie"
+  cs: "Ploché zobrazení"
 cmd.quick_look:
   en: Quick Look
   zh-TW: 快速預覽

@@ -17,6 +17,7 @@
 # Raising it is a deliberate change: do it in the pull request that adds the weight, with a reason
 # in the commit message.
 # SPIKE (spike/gpui-fast): swapping gpui-pre for the gpui-fast fork adds about 0.9 MB of renderer
-# and platform code (the fork's D3D11 fast paths); building the SVG/font rasterizers for size
-# recovered about 0.4 MB of that. A local release build is 72,031,744 bytes.
+# and platform code (the fork's D3D11 fast paths); building the SVG/font and archive/image/XML
+# crates for size, and trimming image formats Arke doesn't use, brought a local release build to
+# 70,707,712 bytes.
 72500000

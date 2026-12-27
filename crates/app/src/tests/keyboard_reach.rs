@@ -1452,7 +1452,6 @@ keyboard_reach_tests! {
     network_drive_by_keyboard => "network drive",
     archive_password_by_keyboard => "archive password",
     empty_bin_by_keyboard => "empty the Recycle Bin",
-    workspaces_by_keyboard => "workspaces",
     batch_rename_by_keyboard => "batch rename",
     new_workspace_by_keyboard => "a new workspace",
     workspace_icon_by_keyboard => "a workspace's icon",

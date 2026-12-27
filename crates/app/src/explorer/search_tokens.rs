@@ -14,6 +14,8 @@
 //!   the box and its tokens.
 //! - A box too narrow for them all shows one token counting them.
 
+use std::borrow::Cow;
+
 use arke_core::index_query as iq;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Pixels, SharedString, Window, div, prelude::*, svg,
@@ -25,7 +27,6 @@ use super::top_bar::text_width;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::theme;
-use crate::workspace::TooltipBelowExt as _;
 
 /// Room the box keeps for typing beside its tokens before they are counted instead.
 fn typing_room() -> Pixels {
@@ -98,9 +99,11 @@ impl Explorer {
     }
 
     /// What the tokens say: each condition's own label, or (`counted`) one saying how many.
-    fn token_labels(&self, counted: bool) -> Vec<String> {
+    fn token_labels(&self, counted: bool) -> Vec<Cow<'static, str>> {
         if counted {
-            return vec![tn!("filter.conditions", self.filter_terms.len()).into_owned()];
+            return vec![Cow::Owned(
+                tn!("filter.conditions", self.filter_terms.len()).into_owned(),
+            )];
         }
         self.filter_terms
             .iter()
@@ -145,8 +148,8 @@ impl Explorer {
             return None;
         }
         let labels = self.token_labels(counted);
-        let all = SharedString::from(self.filter_terms.join(" "));
-        let tokens = labels.into_iter().enumerate().map(|(ix, label)| {
+        let all = counted.then(|| SharedString::from(self.filter_terms.join(" ")));
+        let tokens = labels.into_iter().enumerate().map(move |(ix, label)| {
             let which = (!counted).then_some(ix);
             let label = SharedString::from(label);
             div()
@@ -169,7 +172,10 @@ impl Explorer {
                 .bg(theme::wash_strong())
                 .text_size(theme::fs_12())
                 .text_color(theme::text())
-                .when(counted, |d| d.tooltip_below(all.clone()))
+                .when_some(
+                    all.clone(),
+                    crate::workspace::TooltipBelowExt::tooltip_below,
+                )
                 .child(div().whitespace_nowrap().child(label.clone()))
                 .child(
                     div()

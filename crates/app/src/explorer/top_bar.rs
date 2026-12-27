@@ -32,6 +32,7 @@
 //! width, and takes what the rest leaves over; what folds beside it depends on the width alone,
 //! never on the folder shown (see `explorer/fold.rs`).
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -67,7 +68,7 @@ fn admin_mark() -> AnyElement {
     div()
         .id("admin-mark")
         .debug_selector(|| "admin-mark".to_owned())
-        .a11y(gpui::Role::Image, text.to_string())
+        .a11y(gpui::Role::Image, text.clone())
         .relative()
         .flex_none()
         .size(theme::h_ctl())
@@ -75,7 +76,7 @@ fn admin_mark() -> AnyElement {
         .items_center()
         .justify_center()
         .child(crate::components::uac_shield(theme::icon()))
-        .tooltip_below(text.into_owned())
+        .tooltip_below(text)
         .into_any_element()
 }
 
@@ -233,6 +234,10 @@ pub(crate) struct TitleLayout {
     middle: Rc<Cell<Bounds<Pixels>>>,
 }
 
+/// What the search box's placeholder was made for: the scope, the folder it names, whether it is
+/// the short one, and the key it names (it may be changed in Settings).
+type PlaceholderKey = (Scope, Option<Cow<'static, str>>, bool, Option<String>);
+
 /// Title row state kept between frames.
 #[derive(Default)]
 pub(crate) struct TopRow {
@@ -250,9 +255,8 @@ pub(crate) struct TopRow {
     search_press: Option<Point<Pixels>>,
     /// The search box was being typed in when the last press on it began.
     search_typing_on_press: bool,
-    /// What the search box's placeholder was made for: the scope, the folder it names, and
-    /// whether it is the short one, and the key it names (it may be changed in Settings).
-    placeholder_for: Option<(Scope, Option<String>, bool, Option<String>)>,
+    /// What the search box's placeholder was made for.
+    placeholder_for: Option<PlaceholderKey>,
     /// What the path box showed at the last frame (`true`: the search), to tell a screen reader
     /// when it switches.
     path_shown: Option<bool>,
@@ -409,7 +413,9 @@ impl Explorer {
             width > px(0.) && chrome + text_width(&full, theme::fs_14(), normal, window) > width;
         let key = (
             self.scope(),
-            self.search_in_name().or_else(|| self.folder_label()),
+            self.search_in_name()
+                .map(Cow::Owned)
+                .or_else(|| self.folder_label()),
             short,
             crate::commands::key_now("focus_filter", cx),
         );
@@ -839,7 +845,7 @@ impl Explorer {
         )
         .size(crate::components::IconButtonSize::Compact)
         .into_div()
-        .tooltip_below(t!("search.close_to_path").into_owned())
+        .tooltip_below(t!("search.close_to_path"))
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             // Not a click on the box, which would focus it again.
             cx.stop_propagation();

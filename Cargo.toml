@@ -251,29 +251,49 @@ strip = "debuginfo"
 # fast as they are. Not `lopdf`: searching PDFs took half as long again. Not `arke-remote`: an FTP
 # folder listing took a fifth longer to read.
 [profile.release.package]
+bzip2 = { opt-level = "s" }
 crypto-bigint = { opt-level = "s" }
 crypto-primes = { opt-level = "s" }
+deflate64 = { opt-level = "s" }
 # SVG icons are parsed and rasterized once per icon, never on the hot frame path: size matters
 # here, not speed.
 font-types = { opt-level = "s" }
 fontdb = { opt-level = "s" }
+gif = { opt-level = "s" }
 harfrust = { opt-level = "s" }
+image = { opt-level = "s" }
+image-webp = { opt-level = "s" }
+libbz2-rs-sys = { opt-level = "s" }
+lzma-rust2 = { opt-level = "s" }
+moxcms = { opt-level = "s" }
 p256 = { opt-level = "s" }
 p384 = { opt-level = "s" }
 p521 = { opt-level = "s" }
+ppmd-rust = { opt-level = "s" }
 primeorder = { opt-level = "s" }
+pulldown-cmark = { opt-level = "s" }
+quick-xml = { opt-level = "s" }
 read-fonts = { opt-level = "s" }
 regex-syntax = { opt-level = "s" }
 resvg = { opt-level = "s" }
+roxmltree = { opt-level = "s" }
 rsa = { opt-level = "s" }
 russh = { opt-level = "s" }
 russh-sftp = { opt-level = "s" }
+ruzstd = { opt-level = "s" }
+sevenz-rust2 = { opt-level = "s" }
+simplecss = { opt-level = "s" }
 skrifa = { opt-level = "s" }
 ssh-key = { opt-level = "s" }
 svgtypes = { opt-level = "s" }
+tar = { opt-level = "s" }
+tiff = { opt-level = "s" }
 tiny-skia = { opt-level = "s" }
 tiny-skia-path = { opt-level = "s" }
 usvg = { opt-level = "s" }
+weezl = { opt-level = "s" }
+xmlwriter = { opt-level = "s" }
+zip = { opt-level = "s" }
 
 # For trying a build on a device (`cargo xtask build ... --fast`, ARM64 especially): fat LTO with
 # one codegen unit is the slowest combination to build, so this one has no LTO and builds the

@@ -1245,6 +1245,8 @@ settings.flat_view:
   it: "Vista piatta"
   pl: "Widok płaski"
   uk: "Плоский список"
+  sk: "Ploché zobrazenie"
+  cs: "Ploché zobrazení"
 settings.flat_view_desc:
   en: "In Details view, click once to open every folder below in place; click again for all folders above all files"
   zh-TW: "詳細資料檢視中，點一次展開下面所有資料夾；再點一次把所有資料夾排在上面、全部檔案排在下面"
@@ -1261,6 +1263,8 @@ settings.flat_view_desc:
   it: "Nella vista Dettagli, un clic apre ogni cartella sotto sul posto; di nuovo per tutte le cartelle sopra e tutti i file sotto"
   pl: "W widoku Szczegóły jedno kliknięcie otwiera wszystkie foldery poniżej w miejscu; kolejne ustawia foldery u góry, pliki poniżej"
   uk: "У поданні «Подробиці» один клік розкриває всі папки нижче на місці; ще раз — усі папки зверху, усі файли знизу"
+  sk: "V zobrazení Podrobnosti kliknutím raz otvoríte všetky priečinky nižšie na mieste; znova pre všetky priečinky nad všetkými súbormi"
+  cs: "V zobrazení Podrobnosti kliknutím jednou otevřete všechny složky níže na místě; znovu pro všechny složky nad všemi soubory"
 settings.context_menu:
   en: Context menu
   zh-TW: 右鍵選單
@@ -5239,6 +5243,8 @@ settings.new_window_opens_new:
   it: "«Nuova finestra» apre una nuova finestra"
   pl: "„Nowe okno” otwiera nowe okno"
   uk: "«Нове вікно» відкриває нове вікно"
+  sk: "„Nové okno“ otvorí nové okno"
+  cs: "„Nové okno“ otevře nové okno"
 settings.new_window_opens_new_desc:
   en: "From the notification area icon's menu; off, it brings back the last window"
   zh-TW: "來自通知區域圖示選單；關閉時改為帶回上一個視窗"
@@ -5255,6 +5261,8 @@ settings.new_window_opens_new_desc:
   it: "Dal menu dell'icona nell'area di notifica; spento, riporta l'ultima finestra"
   pl: "Z menu ikony obszaru powiadomień; wyłączone przywraca ostatnie okno"
   uk: "З меню значка в області повідомлень; вимкнено: повертає останнє вікно"
+  sk: "Z ponuky ikony v oblasti oznámení; vypnuté vráti posledné okno"
+  cs: "Z nabídky ikony v oblasti oznámení; vypnuté vrátí poslední okno"
 settings.win_e:
   en: "Win+E opens Arke too"
   zh-TW: "Win+E 也開 Arke"

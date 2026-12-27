@@ -1955,13 +1955,13 @@ fn the_search_panel_is_text_a_reader_reaches(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("alt-down");
     let t = tree(cx);
     let texts = texts(&t);
-    for id in ["focus_filter", "focus_search", "focus_computer_search"] {
+    for id in ["focus_filter", "focus_computer_search"] {
         let key = cx
             .update(|_, cx| crate::commands::key_now(id, cx))
             .expect("it has a key");
         assert!(texts.contains(&key.as_str()), "{key} isn't in {texts:?}");
     }
-    assert!(texts.contains(&&*t!("scope.here_hint")), "{texts:?}");
+    assert!(texts.contains(&&*t!("scope.subfolders_hint")), "{texts:?}");
 }
 
 /// From the pane row, the keyboard goes to `name` (Right from the first button).

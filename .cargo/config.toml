@@ -2,6 +2,8 @@
 # targets it stops proc-macros from building (#57).
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+# rust-lld links the binaries much faster than link.exe; rustc finds it in the toolchain sysroot.
+linker = "rust-lld"
 
 [alias]
 # The workspace has two binaries (arke, arke-indexd)

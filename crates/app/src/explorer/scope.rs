@@ -1108,7 +1108,7 @@ impl Explorer {
 
     /// Left side of the context bar (this PC): match count and index status.
     pub(super) fn computer_info(&self, cx: &App) -> Vec<String> {
-        let mut parts = Vec::new();
+        let mut parts = Vec::with_capacity(3);
         if let Some(r) = &self.search.results {
             // The index returns only the top matches, so the total is unknown. Exact and similar
             // matches are capped apart.
@@ -1269,7 +1269,7 @@ impl Explorer {
         for (target, id, label) in targets {
             let target = *target;
             row = row.child(Self::own_press(
-                crate::components::Button::new(*id, label.to_string())
+                crate::components::Button::new(*id, label.as_ref())
                     .icon(target.icon())
                     .size(crate::components::ButtonSize::Regular)
                     .into_div()
@@ -1287,14 +1287,17 @@ impl Explorer {
     /// without focus. Also shown while typing with the strip collapsed; click to reopen the strip.
     /// The scope chip's text: the folder searched (this pane's, or the one searched with its
     /// subfolders), or "This PC".
-    pub(super) fn scope_chip_label(&self) -> String {
+    pub(super) fn scope_chip_label(&self) -> Cow<'static, str> {
         let scope = self.scope();
         let folder = match scope {
             Scope::Here => self.folder_label(),
-            Scope::Subfolders => self.search_in_name().or_else(|| self.folder_label()),
+            Scope::Subfolders => self
+                .search_in_name()
+                .map(Cow::Owned)
+                .or_else(|| self.folder_label()),
             Scope::Computer => None,
         };
-        folder.unwrap_or_else(|| scope.label().to_string())
+        folder.unwrap_or_else(|| scope.label())
     }
 
     /// While search results show in place of the folder (subfolders or this PC, with something
@@ -1339,11 +1342,12 @@ impl Explorer {
 
     /// The name of the folder this pane shows ([`Self::path_label`]: a drive's full path, a known
     /// folder's own name wherever it was moved), or the shelf's.
-    pub(super) fn folder_label(&self) -> Option<String> {
+    pub(super) fn folder_label(&self) -> Option<Cow<'static, str>> {
         if self.shows_shelf() {
-            return Some(t!("shelf.title").into_owned());
+            return Some(t!("shelf.title"));
         }
-        self.display_path().map(|path| self.path_label(path))
+        self.display_path()
+            .map(|path| Cow::Owned(self.path_label(path)))
     }
 
     /// The search box's placeholder for the scope in use, always starting with the same verb:
@@ -1353,7 +1357,9 @@ impl Explorer {
         let name = if short {
             None
         } else if self.scope() == Scope::Subfolders {
-            self.search_in_name().or_else(|| self.folder_label())
+            self.search_in_name()
+                .map(Cow::Owned)
+                .or_else(|| self.folder_label())
         } else {
             self.folder_label()
         };

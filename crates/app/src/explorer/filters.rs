@@ -326,19 +326,19 @@ const fn facet_slot(facet: Facet) -> usize {
 fn state_label<T: Copy>(
     state: &FacetState<T>,
     label: impl Fn(T) -> Cow<'static, str>,
-) -> Option<String> {
+) -> Option<Cow<'static, str>> {
     match state {
         FacetState::Off => None,
-        FacetState::Preset(p) => Some(label(*p).into_owned()),
-        FacetState::Custom(raw) => Some(raw.clone()),
+        FacetState::Preset(p) => Some(label(*p)),
+        FacetState::Custom(raw) => Some(Cow::Owned(raw.clone())),
     }
 }
 
 /// What a condition token in the search box says (`search_tokens.rs`): the preset's name
 /// ("Images", "This week"), or the term as typed.
-pub(super) fn condition_label(term: &str) -> String {
+pub(super) fn condition_label(term: &str) -> Cow<'static, str> {
     if let Some(names) = iq::tag_term_names(term) {
-        return t!("tag.on_item", tags = names.join(&t!("tag.between"))).into_owned();
+        return Cow::Owned(t!("tag.on_item", tags = names.join(&t!("tag.between"))).into_owned());
     }
     state_label(&iq::type_state(term), type_label)
         .or_else(|| state_label(&iq::size_state(term), size_label))
@@ -348,13 +348,13 @@ pub(super) fn condition_label(term: &str) -> String {
                 date_label,
             )
         })
-        .unwrap_or_else(|| term.to_owned())
+        .unwrap_or_else(|| Cow::Owned(term.to_owned()))
 }
 
 /// One row of a filter menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuChoice {
-    pub(crate) label: String,
+    pub(crate) label: Cow<'static, str>,
     /// The term it writes; `None` removes the filter.
     pub(crate) term: Option<String>,
     pub(crate) selected: bool,
@@ -370,19 +370,19 @@ fn choices<T: Copy + PartialEq>(
     term: impl Fn(T) -> &'static str,
 ) -> Vec<MenuChoice> {
     let mut out = vec![MenuChoice {
-        label: any_label(facet).into_owned(),
+        label: any_label(facet),
         term: None,
         selected: *state == FacetState::Off,
     }];
     if let FacetState::Custom(raw) = state {
         out.push(MenuChoice {
-            label: t!("filter.custom", term = raw).into_owned(),
+            label: Cow::Owned(t!("filter.custom", term = raw).into_owned()),
             term: Some(raw.clone()),
             selected: true,
         });
     }
     out.extend(presets.iter().map(|p| MenuChoice {
-        label: label(*p).into_owned(),
+        label: label(*p),
         term: Some(term(*p).to_owned()),
         selected: *state == FacetState::Preset(*p),
     }));
@@ -481,7 +481,7 @@ impl Explorer {
     }
 
     /// The value a Type, Size or Date filter shows; `None` when off.
-    pub(crate) fn facet_value(&self, facet: Facet) -> Option<String> {
+    pub(crate) fn facet_value(&self, facet: Facet) -> Option<Cow<'static, str>> {
         let text = self.query.as_str();
         match facet {
             Facet::Type => state_label(&iq::type_state(text), type_label),
@@ -490,8 +490,8 @@ impl Explorer {
                 &iq::date_state(text, crate::platform::sys::clock()),
                 date_label,
             ),
-            Facet::Content => iq::has_content_term(text).then(|| facet_name(facet).into_owned()),
-            Facet::Tag => iq::has_tag_term(text).then(|| facet_name(facet).into_owned()),
+            Facet::Content => iq::has_content_term(text).then(|| facet_name(facet)),
+            Facet::Tag => iq::has_tag_term(text).then(|| facet_name(facet)),
         }
     }
 
@@ -584,7 +584,7 @@ impl Explorer {
     ) -> AnyElement {
         let clear = self.any_filter().then(|| {
             let at = cursor == Some(PanelItem::ClearFilters);
-            crate::components::Button::new("filter-clear-all", t!("filter.clear_all").into_owned())
+            crate::components::Button::new("filter-clear-all", t!("filter.clear_all"))
                 .variant(crate::components::ButtonVariant::Subtle)
                 .into_div()
                 // The panel's keyboard cursor: the ring of a focused control (the panel keeps the
@@ -625,10 +625,8 @@ impl Explorer {
         let value = self.facet_value(facet);
         let set = value.is_some();
         let open = self.panel.menu == Some(facet);
-        let name = facet_name(facet).into_owned();
-        let spoken = value
-            .clone()
-            .unwrap_or_else(|| any_label(facet).into_owned());
+        let name = facet_name(facet);
+        let spoken = value.clone().unwrap_or_else(|| any_label(facet));
         let remove = value.as_ref().map(|v| {
             let label = t!("filter.remove_named", name = format!("{name}: {v}")).into_owned();
             crate::components::IconButton::new(
@@ -643,7 +641,7 @@ impl Explorer {
             .size(crate::components::IconButtonSize::Small)
             .into_div()
             // A button in the panel's row of filters: its tooltip below it.
-            .tooltip_below(t!("filter.remove").into_owned())
+            .tooltip_below(t!("filter.remove"))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.set_facet(facet, None, window, cx);
@@ -694,7 +692,13 @@ impl Explorer {
                 &self.panel.geometry,
                 Measured::Button(facet_slot(facet)),
             ))
-            .child(div().child(if set { format!("{name}:") } else { name }))
+            .child(
+                div().child(if set {
+                    Cow::Owned(format!("{name}:"))
+                } else {
+                    name
+                }),
+            )
             .when_some(value, |d, v| {
                 d.child(
                     div()
@@ -780,7 +784,7 @@ impl Explorer {
                 .top(top)
                 .child(
                     crate::components::Dropdown::new(("filter-menu", facet_slot(facet)), count)
-                        .label(facet_name(facet).into_owned())
+                        .label(facet_name(facet))
                         .min_w(theme::filter_menu_w())
                         .children(rows)
                         .into_div()
@@ -815,11 +819,10 @@ impl Explorer {
     fn contents_row(&self, at: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = iq::has_content_term(&self.query);
         let usable = self.contents_usable();
-        let label = t!("filter.contents_tip").into_owned();
+        let label = t!("filter.contents_tip");
         let detail = self
             .contents_unavailable()
-            .unwrap_or_else(|| t!("filter.contents_desc"))
-            .into_owned();
+            .unwrap_or_else(|| t!("filter.contents_desc"));
         div()
             .id("filter-contents")
             .a11y(gpui::Role::Switch, label.clone())
