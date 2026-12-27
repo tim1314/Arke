@@ -19,5 +19,5 @@
 # SPIKE (spike/gpui-fast): swapping gpui-pre for the gpui-fast fork adds about 0.9 MB of renderer
 # and platform code (the fork's D3D11 fast paths); building the SVG/font and archive/image/XML
 # crates for size, and trimming image formats Arke doesn't use, brought a local release build to
-# 70,709,248 bytes.
+# 69,668,864 bytes.
 72500000
