@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Threads that folder listings share, instead of one per folder.
 //!
 //! Flat view expands every folder below the folder shown: on a home folder that is tens of

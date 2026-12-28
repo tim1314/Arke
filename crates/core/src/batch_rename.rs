@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Batch rename: the rules a rename dialog applies to a set of names.
 
 /// Letter case a batch rename gives names.

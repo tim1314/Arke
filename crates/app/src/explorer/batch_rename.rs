@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The batch rename dialog: rules (find and replace, prefix and suffix, numbering, case,
 //! extension) applied to the selected items at once, with a live preview of every new name.
 //!
@@ -18,7 +22,6 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable as _, KeyBinding,
     SharedString, Subscription, Window, actions, anchored, deferred, div, point, prelude::*, px,
 };
-use rust_i18n::t;
 
 use super::Explorer;
 use crate::components::{Button, Checkbox, Dialog, DialogButtons, DialogWidth};

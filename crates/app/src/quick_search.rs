@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The quick search box: Ctrl pressed twice opens a small window of its own, over whatever
 //! program has the foreground (see `platform::double_ctrl`), searching the whole computer
 //! through the index.
@@ -14,9 +18,8 @@ use arke_core::takeover::Target;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Point,
     Subscription, Task, UniformListScrollHandle, Window, WindowBounds, WindowHandle, WindowOptions,
-    actions, div, prelude::*, px, size, uniform_list,
+    actions, div, prelude::*, px, size,
 };
-use rust_i18n::t;
 
 use crate::assets::Icon;
 use crate::explorer::Services;
@@ -403,15 +406,14 @@ impl gpui::Render for QuickSearch {
             self.shown_height = height;
             window.resize(size(px(WIDTH), px(height)));
         }
-        let list = uniform_list(
+        let list = crate::explorer::item_list(
             "quick-hits",
             count,
+            &self.scroll,
             cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                 range.map(|ix| this.render_row(ix, cx)).collect::<Vec<_>>()
             }),
         )
-        .track_scroll(&self.scroll)
-        .flex_1()
         .min_h_0();
         div()
             .id("quick-search")

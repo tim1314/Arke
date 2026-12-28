@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Times reading Office documents and counts what a preview would show (a development tool:
 //! `cargo run -p arke-formats --example docx_time -- some.docx`).
 #![expect(

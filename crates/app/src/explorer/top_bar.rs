@@ -42,7 +42,6 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, div, prelude::*,
     px,
 };
-use rust_i18n::t;
 
 use super::layout::{self, SearchBox};
 use super::scope::Scope;
