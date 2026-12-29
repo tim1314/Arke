@@ -59,9 +59,19 @@ pub struct BatchRename {
 }
 
 impl BatchRename {
-    /// The new name of `name`, the `index`th (from 0) item of the batch.
+    /// The new name of a file called `name`, the `index`th (from 0) item of the batch.
     pub fn apply(&self, name: &str, index: usize) -> String {
-        let (stem, ext) = split_extension(name);
+        self.apply_item(name, false, index)
+    }
+
+    /// The new name of `name`, the `index`th (from 0) item of the batch: a folder's name has
+    /// no extension to split off, so the rules apply to all of it.
+    pub fn apply_item(&self, name: &str, is_dir: bool, index: usize) -> String {
+        let (stem, ext) = if is_dir {
+            (name, "")
+        } else {
+            split_extension(name)
+        };
         let mut stem = if self.find.is_empty() {
             stem.to_owned()
         } else {
@@ -89,16 +99,23 @@ impl BatchRename {
         name
     }
 
-    /// What the rules do to each of `names` (the items renamed, in order), checked against
+    /// What the rules do to each of `names` (the files renamed, in order), checked against
     /// `taken` (the names in the folder that keep theirs): each item's new name and whether it
     /// can be applied.
     pub fn preview(&self, names: &[String], taken: &[String]) -> Vec<Renamed> {
+        let items: Vec<(&str, bool)> = names.iter().map(|name| (name.as_str(), false)).collect();
+        self.preview_items(&items, taken)
+    }
+
+    /// Like [`Self::preview`], for items whose kind is known: each is its name and whether it is
+    /// a folder.
+    pub fn preview_items(&self, items: &[(&str, bool)], taken: &[String]) -> Vec<Renamed> {
         use std::collections::HashMap;
 
-        let renamed: Vec<String> = names
+        let renamed: Vec<String> = items
             .iter()
             .enumerate()
-            .map(|(index, name)| self.apply(name, index))
+            .map(|(index, &(name, is_dir))| self.apply_item(name, is_dir, index))
             .collect();
         // Windows names ignore case: `Report.DOCX` is `report.docx`.
         let mut counts: HashMap<String, usize> = HashMap::new();
@@ -107,14 +124,14 @@ impl BatchRename {
         }
         let taken: std::collections::HashSet<String> =
             taken.iter().map(|name| name.to_lowercase()).collect();
-        names
+        items
             .iter()
             .zip(renamed)
-            .map(|(old, new)| {
+            .map(|(&(old, _), new)| {
                 let key = new.to_lowercase();
                 let state = if new.trim().is_empty() {
                     RenameState::Empty
-                } else if new == *old {
+                } else if new == old {
                     RenameState::Unchanged
                 } else if counts.get(&key).is_some_and(|count| *count > 1) || taken.contains(&key) {
                     RenameState::Taken
@@ -122,7 +139,7 @@ impl BatchRename {
                     RenameState::Ok
                 };
                 Renamed {
-                    old: old.clone(),
+                    old: old.to_owned(),
                     new,
                     state,
                 }
@@ -379,6 +396,26 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(rules.apply("aaa", 0), "aa-C#");
+    }
+
+    /// A folder's name has no extension: find and replace touches all of it, dots included.
+    #[test]
+    fn folder_names_have_no_extension() {
+        let rules = BatchRename {
+            find: "*".to_owned(),
+            replace: "*-C#".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            rules.apply_item("运维日志分析处理系统V1.0", true, 0),
+            "运维日志分析处理系统V1.0-C#"
+        );
+        assert_eq!(
+            rules.apply_item("运维日志分析处理系统V1.0", false, 0),
+            "运维日志分析处理系统V1-C#.0"
+        );
+        let rows = rules.preview_items(&[("folder.v1", true)], &[]);
+        assert_eq!(rows[0].new, "folder.v1-C#");
     }
 
     /// Numbering runs with the item's place, padded, before or after the name.

@@ -54,7 +54,7 @@ pub(crate) struct BatchRenameDialog {
     /// The folder the items are in.
     dir: PathBuf,
     /// The items renamed, by their names in the list, in display order.
-    names: Vec<Arc<str>>,
+    items: Vec<BatchItem>,
     /// The items that keep their names: what the new ones may not take.
     taken: Vec<Arc<str>>,
     find: Entity<TextInput>,
@@ -77,6 +77,13 @@ pub(crate) struct BatchRenameDialog {
     scope: FocusHandle,
     /// Kept for as long as the dialog is open: each field's changes.
     _subscriptions: Vec<Subscription>,
+}
+
+/// One item the dialog renames: its name in the list and whether it is a folder.
+#[derive(Clone, Debug)]
+struct BatchItem {
+    name: Arc<str>,
+    is_dir: bool,
 }
 
 /// One item's rename in the preview.
@@ -118,7 +125,7 @@ impl BatchRenameDialog {
 
     /// Works the rules out again over the items: what Enter would rename.
     fn refresh(&mut self, cx: &App) {
-        self.rows = preview_rows(&self.rules(cx), &self.names, &self.taken);
+        self.rows = preview_rows(&self.rules(cx), &self.items, &self.taken);
     }
 
     /// Whether Rename applies anything: some item takes a new name, and none clashes or is left
@@ -153,22 +160,22 @@ fn number(text: &str, default: u64) -> u64 {
     text.trim().parse().unwrap_or(default)
 }
 
-/// What `rules` make of each of `names` (renamed, in their folders), beside `taken` (keeping
-/// theirs): each row with its state. Items in different folders are checked apart, and a new
-/// name that is another item's old one waits: the renames run one after another.
-fn preview_rows(rules: &BatchRename, names: &[Arc<str>], taken: &[Arc<str>]) -> Vec<BatchRow> {
+/// What `rules` make of each of `items` (renamed, in their folders), beside `taken`
+/// (keeping theirs): each row with its state. Items in different folders are checked apart, and
+/// a new name that is another item's old one waits: the renames run one after another.
+fn preview_rows(rules: &BatchRename, items: &[BatchItem], taken: &[Arc<str>]) -> Vec<BatchRow> {
     use std::collections::HashMap;
 
-    // The items of each folder, by their index in `names` (a Details view tree has several).
+    // The items of each folder, by their index in `items` (a Details view tree has several).
     let mut groups: HashMap<Option<&str>, Vec<usize>> = HashMap::new();
-    for (ix, name) in names.iter().enumerate() {
-        groups.entry(tree::parent(name)).or_default().push(ix);
+    for (ix, item) in items.iter().enumerate() {
+        groups.entry(tree::parent(&item.name)).or_default().push(ix);
     }
-    let mut rows: Vec<Option<BatchRow>> = vec![None; names.len()];
+    let mut rows: Vec<Option<BatchRow>> = vec![None; items.len()];
     for (parent, indexes) in groups {
-        let leaves: Vec<String> = indexes
+        let leaves: Vec<(&str, bool)> = indexes
             .iter()
-            .map(|&ix| tree::leaf(&names[ix]).to_owned())
+            .map(|&ix| (tree::leaf(&items[ix].name), items[ix].is_dir))
             .collect();
         let kept: Vec<String> = taken
             .iter()
@@ -179,12 +186,12 @@ fn preview_rows(rules: &BatchRename, names: &[Arc<str>], taken: &[Arc<str>]) -> 
         // item's old one waits, since the renames run one after another. Windows names ignore
         // case, and a map keeps this check linear (a folder can hold thousands).
         let mut olds: HashMap<String, usize> = HashMap::new();
-        for (at, leaf) in leaves.iter().enumerate() {
+        for (at, (leaf, _)) in leaves.iter().enumerate() {
             olds.entry(leaf.to_lowercase()).or_insert(at);
         }
         for (at, (&ix, row)) in indexes
             .iter()
-            .zip(rules.preview(&leaves, &kept))
+            .zip(rules.preview_items(&leaves, &kept))
             .enumerate()
         {
             // Changing only the case of its own name is fine.
@@ -201,7 +208,7 @@ fn preview_rows(rules: &BatchRename, names: &[Arc<str>], taken: &[Arc<str>]) -> 
                 row.state
             };
             rows[ix] = Some(BatchRow {
-                name: Arc::clone(&names[ix]),
+                name: Arc::clone(&items[ix].name),
                 new: tree::join(parent, &row.new).to_string(),
                 state,
             });
@@ -224,22 +231,28 @@ impl Explorer {
             return;
         }
         let Some(view) = self.view() else { return };
-        let mut names: Vec<Arc<str>> = view
+        let mut items: Vec<BatchItem> = view
             .iter()
             .filter(|entry| self.selection.contains(&entry.name))
-            .map(|entry| Arc::clone(&entry.name))
+            .map(|entry| BatchItem {
+                name: Arc::clone(&entry.name),
+                is_dir: entry.is_dir_like(),
+            })
             .collect();
-        if names.is_empty()
+        if items.is_empty()
             && let Some(entry) = self.cursor.and_then(|ix| view.get(ix))
         {
-            names.push(Arc::clone(&entry.name));
+            items.push(BatchItem {
+                name: Arc::clone(&entry.name),
+                is_dir: entry.is_dir_like(),
+            });
         }
-        if names.is_empty() {
+        if items.is_empty() {
             return;
         }
         let taken: Vec<Arc<str>> = view
             .iter()
-            .filter(|entry| !names.contains(&entry.name))
+            .filter(|entry| !items.iter().any(|item| item.name == entry.name))
             .map(|entry| Arc::clone(&entry.name))
             .collect();
         drop(view);
@@ -268,7 +281,7 @@ impl Explorer {
         let focus = find.read(cx).focus_handle(cx);
         let mut dialog = BatchRenameDialog {
             dir,
-            names,
+            items,
             taken,
             find,
             replace,
@@ -721,6 +734,15 @@ mod tests {
         list.iter().map(|name| Arc::from(*name)).collect()
     }
 
+    fn item_list(list: &[&str]) -> Vec<BatchItem> {
+        list.iter()
+            .map(|name| BatchItem {
+                name: Arc::from(*name),
+                is_dir: false,
+            })
+            .collect()
+    }
+
     /// The rules of a find and replace, the extension set to `extension`.
     fn rules(find: &str, replace: &str, extension: Option<&str>) -> BatchRename {
         BatchRename {
@@ -734,11 +756,17 @@ mod tests {
     /// Items of different folders may take the same name: each folder is checked apart.
     #[test]
     fn nested_items_are_checked_folder_by_folder() {
-        let names = vec![
-            tree::join(Some("a"), "x.txt"),
-            tree::join(Some("b"), "y.txt"),
+        let items = vec![
+            BatchItem {
+                name: tree::join(Some("a"), "x.txt"),
+                is_dir: false,
+            },
+            BatchItem {
+                name: tree::join(Some("b"), "y.txt"),
+                is_dir: false,
+            },
         ];
-        let rows = preview_rows(&rules("", "", Some("md")), &names, &[]);
+        let rows = preview_rows(&rules("", "", Some("md")), &items, &[]);
         assert!(
             rows.iter().all(|row| row.state == RenameState::Ok),
             "{rows:?}"
@@ -749,12 +777,12 @@ mod tests {
     /// A name another item of the batch still has waits, but changing only one's case is fine.
     #[test]
     fn a_name_another_item_still_has_is_taken() {
-        let names = name_list(&["a.txt", "b.txt"]);
-        let rows = preview_rows(&rules("a", "b", None), &names, &[]);
+        let items = item_list(&["a.txt", "b.txt"]);
+        let rows = preview_rows(&rules("a", "b", None), &items, &[]);
         assert_eq!(rows[0].state, RenameState::Taken);
         let rows = preview_rows(
             &rules("report", "REPORT", None),
-            &name_list(&["report.txt"]),
+            &item_list(&["report.txt"]),
             &[],
         );
         assert_eq!(rows[0].state, RenameState::Ok);
@@ -763,16 +791,28 @@ mod tests {
     /// A name an item that keeps its own has is taken, whatever the case.
     #[test]
     fn a_name_kept_by_another_is_taken() {
-        let names = name_list(&["a.txt"]);
+        let items = item_list(&["a.txt"]);
         let taken = name_list(&["B.TXT"]);
-        let rows = preview_rows(&rules("a", "b", None), &names, &taken);
+        let rows = preview_rows(&rules("a", "b", None), &items, &taken);
         assert_eq!(rows[0].state, RenameState::Taken);
     }
 
     /// Nothing left of a name is marked empty.
     #[test]
     fn an_empty_name_is_marked() {
-        let rows = preview_rows(&rules("a", "", Some("")), &name_list(&["a.txt"]), &[]);
+        let rows = preview_rows(&rules("a", "", Some("")), &item_list(&["a.txt"]), &[]);
         assert_eq!(rows[0].state, RenameState::Empty);
+    }
+
+    /// A folder's name has no extension: a dot in it stays part of what find and replace
+    /// matches, rather than being kept aside as an extension.
+    #[test]
+    fn folder_names_are_not_split_at_dots() {
+        let items = vec![BatchItem {
+            name: Arc::from("运维日志分析处理系统V1.0"),
+            is_dir: true,
+        }];
+        let rows = preview_rows(&rules("*", "*-C#", None), &items, &[]);
+        assert_eq!(rows[0].new, "运维日志分析处理系统V1.0-C#");
     }
 }
