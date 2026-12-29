@@ -198,15 +198,22 @@ fn replace_pattern(text: &str, pattern: &str, replacement: &str) -> String {
     let tokens: Vec<Token> = pattern.chars().map(Token::of).collect();
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    // What was written is `chars[..kept]`; the search goes on from `at`.
-    let (mut kept, mut at) = (0, 0);
+    // What was written is `chars[..kept]`; the search goes on from `at`. A match that follows
+    // the previous one empty at its very end adds nothing (`*` after taking all of the name,
+    // say): skip it and move one character on.
+    let (mut kept, mut at, mut last_end) = (0, 0, None);
     while at <= chars.len() {
         let Some((start, end, captures)) = find_match(&chars, &tokens, at) else {
             break;
         };
+        if start == end && last_end == Some(end) {
+            at = end + 1;
+            continue;
+        }
         out.extend(&chars[kept..start]);
         out.push_str(&expand(replacement, &captures));
         kept = end;
+        last_end = Some(end);
         // An empty match moves one character on, so the search ends.
         at = if end == start { end + 1 } else { end };
     }
@@ -349,6 +356,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(rules.apply("abc", 0), "bc_*");
+    }
+
+    /// Replacing `*` with `*-C#` appends the suffix once: the match has taken the whole name,
+    /// so an empty match at its end adds nothing.
+    #[test]
+    fn a_full_wildcard_match_does_not_repeat_the_replacement() {
+        let rules = BatchRename {
+            find: "*".to_owned(),
+            replace: "*-C#".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            rules.apply("多语种语音转写识别软件", 0),
+            "多语种语音转写识别软件-C#"
+        );
+        assert_eq!(rules.apply("name.txt", 0), "name-C#.txt");
+
+        let rules = BatchRename {
+            find: "a*".to_owned(),
+            replace: "*-C#".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(rules.apply("aaa", 0), "aa-C#");
     }
 
     /// Numbering runs with the item's place, padded, before or after the name.
